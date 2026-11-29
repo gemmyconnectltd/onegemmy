@@ -1,6 +1,7 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { periodFromQuery } from "@/lib/period";
 import Link from "next/link";
 import { BarChart3, Scale, Wallet, GitBranch, Columns3, Users, Truck, Boxes, ArrowLeft, FileText } from "lucide-react";
 import { useRouter, useSearchParams } from "next/navigation";
@@ -35,6 +36,8 @@ export function ReportPreview({ kind, cashOnly = false }: { kind: ReportKind; ca
   const [snapshot, setSnapshot] = useState<string | null>(null);
   const [page, setPage] = useState(1);
   const [filters, setFilters] = useState({ from: "", to: today(), asOf: today(), account: "", search: "" });
+  // A period passed in a link (?from=&to=, e.g. Profit on the branch dashboard) opens the report on those dates.
+  useEffect(() => { const linked = periodFromQuery(window.location.search); if (linked) queueMicrotask(() => setFilters(f => ({ ...f, from: linked.from ?? "", to: linked.to ?? f.to, asOf: linked.to ?? f.asOf }))); }, []);
   const report = useFinancialReport(snapshot, page);
   const [journalId, setJournalId] = useState<string | null>(null);
   const [source, setSource] = useState<string | null>(null);

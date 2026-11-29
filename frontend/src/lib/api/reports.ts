@@ -65,6 +65,33 @@ export const reportsApi = {
   salesBreakdown: (q: Scope, dimension: SalesDimension) => request<SingleResponse<SalesBreakdown>>(`/tenants/reports/sales-breakdown${qs({ ...scope(q), dimension })}`),
   operations: (q: Scope) => request<SingleResponse<OperationsReport>>(`/tenants/reports/operations${qs(scope(q))}`),
   financial: (q: Scope) => request<SingleResponse<FinancialReport>>(`/tenants/reports/financial${qs(scope(q))}`),
+  /** Every figure of the active branch (the X-Branch-Id the server validates), each section on its own. */
+  branchDashboard: (from: string, to: string, opts: { branch?: string; sections?: string } = {}) =>
+    request<SingleResponse<BranchDashboard>>(`/tenants/reports/branch-dashboard${qs({ from_date: from, to_date: to, branch_id: opts.branch, sections: opts.sections })}`),
   performance: (q: PerformanceQuery) =>
     request<SingleResponse<PerformanceReport>>(`/tenants/reports/performance${qs({ from_date: q.from, to_date: q.to, branch_id: q.branch, all_branches: q.branch ? undefined : "true", compare: q.compare, compare_from: q.compareFrom, compare_to: q.compareTo })}`),
 };
+
+
+// ── Branch dashboard ─────────────────────────────────────────────────────────
+/** A section is "ok" with its figures, or says why it has none: the person may not see it, the module is off, it isn't tracked,
+ *  or it failed. Never a zero in place of a figure that couldn't be computed. */
+type Section<T> = ({ status: "ok" } & T) | { status: "no_access" | "off" | "not_tracked" | "error" | "skipped" } | { status: "unavailable"; reason?: string };
+type Money = string | number;
+export interface BranchDashboard {
+  branch: { id: string; name: string; location: string | null; is_main: boolean };
+  from_date: string; to_date: string; currency: string;
+  sales: Section<{ total: number; net: number; count: number; average: number | null; returns: number; grain: "day" | "week" | "month";
+    trend: { date: string; sales: number; orders: number; expenses: number | null; profit: number | null }[];
+    previous: Partial<Record<"sales" | "orders" | "average_order", { change: number; percent: number | null }>>;
+    previous_period: { from: string; to: string } | null; top_products: { name: string; revenue: number; quantity: number }[] }>;
+  stock: Section<{ value: number; products: number; units: number; low: number; out: number; uses_warehouses: boolean; largest: { name: string; stock: number; value: number }[] }>;
+  profit: Section<{ revenue: Money; sales_revenue: Money; service_revenue: Money; cogs: Money; gross_profit: Money; operating_expenses: Money;
+    other_income: Money; other_expenses: Money; net_profit: Money; net_margin_pct: number | null; previous_net_profit: Money }>;
+  cash: Section<{ cash: Money; bank: Money; mobile_money: Money; total: Money; negative_count: number; accounts: { name: string; code: string; kind: "Cash" | "Bank" | "Mobile Money"; balance: Money }[] }>;
+  debts: Section<{ receivable: DebtTotals | null; payable: DebtTotals | null }>;
+  expenses: Section<{ total: number; count: number; categories: { name: string; amount: number; count: number }[] }>;
+  unallocated: Section<{ journals: number }>;
+  deposits: Section<Record<string, never>>;
+}
+export interface DebtTotals { outstanding: Money; overdue: Money; count: number; aging: Record<"0-30" | "31-60" | "61-90" | "90+", Money> }

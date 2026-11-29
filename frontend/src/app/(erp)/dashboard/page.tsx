@@ -36,6 +36,7 @@ import {
 import { LoadError, SectionState, Skeleton } from "@/components/ui/LoadState";
 import { combinedState, loadState } from "@/lib/loadState";
 import { useAuth } from "@/lib/auth";
+import { BranchDashboard } from "@/components/dashboard/BranchDashboard";
 import { useAppConfig } from "@/lib/appConfig";
 import { chartPalette, type ChartPalette } from "@/lib/chartColors";
 import { fmtMoney } from "@/lib/config";
@@ -764,7 +765,15 @@ function SidePanel({
 
 // ── Page ──────────────────────────────────────────────────────────────────────
 
+/** A branch selected in the workspace (or a person who works in one branch) gets that branch's own dashboard; "All authorized
+ *  branches" gets the business-wide one below. */
 export default function DashboardPage() {
+  const { user, activeBranchId } = useAuth();
+  const branchId = activeBranchId || user?.branchId || null;
+  return branchId ? <BranchDashboard branchId={branchId} /> : <MainDashboard />;
+}
+
+function MainDashboard() {
   const { user } = useAuth();
   const { theme, currencySymbol } = useAppConfig();
   const c = chartPalette(theme === "dark");

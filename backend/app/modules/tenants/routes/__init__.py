@@ -1,5 +1,6 @@
 from fastapi import APIRouter
 
+from app.modules.reporting.routes.branch_dashboard import router as branch_dashboard_router
 from app.modules.reporting.routes.daily import router as daily_router
 from app.modules.reporting.routes.performance import router as performance_router
 from app.modules.tenants.routes.access import router as access_router
@@ -20,6 +21,7 @@ global_router = APIRouter(prefix="/global")
 
 tenants_router.include_router(daily_router)
 tenants_router.include_router(performance_router)
+tenants_router.include_router(branch_dashboard_router)
 tenants_router.include_router(branch_router)
 tenants_router.include_router(department_router)
 tenants_router.include_router(data_management_requests_router)

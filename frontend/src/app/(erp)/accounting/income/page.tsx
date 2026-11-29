@@ -1,5 +1,6 @@
 "use client";
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { periodFromQuery } from "@/lib/period";
 import { Plus, RefreshCw } from "lucide-react";
 import { useAuth } from "@/lib/auth";
 import { useFinancialIncome, useCreateIncomeReceipt, usePostTransaction, useVoidTransaction, useBackfillSales, useMyBranches } from "@/lib/api/hooks";
@@ -17,6 +18,8 @@ import { TableState } from "@/components/ui/TableState";
 export default function IncomePage() {
   const { activeBranchId, hasPermission } = useAuth();
   const [page, setPage] = useState(1), [from, setFrom] = useState(""), [to, setTo] = useState(today()), [status, setStatus] = useState("");
+  // A period passed in a link (?from=&to=, e.g. from the branch dashboard) opens the same dates.
+  useEffect(() => { const linked = periodFromQuery(window.location.search); if (linked) queueMicrotask(() => { setFrom(linked.from ?? ""); setTo(linked.to ?? today()); }); }, []);
   const q = useFinancialIncome(page, from || undefined, to, status || undefined, activeBranchId);
   const [adding, setAdding] = useState(false), [journal, setJournal] = useState<string | null>(null);
   const post = usePostTransaction(), voidTx = useVoidTransaction(), sync = useBackfillSales();

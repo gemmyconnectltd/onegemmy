@@ -726,6 +726,14 @@ export const useTransferDestinations = (opts?: QueryOpts) =>
 export const useTransfers = (page = 1, pageSize = 100, status?: string, opts?: QueryOpts, period?: PeriodRange) =>
   useQ([...TRANSFERS_KEY, page, pageSize, status ?? "all", periodKey(period)], () => transfersApi.list(page, pageSize, status, period), (r) => r.data, opts);
 
+/** Keyed by branch as well as period: one branch's figures are never served for another. */
+export const useBranchDashboard = (branchId: string | null, from: string, to: string, opts?: QueryOpts) =>
+  useQ(["reports", "branch-dashboard", branchId ?? "", from, to], () => reportsApi.branchDashboard(from, to), (r) => r.data, { enabled: !!branchId, ...opts });
+
+/** One named branch's profit and loss (a branch report page), whatever the workspace branch is; the server checks access. */
+export const useBranchProfit = (branchId: string, from: string, to: string, opts?: QueryOpts) =>
+  useQ(["reports", "branch-dashboard", "profit", branchId, from, to], () => reportsApi.branchDashboard(from, to, { branch: branchId, sections: "profit" }), (r) => r.data, opts);
+
 export const usePerformance = (q: PerformanceQuery, opts?: QueryOpts) =>
   useQ(["reports", "performance", q.from ?? "", q.to ?? "", q.branch ?? "", q.compare, q.compareFrom ?? "", q.compareTo ?? ""], () => reportsApi.performance(q), (r) => r.data, opts);
 
@@ -1051,7 +1059,7 @@ export const useExpenseReverse = mutation(({id, reason}: {id: string; reason: st
 export const useSaveExpenseCategory = mutation(({id, data}: {id?: string; data: Omit<ExpenseCategory, "id">}) => expenseWorkspaceApi.saveCategory(data, id), EXPENSE_INVALIDATE);
 export const useExpenseReceipt = mutation(({id, file}: {id: string; file: File}) => expenseWorkspaceApi.attach(id, file), EXPENSE_INVALIDATE);
 
-export const useDailyBranchReport = (filters: DailyFilters, page: number, opts?: QueryOpts) => useQ(["daily-branches", filters, page], () => dailyReportsApi.get(filters, page), (res) => res.data, { placeholderData: undefined, ...opts });
+export const useDailyBranchReport = (filters: DailyFilters, page: number, opts?: QueryOpts, pageSize = 25) => useQ(["daily-branches", filters, page, pageSize], () => dailyReportsApi.get(filters, page, pageSize), (res) => res.data, { placeholderData: undefined, ...opts });
 
 export const useCompanyRoles = (page: number) => useQ(["company-roles", page], () => companyRolesApi.list(page), (res) => res.data);
 export const useRolePermissions = (id: string | undefined) => useQ(["company-roles", id, "permissions"], () => companyRolesApi.permissions(id!), (res) => res.data, { enabled: !!id, placeholderData: undefined });
