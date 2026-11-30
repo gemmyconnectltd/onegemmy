@@ -126,6 +126,9 @@ class OrderRead(BaseModel):
     # The SO- number it had while it was a sales order (before it was completed), and the quotation it was converted from.
     sales_order_number: str | None = None
     quotation_number: str | None = None
+    # For the printed document: the branch it was sold in and who approved its credit (single-order reads only).
+    branch_name: str | None = None
+    approved_by_name: str | None = None
     customer_id: uuid.UUID | None
     deal_id: uuid.UUID | None
     branch_id: uuid.UUID | None

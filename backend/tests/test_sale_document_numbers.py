@@ -34,15 +34,15 @@ def plain_pdf(monkeypatch):
 def test_invoice_pdf_words(plain_pdf):
     o = order(items=[item("Paper", 1, 1000)], order_number="INV-0017", sales_order_number="SO-0012", quotation_number="QUO-0005")
     t = text(_build_pdf(o, TENANT))
-    assert "INVOICE" in t and "Invoice no." in t and "INV-0017" in t and "Invoice date" in t
-    assert "Order ref." in t and "SO-0012" in t and "Quotation ref." in t and "QUO-0005" in t
-    assert "Issue date" not in t and "SALES ORDER" not in t
+    assert "INVOICE" in t and "Invoice no." in t and "INV-0017" in t and "INVOICE DATE" in t
+    assert "ORDER REF." in t and "SO-0012" in t and "QUOTATION REF." in t and "QUO-0005" in t
+    assert "ISSUE DATE" not in t and "SALES ORDER" not in t
 
     pos = text(_build_pdf(order(items=[item("Paper", 1, 1000)], order_number="ORD-0097"), TENANT))
-    assert "ORDER" in pos and "Order no." in pos and "ORD-0097" in pos and "Order date" in pos and "INVOICE" not in pos
+    assert "ORDER" in pos and "Order no." in pos and "ORD-0097" in pos and "ORDER DATE" in pos and "INVOICE" not in pos
 
     so = text(_build_pdf(order(items=[item("Paper", 1, 1000)], order_number="SO-0012", status="Pending"), TENANT))
-    assert "SALES ORDER" in so and "Sales order no." in so and "Order date" in so and "INVOICE" not in so
+    assert "SALES ORDER" in so and "Sales order no." in so and "ORDER DATE" in so and "INVOICE" not in so
 
 
 def test_receipt_words(plain_pdf):

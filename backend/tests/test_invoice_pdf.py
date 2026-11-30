@@ -67,20 +67,21 @@ def credit_sale():
 def test_paid_walk_in_cash_sale():
     t = text(_build_pdf(paid_walk_in(), TENANT))
     assert "INVOICE" in t and "Invoice no." in t and "QA-ORD-0001" in t and "Walk-in customer" in t and "PAID" in t
-    assert "Balance due" in t and "Prices include VAT." in t
-    assert "Thank you for shopping with QA-Kigali Print House!" in t and t.count("Pesaa") == 1  # only "Powered by Pesaa"
-    assert "Due date" not in t  # nothing is owed
+    assert "Balance due" in t and "prices include VAT" in t and "Paid in full" in t
+    assert "Thank you for doing business with QA-Kigali Print House!" in t and t.count("Pesaa") == 1  # only "Powered by Pesaa"
+    assert "Ten thousand Rwandan francs only" in t  # the amount in words
+    assert "DUE DATE" not in t  # nothing is owed
 
 
 def test_credit_sale_with_tin_discount_mixed_vat_and_part_payment():
     pdf = _build_pdf(credit_sale(), TENANT)
     t = text(pdf)
-    assert "TIN 109876543" in t and "DISCOUNT" in t and "TAX" in t
+    assert "TIN 109876543" in t and "DISCOUNT" in t and "VAT" in t
     assert "Standard 18%" in t and "Zero-rated 0%" in t and "Exempt" in t
-    assert "PARTIALLY PAID" in t and "OVERDUE" in t and "Due date" in t and "Balance due" in t
-    assert "Received" in t and "Bank transfer" in t and "ref. TX-9" in t
-    assert t.count("Received") == 1  # the reversed payment is not printed as money received
-    assert "Please quote" in t and "Bank of Kigali" in t
+    assert "Part paid" in t and "OVERDUE" in t and "DUE DATE" in t and "BALANCE DUE" in t
+    assert "Bank transfer" in t and "ref. TX-9" in t
+    assert t.count("Paid \\267") == 1  # the reversed payment is not printed as money received ("·" is \267 in the PDF text)
+    assert "as the payment reference" in t and "Bank of Kigali" in t
     assert t.count("Pesaa") == 1
 
 

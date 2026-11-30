@@ -38,6 +38,7 @@ class OrderItemRead(BaseModel):
     unit_price: float
     quantity: float
     discount: float
+    unit: str | None = None  # the product's unit ("Pcs"), filled in for single-order reads (printed documents)
     line_total: float
     cost_at_sale: float | None = None
     # VAT snapshot frozen when the line was priced (None on documents from before line-level VAT).

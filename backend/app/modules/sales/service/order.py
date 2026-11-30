@@ -2,7 +2,7 @@ import uuid
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 
-from sqlalchemy import select, update
+from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.currency import ONE, compute_settlement, to_base_amount, to_decimal
@@ -632,6 +632,19 @@ async def get_order(db: AsyncSession, tenant_id: uuid.UUID, id: uuid.UUID) -> Or
     # The quotation this sale was converted from, printed on the invoice as "Quotation ref.".
     read.quotation_number = (await db.execute(select(Quotation.quote_number).where(
         Quotation.tenant_id == tenant_id, Quotation.converted_order_id == obj.id))).scalar_one_or_none()
+    from app.modules.tenants.models import Branch, User
+    if obj.branch_id:
+        read.branch_name = (await db.execute(select(Branch.name).where(Branch.id == obj.branch_id, Branch.tenant_id == tenant_id))).scalar_one_or_none()
+    if obj.approved_by:
+        read.approved_by_name = (await db.execute(select(User.full_name).where(User.id == obj.approved_by))).scalar_one_or_none()
+    from app.modules.inventory.models.product import Product
+    from app.modules.inventory.models.unit import Unit
+    ids = {i.product_id for i in read.items if i.product_id}
+    if ids:
+        units = dict((await db.execute(select(Product.id, func.coalesce(Unit.abbreviation, Unit.name)).join(Unit, Unit.id == Product.unit_id)
+                                       .where(Product.tenant_id == tenant_id, Product.id.in_(ids)))).all())
+        for item in read.items:
+            item.unit = units.get(item.product_id)
     return read
 
 

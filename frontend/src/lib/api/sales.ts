@@ -82,6 +82,8 @@ export interface ApiOrderItem {
   product_name: string;
   sku: string | null;
   variant_attributes: Record<string, string> | null;
+  /** The product's unit ("Pcs"), on single-order reads. */
+  unit?: string | null;
   unit_price: number;
   quantity: number;
   discount: number;
@@ -137,6 +139,9 @@ export interface ApiOrder {
   /** The SO- number it had as a sales order before it was completed ("Order ref."), and the quotation it came from. */
   sales_order_number?: string | null;
   quotation_number?: string | null;
+  /** On a single-order read (documents): the branch it was sold in and who approved its credit. */
+  branch_name?: string | null;
+  approved_by_name?: string | null;
   order_number: string;
   customer_id: string | null;
   deal_id: string | null;

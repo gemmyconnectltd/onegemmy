@@ -7,6 +7,8 @@ import { formatMoney } from "@/lib/money";
 import { customerNote } from "@/lib/orders";
 import type { ApiOrder, Tenant } from "@/lib/api";
 import { saleDocument } from "@/lib/documentWords";
+import { amountInWords } from "@/lib/amountWords";
+import { Barcode } from "@/components/ui/Barcode";
 
 // The backend's Order.status is stored Title Case ("Pending"/"Completed"/
 // "Cancelled") — these keys must match exactly, not just read as labels.
@@ -64,31 +66,6 @@ const method = (v?: string | null) => (v ? METHOD[v.toLowerCase()] ?? v : "");
 const day = (v?: string | null) => (v ? new Date(v.length === 10 ? `${v}T00:00:00` : v).toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric" }) : "");
 const initials = (name?: string | null) => (name ?? "").split(/\W+/).filter(Boolean).slice(0, 2).map((w) => w[0]).join("").toUpperCase() || "•";
 
-/** The business's contact lines, in the same order as the PDF (core/brand_pdf.business_contact_lines). */
-function contactLines(t?: Tenant): string[] {
-  if (!t) return [];
-  const lines: string[] = [];
-  if (t.address) lines.push(t.address);
-  if (t.city || t.country) lines.push([t.city, t.country].filter(Boolean).join(", "));
-  if (t.phone) lines.push(`Tel: ${t.phone}`);
-  if (t.email) lines.push(`Email: ${t.email}`);
-  if (t.website) lines.push(t.website);
-  const ids = [t.tin ? `TIN: ${t.tin}` : "", t.vat_enabled && t.vat_number ? `VAT No: ${t.vat_number}` : ""].filter(Boolean);
-  if (ids.length) lines.push(ids.join(" · "));
-  return lines;
-}
-
-/** One status: void, not yet a sale, or how far it is paid (plus Overdue). */
-// The status stamp: Paid in black, Partially paid in the warning amber, Unpaid / Overdue / Void in the error red (design tokens).
-const STAMP = { success: "bg-foreground text-card", neutral: "bg-foreground text-card", warning: "bg-[var(--warning)] text-white", error: "bg-[var(--error)] text-white" } as const;
-
-function statusPills(o: ApiOrder): { label: string; tone: "success" | "warning" | "error" | "neutral" }[] {
-  if (o.status === "Cancelled") return [{ label: "Void", tone: "error" }];
-  if (o.status !== "Completed") return [{ label: o.status, tone: "neutral" }];
-  const paid = o.payment_status === "Paid" ? { label: "Paid", tone: "success" as const } : o.payment_status === "PartiallyPaid" ? { label: "Partially paid", tone: "warning" as const } : { label: "Unpaid", tone: "error" as const };
-  return o.is_overdue ? [paid, { label: "Overdue", tone: "error" }] : [paid];
-}
-
 function taxLabel(treatment?: string | null, rate?: number | null): string {
   if (treatment === "standard") return `${Number(rate ?? 0)}%`;
   if (treatment === "zero_rated") return "0%";
@@ -112,186 +89,258 @@ function vatSummary(o: ApiOrder): { name: string; net: number; vat: number | nul
   }));
 }
 
-/** The invoice/order document: shared by every place an order is shown or printed as an invoice (Accounting > Invoices, Sales). */
+
+// ── Colours: the business's brand colour (Pesaa green when it has none), with readable text on it; status colours from the design tokens.
+const DEFAULT_BRAND = "#15803D";
+function brandOf(t?: Tenant): string { const c = (t?.brand_color ?? "").trim(); return /^#[0-9a-f]{6}$/i.test(c) ? c : DEFAULT_BRAND; }
+function onBrand(hex: string): string {
+  const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255);
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b < 0.6 ? "#ffffff" : "#111827";
+}
+type State = "paid" | "part" | "credit" | "void" | "open";
+function paymentState(o: ApiOrder): State {
+  if (o.status === "Cancelled") return "void";
+  if (o.status !== "Completed") return "open";
+  return o.payment_status === "Paid" ? "paid" : o.payment_status === "PartiallyPaid" ? "part" : "credit";
+}
+const STATUS_TEXT: Record<Exclude<State, "open">, string> = { paid: "Paid in full", part: "Part paid", credit: "Unpaid · on credit", void: "Void" };
+const STAMP_TEXT: Record<Exclude<State, "open">, string> = { paid: "PAID", part: "PART PAID", credit: "ON CREDIT", void: "VOID" };
+const TONE: Record<State, string> = { paid: "var(--success)", part: "var(--warning)", credit: "var(--error)", void: "var(--error)", open: "var(--muted)" };
+
+/** The invoice / order document, shared by every place a sale is shown or printed (Sales, Accounting > Invoices, the POS).
+ *  The same layout as the server PDF (sales/service/order_document_pdf.py): change one, change the other. Nothing is shown that the
+ *  business or the sale doesn't have, and there is no QR code or fiscal number (only a certified tax device issues those). */
 export function InvoiceDocument({ order, tenant, onReversePayment }: {
   order: ApiOrder; tenant: Tenant | undefined;
-  /** Kept for callers; the invoice is printed in black only, like the PDF. */
+  /** Kept for callers; the document uses the business's own brand colour. */
   brandColor: string;
   /** Kept for callers; amounts are shown in the order's own currency with its code, like the PDF. */
   fmt: (v: number) => string;
   /** Optional — only the interactive on-screen instance should pass this, not the print portal's. The button is print:hidden. */
   onReversePayment?: (paymentId: string) => void;
 }) {
+  const brand = brandOf(tenant), ink = onBrand(brand);
   const base = tenant?.currency || "USD";
   const currency = order.currency_code || base;
   const m = (v: number | string | null | undefined) => formatMoney(Number(v ?? 0), currency, { showCode: true });
   const name = tenant?.name || "";
+  const doc = saleDocument(order.order_number);
+  const state = paymentState(order);
+  const owing = order.status === "Completed" && Number(order.outstanding_balance) > 0;
+  const overdue = order.is_overdue && (state === "part" || state === "credit");
+  const showUnit = order.items.some((i) => i.unit);
   const showDiscount = order.items.some((i) => Number(i.discount) > 0);
-  const showTax = order.items.some((i) => !!i.tax_treatment && !!TREATMENT[i.tax_treatment]);
+  const showVat = order.items.some((i) => !!i.tax_treatment && !!TREATMENT[i.tax_treatment]);
   const inclusive = (tenant?.vat_pricing_mode ?? "inclusive") === "inclusive";
   const vat = vatSummary(order);
-  const owing = order.status === "Completed" && Number(order.outstanding_balance) > 0;
-  const terms = (tenant?.quotation_terms ?? "").split("\n").map((l) => l.trim()).filter(Boolean);
-  const showPayment = order.payments.length > 0 || owing || terms.length > 0;
+  const vatRates = [...new Set(order.items.filter((i) => i.tax_treatment === "standard").map((i) => `${Number(i.tax_rate ?? 0)}%`))];
+  const units = order.items.reduce((n, i) => n + Number(i.quantity), 0);
+  const received = order.payments.filter((p) => p.status !== "Reversed");
   const note = customerNote(order.notes);
-  // The title follows the number: INV-/ORD- is an INVOICE, SO- (saved before it was completed) a SALES ORDER.
-  const doc = saleDocument(order.order_number);
-  const meta = [
+  const place = [tenant?.address, [tenant?.city, tenant?.country].filter(Boolean).join(", "), tenant?.tin ? `TIN ${tenant.tin}` : "", tenant?.vat_enabled && tenant?.vat_number ? `VAT No ${tenant.vat_number}` : ""].filter(Boolean).join(" · ");
+  const terms = (tenant?.quotation_terms ?? "").split("\n").map((l) => l.trim()).filter(Boolean);
+  const howToPay = [
+    ...(owing ? [<>Please pay {Number(order.amount_paid) ? "the balance of " : ""}<strong>{m(order.outstanding_balance)}</strong>{order.due_date ? <> by <strong>{day(order.due_date)}</strong></> : null}.</>] : []),
+    ...terms,
+  ];
+  const facts: [string, React.ReactNode][] = [
     [doc.dateLabel, day(order.ordered_at)],
-    ["Due date", owing && order.due_date ? day(order.due_date) : ""],
-    ["Order ref.", order.sales_order_number ?? ""],
-    ["Quotation ref.", order.quotation_number ?? ""],
-    ["Currency", currency],
-    ["Payment", method(order.payment_method)],
-    ["Served by", order.salesperson_name ?? ""],
-  ].filter(([, v]) => v);
-  const totalRow = (k: string, v: string) => <div key={k} className="flex justify-between gap-4 py-1"><span className="text-muted">{k}</span><span className="tabular-nums text-foreground">{v}</span></div>;
-  const caption = "text-[10px] font-semibold uppercase tracking-wider";
+    ...(owing && order.due_date ? [["Due date", day(order.due_date)] as [string, string]] : order.payment_method ? [["Payment", method(order.payment_method)] as [string, string]] : []),
+    ...(order.branch_name ? [["Branch", order.branch_name] as [string, string]] : []),
+    ...(order.sales_order_number ? [["Order ref.", order.sales_order_number] as [string, string]] : []),
+    ...(order.quotation_number ? [["Quotation ref.", order.quotation_number] as [string, string]] : []),
+    ["Status", <span key="s" style={{ color: TONE[state] }}>● {state === "open" ? order.status : STATUS_TEXT[state]}{overdue ? " · overdue" : ""}</span>],
+  ];
+  const creditDays = state === "credit" && order.due_date && order.ordered_at
+    ? Math.round((new Date(`${order.due_date}T00:00:00`).getTime() - new Date(new Date(order.ordered_at).toDateString()).getTime()) / 86400000) : null;
+  const row = (k: React.ReactNode, v: React.ReactNode, key?: string) => <div key={key ?? String(k)} className="flex justify-between gap-4 py-1"><span className="text-muted">{k}</span><span className="text-right tabular-nums text-foreground">{v}</span></div>;
+  const cap = (t: string) => <p className="text-[10px] font-bold uppercase tracking-wider" style={{ color: brand }}>{t}</p>;
+  const dueTone = state === "part" ? "var(--warning)" : "var(--error)";
+  const due = { fg: dueTone, bg: `color-mix(in srgb, ${dueTone} 7%, white)`, line: `color-mix(in srgb, ${dueTone} 40%, white)` };
 
   return (
-    // Print the brand rule, status pills and tints as they look on screen (browsers drop background colours by default).
-    <div className="pesaa-paper flex h-full flex-col text-foreground" style={{ printColorAdjust: "exact", WebkitPrintColorAdjust: "exact" }}>
-      <div className="h-1 shrink-0 bg-foreground" />
-      <div className="flex-1 overflow-y-auto px-5 py-6 sm:px-8 sm:py-8 print:overflow-visible">
-        {/* Header: the business on the left; INVOICE, number and status on the right */}
-        <header className="flex flex-col gap-5 sm:flex-row sm:items-start sm:justify-between">
+    // Print the colours as they look on screen (browsers drop background colours by default).
+    <div className="pesaa-paper flex h-full flex-col bg-white text-foreground" style={{ printColorAdjust: "exact", WebkitPrintColorAdjust: "exact" }}>
+      {/* The business's colour band: logo, name and address line; the document title and number */}
+      <header className="flex flex-col gap-4 px-5 py-5 sm:flex-row sm:items-center sm:justify-between sm:px-8" style={{ backgroundColor: brand, color: ink }}>
+        <div className="flex min-w-0 items-center gap-3">
+          {tenant?.logo_url
+            // eslint-disable-next-line @next/next/no-img-element
+            ? <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-lg bg-white p-1"><img src={resolveUploadUrl(tenant.logo_url) ?? undefined} alt={name} className="max-h-full max-w-full object-contain" /></span>
+            : <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-white text-base font-bold" style={{ color: brand }} aria-hidden>{initials(name)}</span>}
           <div className="min-w-0">
-            {tenant?.logo_url
-              // eslint-disable-next-line @next/next/no-img-element
-              ? <img src={resolveUploadUrl(tenant.logo_url) ?? undefined} alt={name} className="h-14 max-w-[9rem] object-contain object-left" />
-              : <div className="flex h-14 w-14 items-center justify-center rounded-xl bg-foreground text-xl font-semibold text-card" aria-hidden>{initials(name)}</div>}
-            <p className="mt-3 text-xl font-bold leading-tight text-foreground">{name}</p>
-            <div className="mt-1 space-y-0.5 text-xs text-muted">{contactLines(tenant).map((l) => <p key={l}>{l}</p>)}</div>
+            <p className="truncate text-base font-bold uppercase tracking-wide">{name}</p>
+            {place && <p className="text-[11px] opacity-90">{place}</p>}
           </div>
-          <div className="sm:text-right">
-            <p className="text-3xl font-light uppercase tracking-[0.18em] text-foreground">{doc.title}</p>
-            <p className="mt-1 text-sm"><span className="text-xs text-muted">{doc.title} no.</span>{" "}<span className="font-mono font-semibold text-foreground">{order.order_number}</span></p>
-            <div className="mt-2 flex flex-wrap gap-1.5 sm:justify-end">
-              {statusPills(order).map((p) => <span key={p.label} className={`pesaa-badge uppercase ${STAMP[p.tone]}`}>{p.label}</span>)}
+        </div>
+        <div className="sm:text-right">
+          <p className="text-3xl font-light uppercase tracking-[0.25em]">{doc.title}</p>
+          <p className="mt-0.5 text-sm"><span className="text-[11px] opacity-80">{doc.title} no.</span> <span className="font-mono font-bold">{order.order_number}</span></p>
+        </div>
+      </header>
+
+      <div className="flex-1 space-y-6 overflow-y-auto px-5 py-6 sm:px-8 print:overflow-visible">
+        {/* The facts strip */}
+        <dl className="flex flex-wrap overflow-hidden rounded-lg border border-border">
+          {facts.map(([k, v]) => (
+            <div key={k} className="min-w-[8.5rem] flex-1 border-r border-border px-3 py-2 last:border-r-0">
+              <dt className="text-[9.5px] font-bold uppercase tracking-wider text-muted">{k}</dt>
+              <dd className="mt-0.5 text-[13px] font-semibold">{v}</dd>
             </div>
-          </div>
-        </header>
+          ))}
+        </dl>
 
-        <hr className="my-6 border-border" />
-
-        {/* Bill to, and the invoice facts */}
-        <section className="flex flex-col gap-5 sm:flex-row sm:justify-between">
-          <div className="min-w-0">
-            <p className={`${caption} text-foreground`}>Bill to</p>
+        {/* Bill to and from */}
+        <section className="grid gap-4 sm:grid-cols-2">
+          <div className="rounded-lg p-4" style={{ backgroundColor: `color-mix(in srgb, ${brand} 8%, white)` }}>
+            {cap("Bill to")}
             {order.customer ? <>
-              <p className="mt-1.5 text-sm font-bold text-foreground">{order.customer.name}</p>
-              <div className="mt-0.5 space-y-0.5 text-xs text-muted">
+              <p className="mt-1.5 text-[15px] font-bold">{order.customer.name}</p>
+              <div className="mt-0.5 space-y-0.5 text-xs">
                 {order.customer.address && <p>{order.customer.address}</p>}
-                {(order.customer.phone || order.customer.email) && <p>{[order.customer.phone, order.customer.email].filter(Boolean).join(" · ")}</p>}
+                {order.customer.phone && <p>Tel {order.customer.phone}</p>}
+                {order.customer.email && <p>{order.customer.email}</p>}
                 {order.customer.tin && <p>TIN {order.customer.tin}</p>}
               </div>
-            </> : <p className="mt-1.5 text-sm font-bold text-foreground">Walk-in customer</p>}
+            </> : <p className="mt-1.5 text-[15px] font-bold">Walk-in customer</p>}
           </div>
-          {meta.length > 0 && (
-            <dl className="w-full text-xs sm:w-60">
-              {meta.map(([k, v]) => <div key={k} className="flex justify-between gap-4 border-b border-border py-1.5 last:border-0"><dt className="text-muted">{k}</dt><dd className="text-right font-semibold text-foreground">{v}</dd></div>)}
-            </dl>
-          )}
+          <div className="rounded-lg border border-border p-4">
+            {cap("From")}
+            <div className="mt-1.5 space-y-0.5 text-xs">
+              {tenant?.phone && <p>Tel {tenant.phone}</p>}
+              {tenant?.email && <p>{tenant.email}</p>}
+              {tenant?.website && <p>{tenant.website}</p>}
+              {order.salesperson_name && <p>Served by <strong>{order.salesperson_name}</strong></p>}
+            </div>
+          </div>
         </section>
 
-        {/* Line items: Discount and Tax columns only when some line has them */}
-        <div className="mt-7">
-          <TableScroll><table className="w-full min-w-[560px] text-sm">
+        {/* The lines */}
+        <div>
+          <TableScroll><table className="w-full min-w-[620px] text-[13px]">
             <thead>
-              <tr className="border-b border-border bg-surface text-[10px] uppercase tracking-wider text-muted">
-                <th className="w-8 px-2 py-2 text-center font-semibold">#</th>
-                <th className="px-2 py-2 text-left font-semibold">Description</th>
-                <th className="px-2 py-2 text-right font-semibold">Qty</th>
-                <th className="px-2 py-2 text-right font-semibold">Unit price</th>
-                {showDiscount && <th className="px-2 py-2 text-right font-semibold">Discount</th>}
-                {showTax && <th className="px-2 py-2 text-center font-semibold">Tax</th>}
-                <th className="px-2 py-2 text-right font-semibold">Line total</th>
+              <tr className="text-[10px] uppercase tracking-wider" style={{ backgroundColor: brand, color: ink }}>
+                <th className="w-8 px-2 py-2 text-center font-bold">#</th>
+                <th className="px-2 py-2 text-left font-bold">Description</th>
+                <th className="px-2 py-2 text-right font-bold">Qty</th>
+                {showUnit && <th className="px-2 py-2 text-left font-bold">Unit</th>}
+                <th className="px-2 py-2 text-right font-bold">Unit price</th>
+                {showDiscount && <th className="px-2 py-2 text-right font-bold">Discount</th>}
+                {showVat && <th className="px-2 py-2 text-center font-bold">VAT</th>}
+                <th className="px-2 py-2 text-right font-bold">Amount</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-border">
+            <tbody>
               {order.items.map((item, n) => (
-                <tr key={item.id} className="align-top">
+                <tr key={item.id} className="border-b border-border align-middle even:bg-surface/60">
                   <td className="px-2 py-2.5 text-center text-xs text-muted">{n + 1}</td>
-                  <td className="px-2 py-2.5"><p className="text-foreground">{item.product_name}</p>{item.sku && <p className="font-mono text-[11px] text-muted">{item.sku}</p>}</td>
+                  <td className="px-2 py-2.5"><p>{item.product_name}</p>{(item.sku || item.variant_attributes) && <p className="font-mono text-[10.5px] text-muted">{[item.sku, Object.entries(item.variant_attributes ?? {}).map(([k, v]) => `${k}: ${v}`).join(" · ")].filter(Boolean).join(" · ")}</p>}</td>
                   <td className="px-2 py-2.5 text-right tabular-nums">{Number(item.quantity)}</td>
+                  {showUnit && <td className="px-2 py-2.5 text-xs text-muted">{item.unit ?? ""}</td>}
                   <td className="px-2 py-2.5 text-right tabular-nums">{m(item.unit_price)}</td>
                   {showDiscount && <td className="px-2 py-2.5 text-right tabular-nums text-muted">{Number(item.discount) > 0 ? m(item.discount) : "—"}</td>}
-                  {showTax && <td className="px-2 py-2.5 text-center text-xs">{taxLabel(item.tax_treatment, item.tax_rate) || "—"}</td>}
-                  <td className="px-2 py-2.5 text-right font-semibold tabular-nums">{m(item.line_total)}</td>
+                  {showVat && <td className="px-2 py-2.5 text-center"><span className="rounded bg-surface px-1.5 py-0.5 text-[10.5px] text-muted">{taxLabel(item.tax_treatment, item.tax_rate) || "—"}</span></td>}
+                  <td className="px-2 py-2.5 text-right font-bold tabular-nums">{m(item.line_total)}</td>
                 </tr>
               ))}
             </tbody>
           </table></TableScroll>
-          {showTax && <p className="mt-1.5 text-[11px] text-muted">{inclusive ? "Prices include VAT." : "Prices exclude VAT; VAT is added in the totals."}</p>}
+          <div className="mt-1.5 flex flex-wrap justify-between gap-2 text-[11px] text-muted">
+            <span>{order.items.length} item{order.items.length === 1 ? "" : "s"} · {units} units</span>
+            <span>Amounts in {currency}{showVat ? ` · prices ${inclusive ? "include" : "exclude"} VAT${vatRates.length ? ` ${vatRates.join(", ")}` : ""}` : ""}</span>
+          </div>
         </div>
 
-        {/* Left: VAT summary and payment information. Right: totals. */}
-        <section className="mt-7 grid gap-7 sm:grid-cols-[minmax(0,1fr)_17.5rem]">
+        {/* Left: amount in words, VAT, how to pay, notes. Right: totals, what was paid, what is due, the stamp. */}
+        <section className="grid gap-6 sm:grid-cols-[minmax(0,1fr)_19rem]">
           <div className="min-w-0 space-y-5">
+            <div className="rounded-lg bg-surface px-4 py-3">
+              <p className="text-[10px] font-bold uppercase tracking-wider text-muted">Amount in words</p>
+              <p className="mt-1 text-[13px] font-semibold">{amountInWords(order.total, currency)}</p>
+            </div>
             {vat.length > 0 && (Number(order.tax) > 0 || vat.length > 1) && (
               <div>
-                <p className={`${caption} text-muted`}>VAT summary</p>
+                {cap("VAT summary")}
                 <table className="mt-1.5 w-full text-xs">
-                  <thead><tr className="border-b border-border text-muted"><th className="py-1 text-left font-normal">Tax rate</th><th className="py-1 text-right font-normal">Net amount</th><th className="py-1 text-right font-normal">VAT</th></tr></thead>
-                  <tbody>{vat.map((r) => <tr key={r.name}><td className="py-1 text-foreground">{r.name}</td><td className="py-1 text-right tabular-nums">{m(r.net)}</td><td className="py-1 text-right tabular-nums">{r.vat == null ? "—" : m(r.vat)}</td></tr>)}</tbody>
+                  <thead><tr className="border-b border-border text-muted"><th className="py-1 text-left font-normal">Rate</th><th className="py-1 text-right font-normal">Net amount</th><th className="py-1 text-right font-normal">VAT</th></tr></thead>
+                  <tbody>{vat.map((r) => <tr key={r.name}><td className="py-1">{r.name}</td><td className="py-1 text-right tabular-nums">{m(r.net)}</td><td className="py-1 text-right tabular-nums">{r.vat == null ? "—" : m(r.vat)}</td></tr>)}</tbody>
                 </table>
               </div>
             )}
-            {showPayment && (
-              <div className="rounded-lg bg-surface p-4 text-xs">
-                <p className={`${caption} text-muted`}>Payment information</p>
-                <div className="mt-2 space-y-1.5">
-                  {order.payments.map((p) => {
-                    const reversed = p.status === "Reversed";
-                    const bits = [day(p.paid_at), method(p.payment_method), p.reference_number ? `ref. ${p.reference_number}` : ""].filter(Boolean).join(" · ");
-                    return (
-                      <div key={p.id} className={`flex items-start justify-between gap-3 ${reversed ? "print:hidden" : ""}`}>
-                        <p className={reversed ? "text-muted line-through" : "text-foreground"}>Received {m(p.amount)}{bits ? ` · ${bits}` : ""}{reversed ? ` — reversed${p.reversal_reason ? `: ${p.reversal_reason}` : ""}` : ""}</p>
-                        {!reversed && p.status === "Completed" && onReversePayment && (
-                          <button type="button" onClick={() => onReversePayment(p.id)} className="shrink-0 font-semibold text-destructive hover:underline print:hidden">Reverse</button>
-                        )}
-                      </div>
-                    );
-                  })}
-                  {owing && <p className="text-foreground">Please quote <strong>{order.order_number}</strong> as the payment reference.</p>}
-                  {terms.map((l, n) => <p key={n} className="text-foreground">{l}</p>)}
-                </div>
+            {(owing || howToPay.length > 0) && (
+              <div className="space-y-1 text-xs">
+                {cap("How to pay")}
+                {howToPay.map((l, n) => <p key={n}>{l}</p>)}
+                <p>Use <strong>{order.order_number}</strong> as the payment reference.</p>
+              </div>
+            )}
+            {note && <div className="space-y-1 text-xs">{cap("Notes")}<p>{note}</p></div>}
+          </div>
+
+          <div className="space-y-2.5 text-[13px]">
+            {(Number(order.discount) > 0 || Number(order.tax) > 0 || showVat) && (
+              <div>
+                {Number(order.discount) > 0 && <>{row("Subtotal", m(order.subtotal))}{row("Discount", `− ${m(order.discount)}`)}</>}
+                {(Number(order.tax) > 0 || showVat) && <>{row("Amount excl. VAT", m(Number(order.total) - Number(order.tax)))}{row(inclusive ? "VAT (included)" : "VAT", m(order.tax))}</>}
+              </div>
+            )}
+            <div className="flex items-center justify-between gap-3 rounded-lg px-4 py-3" style={{ backgroundColor: brand, color: ink }}>
+              <span className="text-xs font-bold">TOTAL</span><span className="text-xl font-bold tabular-nums">{m(order.total)}</span>
+            </div>
+            {currency !== base && order.base_total != null && order.exchange_rate != null && <div>
+              {row(`In ${base}`, formatMoney(Number(order.base_total), base, { showCode: true }))}
+              {row("Exchange rate", `1 ${currency} = ${formatMoney(Number(order.exchange_rate), base, { showCode: true })}`)}
+            </div>}
+            {order.status === "Completed" && (
+              <div className="rounded-lg border border-border px-3 py-2 text-xs">
+                {creditDays != null && row("Terms", <strong>{creditDays > 0 ? `${creditDays} days credit` : "Due on receipt"}</strong>)}
+                {order.approved_by_name && row("Credit approved by", <strong>{order.approved_by_name}</strong>)}
+                {order.payments.map((p) => {
+                  const reversed = p.status === "Reversed";
+                  const label = ["Paid", method(p.payment_method), day(p.paid_at), p.reference_number ? `ref. ${p.reference_number}` : ""].filter(Boolean).join(" · ");
+                  return (
+                    <div key={p.id} className={`flex items-start justify-between gap-3 py-1 ${reversed ? "print:hidden" : ""}`}>
+                      <span className={reversed ? "text-muted/70 line-through" : "text-muted"}>{label}{reversed ? ` — reversed${p.reversal_reason ? `: ${p.reversal_reason}` : ""}` : ""}</span>
+                      <span className="flex shrink-0 items-center gap-2 tabular-nums">{!reversed && p.status === "Completed" && onReversePayment && <button type="button" onClick={() => onReversePayment(p.id)} className="font-semibold text-destructive hover:underline print:hidden">Reverse</button>}{m(p.amount)}</span>
+                    </div>
+                  );
+                })}
+                {(received.length > 1 || (received.length > 0 && owing) || state === "credit") && row(owing ? "Paid so far" : "Total paid", <strong>{m(order.amount_paid)}</strong>)}
+                {!owing && row("Balance due", <strong style={{ color: "var(--success)" }}>{m(0)}</strong>)}
+              </div>
+            )}
+            {owing && (
+              <div className="flex items-center justify-between gap-3 rounded-lg border px-4 py-3" style={{ backgroundColor: due.bg, borderColor: due.line, color: due.fg }}>
+                <span><span className="block text-[11px] font-bold">{Number(order.amount_paid) ? "BALANCE DUE" : "AMOUNT DUE"}</span>{order.due_date && <span className="block text-[10.5px]">by {day(order.due_date)}</span>}</span>
+                <span className="text-lg font-bold tabular-nums">{m(order.outstanding_balance)}</span>
+              </div>
+            )}
+            {state !== "open" && (
+              <div className="flex justify-end pt-1">
+                <span className="-rotate-6 rounded-md border-2 px-3 py-1 text-base font-bold tracking-[0.15em]" style={{ borderColor: TONE[state], color: TONE[state] }}>{overdue ? "OVERDUE" : STAMP_TEXT[state]}</span>
               </div>
             )}
           </div>
-
-          <div className="text-sm">
-            {totalRow("Subtotal", m(order.subtotal))}
-            {Number(order.discount) > 0 && totalRow("Discount", `− ${m(order.discount)}`)}
-            {(Number(order.tax) > 0 || showTax) && <>
-              {totalRow("Amount excl. VAT", m(Number(order.total) - Number(order.tax)))}
-              {totalRow(inclusive ? "VAT (included)" : "VAT", m(order.tax))}
-            </>}
-            <div className="mt-1 flex items-center justify-between gap-4 border-t-2 border-foreground py-3">
-              <span className="font-semibold">Grand total</span><span className="text-lg font-bold tabular-nums">{m(order.total)}</span>
-            </div>
-            {currency !== base && order.base_total != null && order.exchange_rate != null && <>
-              {totalRow(`In ${base}`, formatMoney(Number(order.base_total), base, { showCode: true }))}
-              {totalRow("Exchange rate", `1 ${currency} = ${formatMoney(Number(order.exchange_rate), base, { showCode: true })}`)}
-            </>}
-            {order.status === "Completed" && <>
-              <div className="border-t border-border pt-1">{totalRow("Amount paid", Number(order.amount_paid) ? `− ${m(order.amount_paid)}` : m(0))}</div>
-              <div className="mt-1 flex items-center justify-between gap-4 rounded-b-lg bg-surface px-3 py-2.5">
-                <span className="font-semibold">Balance due</span><span className="text-base font-bold tabular-nums text-foreground">{m(order.outstanding_balance)}</span>
-              </div>
-            </>}
-          </div>
         </section>
 
-        {note && <div className="mt-7"><p className={`${caption} text-muted`}>Notes</p><p className="mt-1 text-sm text-foreground">{note}</p></div>}
-        {/* The same closing as the receipt (ReceiptDocument) */}
-        <footer className="mt-7 border-t border-dashed border-border pt-3 text-center">
-          <p className="text-[13px] font-semibold text-foreground">Thank you for shopping with {tenant?.name?.trim() || "us"}!</p>
-          <p className="mt-0.5 text-[11px] text-muted">We look forward to seeing you again.</p>
-          <p className="mt-3 border-t border-dashed border-border pt-2 text-[10px] tracking-wide text-muted">Powered by <strong className="font-semibold text-foreground">Pesaa</strong></p>
+        {/* Signatures and the closing */}
+        <section className="grid gap-8 pt-6 sm:grid-cols-2">
+          {/* Signed when the goods are handed over: the customer confirms receipt, the business confirms the sale */}
+          <p className="border-t border-border pt-1.5 text-[11px] text-muted">Customer signature</p>
+          <p className="border-t border-border pt-1.5 text-[11px] text-muted">Authorised signature · {name || "the business"}</p>
+        </section>
+        <footer className="flex flex-wrap items-end justify-between gap-2 border-t-2 pt-3" style={{ borderColor: brand }}>
+          <div>
+            <p className="text-[14px] font-bold" style={{ color: brand }}>Thank you for doing business with {name.trim() || "us"}!</p>
+            {tenant?.phone && <p className="text-[11px] text-muted">Questions? Call {tenant.phone}.</p>}
+          </div>
+          <div className="flex flex-col items-end gap-1">
+            {/* The order number as a barcode: scan it at the till or in Sales to find this sale */}
+            <Barcode value={order.order_number} height={34} module={1.2} className="text-foreground" />
+            <p className="text-[10px] text-muted">Powered by <strong className="font-semibold text-foreground">Pesaa</strong></p>
+          </div>
         </footer>
       </div>
-
     </div>
   );
 }

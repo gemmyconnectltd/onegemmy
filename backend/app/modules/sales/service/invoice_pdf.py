@@ -1,5 +1,4 @@
 import asyncio
-import io
 import re
 import uuid
 from pathlib import Path
@@ -456,93 +455,10 @@ def _new_doc(buf, title: str, author: str) -> SimpleDocTemplate:
 
 
 def _build_pdf(order: OrderRead, tenant: Tenant, label: str | None = None, due_label: str = "Due") -> bytes:
-    """The A4 invoice in the business's own name and logo, printed in black. Only data the business and customer have is printed;
-    an empty field leaves no line behind. It closes like the receipt: thanks in the business's name and "Powered by Pesaa"."""
-    from app.core.brand_pdf import business_name
-    from app.modules.sales.service.document_words import sale_document
-
-    accent = colors.HexColor(INVOICE_INK)  # black; the status stamp alone takes a colour
-    # The title follows the number: INV-/ORD- is an INVOICE, SO- (saved before it was completed) a SALES ORDER.
-    title, date_label = sale_document(order.order_number)
-    label = label or title
-    base_currency = tenant.currency or "USD"
-    # The invoice is shown in its OWN currency; an order from before multi-currency has none and is in
-    # the tenant's base currency.
-    currency = order.currency_code or base_currency
-    m = lambda v: _fmt_money(v, currency)
-    issuer = business_name(tenant)
-    s = _doc_styles(accent)
-    buf = io.BytesIO()
-    doc = _new_doc(buf, f"{label} {order.order_number} — {issuer}", issuer)
-
-    # ── Header (the sale's order number is the invoice number) with one status, plus Overdue
-    status_text, _status_color = _status(order)
-    chips = [(status_text.upper(), _stamp_color(order, accent))]
-    if order.status == "Completed" and getattr(order, "is_overdue", False):
-        chips.append(("OVERDUE", STAMP_RED))
-    flow: list = _doc_header(tenant, s, label, order.order_number, chips)
-
-    # ── Bill to and the invoice facts
-    meta: list[tuple[str, str]] = []
-    if order.ordered_at:
-        meta.append((date_label, order.ordered_at.strftime("%d %b %Y")))
-    if order.due_date and order.outstanding_balance > 0:
-        meta.append((f"{due_label} date", order.due_date.strftime("%d %b %Y")))
-    if getattr(order, "sales_order_number", None):
-        meta.append(("Order ref.", order.sales_order_number))
-    if getattr(order, "quotation_number", None):
-        meta.append(("Quotation ref.", order.quotation_number))
-    meta.append(("Currency", currency))
-    if order.payment_method:
-        meta.append(("Payment", _method(order.payment_method)))
-    if order.salesperson_name:
-        meta.append(("Served by", order.salesperson_name))
-    flow += _party_block(s, "Bill to", order.customer, "Walk-in customer", meta)
-
-    # ── Line items
-    items_flow, show_tax = _items_table(order.items, s, m, tenant)
-    flow += items_flow
-
-    # ── Left: VAT summary and how to pay. Right: totals.
-    side = _vat_side(order, s, m)
-    pay_lines: list = []
-    received = [p for p in order.payments if p.status != "Reversed"]
-    for p in received:
-        bits = [p.paid_at.strftime("%d %b %Y") if p.paid_at else None, _method(p.payment_method), f"ref. {p.reference_number}" if p.reference_number else None]
-        pay_lines.append(Paragraph(f"Received {esc(m(p.amount))} · {esc(' · '.join(b for b in bits if b))}", s["body"]))
-    terms = (getattr(tenant, "quotation_terms", None) or "").strip()
-    if order.status == "Completed" and order.outstanding_balance > 0:
-        pay_lines.append(Paragraph(f"Please quote <b>{esc(order.order_number)}</b> as the payment reference.", s["body"]))
-    if terms:
-        pay_lines += [Paragraph(esc(line), s["body"]) for line in terms.splitlines() if line.strip()]
-    if pay_lines:
-        side.append(_info_box(s, "Payment information", pay_lines))
-
-    trow = lambda k, v: [Paragraph(esc(k), s["row_k"]), Paragraph(v, s["row_v"])]
-    tot, grand_at = _totals_rows(order, s, m, tenant, show_tax, "Grand total")
-    if currency != base_currency and order.base_total is not None and order.exchange_rate is not None:
-        tot.append(trow(f"In {base_currency}", _fmt_money(order.base_total, base_currency)))
-        tot.append(trow("Exchange rate", esc(f"1 {currency} = {format_money(order.exchange_rate, base_currency)}")))
-    tstyle = _totals_style(grand_at)
-    if order.status == "Completed":
-        paid_at = len(tot)
-        tot.append(trow("Amount paid", f"− {m(order.amount_paid)}" if order.amount_paid else m(0)))
-        tot.append([Paragraph("Balance due", s["due_k"]), Paragraph(esc(m(order.outstanding_balance)), s["due_v"])])
-        tstyle += [("LINEABOVE", (0, paid_at), (-1, paid_at), 0.5, BORDER), ("TOPPADDING", (0, paid_at), (-1, paid_at), 6),
-                   ("BACKGROUND", (0, -1), (-1, -1), HEAD_BG), ("ROUNDEDCORNERS", [0, 0, 5, 5]),
-                   ("TOPPADDING", (0, -1), (-1, -1), 7), ("BOTTOMPADDING", (0, -1), (-1, -1), 7),
-                   ("LEFTPADDING", (0, -1), (-1, -1), 7), ("RIGHTPADDING", (0, -1), (-1, -1), 7), ("VALIGN", (0, -1), (-1, -1), "MIDDLE")]
-    totals = _box(tot, [TOTALS_W * 0.48, TOTALS_W * 0.52], tstyle)
-    flow += _lower_section(side, totals)
-
-    # ── Notes and the receipt's closing
-    note = customer_note(order.notes)
-    if note:
-        flow += [Paragraph("NOTES", s["cap"]), Spacer(1, 1.5 * mm), Paragraph(esc(note), s["body"]), Spacer(1, 5 * mm)]
-    flow += _closing(tenant)
-
-    doc.build(flow, onFirstPage=_top_rule(accent), onLaterPages=_top_rule(accent))
-    return buf.getvalue()
+    """The A4 invoice / order: the business's colour band, facts, lines, amount in words, totals, status stamp and closing
+    (order_document_pdf.build, the same layout as the screen)."""
+    from app.modules.sales.service.order_document_pdf import build
+    return build(order, tenant)
 
 
 async def generate_order_invoice_pdf(db: AsyncSession, tenant_id: uuid.UUID, order_id: uuid.UUID) -> tuple[str, bytes]:
