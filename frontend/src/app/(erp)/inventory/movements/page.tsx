@@ -27,10 +27,10 @@ export default function StockMovementsPage() {
   return (
     <div className="space-y-4">
       <header className="flex flex-wrap items-start justify-between gap-3">
-        <div><h1 className="pesaa-page-title">Stock movements</h1><p className="text-sm text-muted">Every unit that came in or went out, with who did it and why. History is never edited: a mistake is fixed by a new movement.</p></div>
+        <div><h1 className="pesaa-page-title">Stock movements</h1><p className="text-sm text-muted">Every unit that came in or went out: the quantity before and after, who did it, when and why. History is never edited: a mistake is fixed by a new movement.</p></div>
         <ExportButton build={async () => {
           const all = await fetchEvery((p, s) => warehousesApi.movements(p, f, s), 200);
-          return { filename: "stock-movements", headers: ["Date", "Product", "Branch · warehouse", "Type", "Quantity", "Reference", "By", "Note"], rows: all.map((m) => [m.created_at, m.product ?? "", places.label(m.warehouse_id, m.warehouse), MOVEMENT_LABEL[m.movement_type] ?? m.movement_type, m.quantity, m.reference_number ?? "", m.user ?? "", m.note ?? ""]) };
+          return { filename: "stock-movements", headers: ["Date and time", "Product", "Branch · warehouse", "Type", "Before", "Change", "After", "Reference", "By", "Note"], rows: all.map((m) => [fmtDateTime(m.created_at), m.product ?? "", places.label(m.warehouse_id, m.warehouse), MOVEMENT_LABEL[m.movement_type] ?? m.movement_type, m.balance_before ?? "", m.quantity, m.balance_after ?? "", m.reference_number ?? "", m.user ?? "", m.note ?? ""]) };
         }} />
       </header>
       <div className="flex flex-wrap items-center gap-2">
@@ -43,17 +43,19 @@ export default function StockMovementsPage() {
         : (
           <div className="rounded-xl border border-border bg-card">
             <TableScroll mobileLayout="cards" label="Stock movements">
-              <table className="w-full min-w-[820px] text-left text-sm">
-                <thead className="text-xs text-muted"><tr><th className="px-4 py-2.5 font-medium">Date</th><th className="px-4 py-2.5 font-medium">Product</th><th className="px-4 py-2.5 font-medium">Warehouse</th><th className="px-4 py-2.5 font-medium">Type</th><th className="px-4 py-2.5 text-right font-medium">Quantity</th><th className="px-4 py-2.5 font-medium">Reference</th><th className="px-4 py-2.5 font-medium">By</th></tr></thead>
+              <table className="w-full min-w-[980px] text-left text-sm">
+                <thead className="text-xs text-muted"><tr><th className="px-4 py-2.5 font-medium">Date and time</th><th className="px-4 py-2.5 font-medium">Product</th><th className="px-4 py-2.5 font-medium">Warehouse</th><th className="px-4 py-2.5 font-medium">Type</th><th className="px-4 py-2.5 text-right font-medium" title="What the warehouse held just before">Before</th><th className="px-4 py-2.5 text-right font-medium">Change</th><th className="px-4 py-2.5 text-right font-medium" title="What the warehouse held just after">After</th><th className="px-4 py-2.5 font-medium">Reference</th><th className="px-4 py-2.5 font-medium">By</th></tr></thead>
                 <tbody className="divide-y divide-border">{rows.map((m) => (
                   <tr key={m.id} className="align-top">
                     <td className="whitespace-nowrap px-4 py-3 text-xs text-muted">{fmtDateTime(m.created_at)}</td>
                     <td className="px-4 py-3 font-medium">{m.product ?? "—"}{m.note && <span className="block text-xs font-normal text-muted">{m.note}</span>}</td>
                     <td className="px-4 py-3"><WarehousePlace place={places.place(m.warehouse_id, m.warehouse)} /></td>
                     <td className="px-4 py-3">{MOVEMENT_LABEL[m.movement_type] ?? m.movement_type}</td>
+                    <td className="px-4 py-3 text-right tabular-nums text-muted">{m.balance_before != null ? m.balance_before.toLocaleString() : "—"}</td>
                     <td className={`px-4 py-3 text-right font-semibold tabular-nums ${m.direction === "in" ? "text-emerald-700" : "text-red-600"}`}>{m.quantity > 0 ? "+" : ""}{m.quantity.toLocaleString()}</td>
+                    <td className={`px-4 py-3 text-right font-semibold tabular-nums ${m.balance_after != null && m.balance_after < 0 ? "text-red-600" : "text-foreground"}`}>{m.balance_after != null ? m.balance_after.toLocaleString() : "—"}</td>
                     <td className="px-4 py-3">{m.reference_number ?? <span className="text-muted">—</span>}</td>
-                    <td className="px-4 py-3">{m.user ?? <span className="text-muted">—</span>}</td>
+                    <td className="px-4 py-3">{m.user ?? <span className="text-muted" title="Recorded by the system, or the person's account was removed">System</span>}</td>
                   </tr>))}</tbody>
               </table>
             </TableScroll>

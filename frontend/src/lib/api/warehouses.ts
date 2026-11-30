@@ -13,7 +13,9 @@ export interface StockRow {
 }
 export interface StockMovementRow {
   id: string; created_at: string; warehouse_id: string; warehouse: string | null; product_id: string; variant_id: string | null; product: string | null; quantity: number;
-  direction: "in" | "out"; movement_type: string; reference_type: string | null; reference_number: string | null; note: string | null; user: string | null; status: string;
+  direction: "in" | "out"; movement_type: string;
+  /** What the warehouse held of the item just before and just after this movement (the audit trail). */
+  balance_before: number | null; balance_after: number | null; reference_type: string | null; reference_number: string | null; note: string | null; user: string | null; status: string;
 }
 export interface StockCountLineRead { id: string; product_id: string; variant_id: string | null; product_name: string; expected: number; counted: number; difference: number }
 export interface StockCountRead {

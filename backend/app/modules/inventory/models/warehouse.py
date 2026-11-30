@@ -1,7 +1,18 @@
 import uuid
 from datetime import datetime
 
-from sqlalchemy import Boolean, DateTime, ForeignKey, Index, Numeric, String, Text, func
+from sqlalchemy import (
+    BigInteger,
+    Boolean,
+    DateTime,
+    ForeignKey,
+    Identity,
+    Index,
+    Numeric,
+    String,
+    Text,
+    func,
+)
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -40,6 +51,12 @@ class StockMovement(UUIDPKMixin, TenantScopedMixin, Base):
     product_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("inventory_products.id", ondelete="CASCADE"), nullable=False)
     variant_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), ForeignKey("inventory_product_variants.id", ondelete="CASCADE"), nullable=True)
     quantity: Mapped[float] = mapped_column(Numeric(14, 3), nullable=False)  # signed: positive in, negative out
+    # The audit trail of every change: what this warehouse held of the item just before the movement and just after it. Set by the
+    # database (trigger inventory_stock_movements_balances) on insert, so no code path can leave them out or write them wrongly.
+    # The order movements were written in (a database identity): ties in created_at within one request are ordered by it.
+    seq: Mapped[int] = mapped_column(BigInteger, Identity(always=True), nullable=False)
+    balance_before: Mapped[float | None] = mapped_column(Numeric(14, 3), nullable=True)
+    balance_after: Mapped[float | None] = mapped_column(Numeric(14, 3), nullable=True)
     movement_type: Mapped[str] = mapped_column(String(20), nullable=False)
     reference_type: Mapped[str | None] = mapped_column(String(30), nullable=True)
     reference_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
@@ -53,6 +70,7 @@ class StockMovement(UUIDPKMixin, TenantScopedMixin, Base):
     __table_args__ = (
         Index("ix_stock_movements_tenant_warehouse_product", "tenant_id", "warehouse_id", "product_id", "variant_id"),
         Index("ix_stock_movements_tenant_created", "tenant_id", "created_at"),
+        Index("ix_stock_movements_seq", "seq"),
         Index("ix_stock_movements_reference", "reference_type", "reference_id"),
     )
 

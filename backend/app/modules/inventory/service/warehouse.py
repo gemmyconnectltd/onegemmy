@@ -223,7 +223,7 @@ async def movements(db: AsyncSession, tenant_id: uuid.UUID, *, warehouse_id: uui
     if end:
         stmt = stmt.where(StockMovement.created_at < datetime.combine(end, time.max, UTC))
     total = (await db.execute(select(func.count()).select_from(stmt.subquery()))).scalar_one()
-    rows = (await db.execute(stmt.order_by(StockMovement.created_at.desc(), StockMovement.id).offset(offset).limit(limit))).unique().scalars().all()
+    rows = (await db.execute(stmt.order_by(StockMovement.created_at.desc(), StockMovement.seq.desc()).offset(offset).limit(limit))).unique().scalars().all()
     names = {p.id: p.name for p in (await db.execute(select(Product.id, Product.name).where(Product.id.in_({r.product_id for r in rows} or [None])))).all()}
     users = {u.id: u.full_name for u in (await db.execute(select(User.id, User.full_name).where(User.id.in_({r.user_id for r in rows if r.user_id} or [None])))).all()}
     from app.modules.procurement.models.purchase_order import PurchaseOrder
@@ -236,7 +236,9 @@ async def movements(db: AsyncSession, tenant_id: uuid.UUID, *, warehouse_id: uui
     if po_ids:
         numbers.update({i: n for i, n in (await db.execute(select(PurchaseOrder.id, PurchaseOrder.reference).where(PurchaseOrder.id.in_(po_ids)))).all()})
     return [{"id": r.id, "created_at": r.created_at, "warehouse_id": r.warehouse_id, "warehouse": r.warehouse.name if r.warehouse else None, "product_id": r.product_id,
-             "variant_id": r.variant_id, "product": names.get(r.product_id), "quantity": _q(_dec(r.quantity)), "direction": "in" if r.quantity > 0 else "out", "movement_type": r.movement_type,
+             "variant_id": r.variant_id, "product": names.get(r.product_id), "quantity": _q(_dec(r.quantity)),
+             "balance_before": _q(_dec(r.balance_before)) if r.balance_before is not None else None, "balance_after": _q(_dec(r.balance_after)) if r.balance_after is not None else None,
+             "user_id": r.user_id, "direction": "in" if r.quantity > 0 else "out", "movement_type": r.movement_type,
              "reference_type": r.reference_type, "reference_number": r.reference_number or numbers.get(r.reference_id), "note": r.note, "user": users.get(r.user_id), "status": "Posted"} for r in rows], total
 
 
