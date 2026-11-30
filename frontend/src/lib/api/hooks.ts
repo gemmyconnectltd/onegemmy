@@ -730,9 +730,9 @@ export const useTransfers = (page = 1, pageSize = 100, status?: string, opts?: Q
 export const useBranchDashboard = (branchId: string | null, from: string, to: string, opts?: QueryOpts) =>
   useQ(["reports", "branch-dashboard", branchId ?? "", from, to], () => reportsApi.branchDashboard(from, to), (r) => r.data, { enabled: !!branchId, ...opts });
 
-/** One named branch's profit and loss (a branch report page), whatever the workspace branch is; the server checks access. */
-export const useBranchProfit = (branchId: string, from: string, to: string, opts?: QueryOpts) =>
-  useQ(["reports", "branch-dashboard", "profit", branchId, from, to], () => reportsApi.branchDashboard(from, to, { branch: branchId, sections: "profit" }), (r) => r.data, opts);
+/** One named branch's figures (a branch report page), whatever the workspace branch is; the server checks access. */
+export const useBranchProfit = (branchId: string, from: string, to: string, opts?: QueryOpts, sections = "profit") =>
+  useQ(["reports", "branch-dashboard", sections, branchId, from, to], () => reportsApi.branchDashboard(from, to, { branch: branchId, sections }), (r) => r.data, opts);
 
 export const usePerformance = (q: PerformanceQuery, opts?: QueryOpts) =>
   useQ(["reports", "performance", q.from ?? "", q.to ?? "", q.branch ?? "", q.compare, q.compareFrom ?? "", q.compareTo ?? ""], () => reportsApi.performance(q), (r) => r.data, opts);

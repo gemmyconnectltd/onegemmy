@@ -4,8 +4,12 @@ import Link from "next/link";
 import { use, useMemo, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import {
-  ArrowLeft, ArrowRightLeft, Boxes, Building2, Coins, HandCoins, Info, Landmark, MapPin, Receipt, ShoppingCart, Smartphone, Users,
+  ArrowLeft, ArrowRightLeft, BarChart3, Boxes, Building2, ChevronRight, Coins, FileText, HandCoins, Info, Landmark, MapPin, Package, PiggyBank, Receipt,
+  ShoppingCart, Smartphone, Truck, Users, Wallet,
 } from "lucide-react";
+import { Button } from "@/components/ui/Button";
+import type { BranchDashboard } from "@/lib/api/reports";
+import { confirmWorkspaceChange } from "@/lib/unsavedChanges";
 import { BranchProfitability } from "@/components/reports/BranchProfitability";
 import { ReportExport } from "@/components/reports/ReportExport";
 import { PeriodFilter } from "@/components/ui/PeriodFilter";
@@ -22,22 +26,27 @@ import { dateRangeLabel, periodFromQuery, periodRange, toISODate, type PeriodVal
 
 /** Plain names for the day-by-day columns, in the order a manager reads a day: what came in, what went out, where it is. */
 const COLUMNS: { key: DailyMetric; label: string; hint: string }[] = [
-  { key: "sales", label: "Sales", hint: "Completed sales, VAT included" },
-  { key: "other_income", label: "Other income", hint: "Income not from sales" },
-  { key: "bank", label: "Bank / card", hint: "Sale payments by bank or card" },
-  { key: "momo", label: "MoMo", hint: "Sale payments by mobile money" },
-  { key: "customer_credit", label: "Credit given", hint: "Sales not paid at the till" },
-  { key: "expenses", label: "Expenses", hint: "Approved expenses" },
-  { key: "deposits", label: "Deposited", hint: "Cash moved to bank or MoMo" },
-  { key: "stock_value", label: "Stock value", hint: "Closing stock at cost" },
+  { key: "sales", label: "Sales revenue", hint: "Completed sales, VAT included" },
+  { key: "other_income", label: "Other income", hint: "Income not from sales (rent, commissions, interest…)" },
+  { key: "bank", label: "Bank & card receipts", hint: "Customer payments for sales by bank transfer or card" },
+  { key: "momo", label: "Mobile money receipts", hint: "Customer payments for sales by mobile money" },
+  { key: "customer_credit", label: "Credit sales", hint: "Sales not paid at the till (new accounts receivable)" },
+  { key: "expenses", label: "Operating expenses", hint: "Approved expenses" },
+  { key: "deposits", label: "Bank deposits", hint: "Cash banked: moved from cash to bank or mobile money" },
+  { key: "stock_value", label: "Closing inventory", hint: "Inventory at the end of the day, at cost" },
 ];
 const PAGE_SIZE = 31;
 
-function Group({ title, children }: { title: string; children: React.ReactNode }) {
+/** Why a figure isn't shown: the person may not see it, or the module is off. Never a zero in its place. */
+function position(section?: { status: string }): string {
+  return section?.status === "no_access" ? "Not available for your account" : section?.status === "off" ? "Accounting is turned off" : section ? "Couldn't load" : "Loading…";
+}
+
+function Group({ title, children, wide }: { title: string; children: React.ReactNode; wide?: boolean }) {
   return (
     <div className="space-y-2">
       <p className="text-[11px] font-bold uppercase tracking-wider text-muted">{title}</p>
-      <div className="grid grid-cols-2 gap-3">{children}</div>
+      <div className={`grid grid-cols-2 gap-3 ${wide ? "md:grid-cols-3 xl:grid-cols-6" : ""}`}>{children}</div>
     </div>
   );
 }
@@ -101,9 +110,12 @@ export default function ReportBranchPage({ params }: { params: Promise<{ id: str
   const filters = { from_date: range.from, to_date: range.to, branch_id: id };
   // The period totals (cards and the footer) come from the server for the whole period; the day lines are paged.
   const report = useDailyBranchReport(filters, page, undefined, PAGE_SIZE);
-  const profit = useBranchProfit(id, range.from, range.to);
+  // Profit and loss for the period, and today's cash, bank, mobile money, receivables and payables: the branch dashboard's services.
+  const profit = useBranchProfit(id, range.from, range.to, undefined, "profit,cash,debts");
+  const { setActiveBranchId } = useAuth();
   const back = `/reports?period=custom&from=${range.from}&to=${range.to}&compare=none`;
-  const sameBranch = activeBranchId === id;
+  const { user } = useAuth();
+  const sameBranch = (activeBranchId || user?.branchId) === id;  // a person fixed to one branch always works in it
 
   // The period lives in the link, so a refresh or a shared link opens the same dates.
   const setPeriod = (value: PeriodValue) => {
@@ -133,6 +145,23 @@ export default function ReportBranchPage({ params }: { params: Promise<{ id: str
   const money = (v: string | number) => formatMoney(Number(v), data?.currency ?? "RWF");
   const t = data?.totals;
   const loading = report.isLoading;
+  type Ok<K extends "cash" | "debts"> = Extract<BranchDashboard[K], { status: "ok" }>;
+  const cash = profit.data?.cash.status === "ok" ? profit.data.cash as Ok<"cash"> : null;
+  const debts = profit.data?.debts.status === "ok" ? profit.data.debts as Ok<"debts"> : null;
+  const period = `from=${range.from}&to=${range.to}`;
+  // Reports open on the workspace branch, so they are offered for this branch once it is the one being worked in.
+  const reports = [
+    { label: "Profit & Loss", href: `/accounting/reports?report=income-statement&${period}`, icon: BarChart3 },
+    { label: "Balance Sheet", href: `/accounting/reports?report=balance-sheet&${period}`, icon: Landmark },
+    { label: "Cash Flow", href: `/accounting/reports?report=cash-flow&${period}`, icon: Wallet },
+    { label: "General Ledger", href: `/accounting/reports?report=general-ledger&${period}`, icon: FileText },
+    { label: "Receivables aging", href: `/accounting/reports?report=receivables-aging&${period}`, icon: HandCoins },
+    { label: "Payables aging", href: `/accounting/reports?report=payables-aging&${period}`, icon: Truck },
+    { label: "Sales history", href: `/sales/orders?${period}`, icon: ShoppingCart },
+    { label: "Expenses", href: `/expenses/list?${period}`, icon: Receipt },
+    { label: "Inventory valuation", href: "/inventory/stock", icon: Boxes },
+    { label: "Stock movements", href: "/inventory/movements", icon: Package },
+  ];
 
   return (
     <div className="min-w-0 space-y-6">
@@ -156,24 +185,33 @@ export default function ReportBranchPage({ params }: { params: Promise<{ id: str
 
       {report.error && <p role="alert" className="rounded-lg border border-red-500/30 bg-red-500/10 px-3 py-2 text-sm text-red-700 dark:text-red-400">{(report.error as Error).message || "Report unavailable. Check your permissions and branch access."}</p>}
 
-      {/* Summary for the whole period, grouped the way it's read: in, out and owed, held */}
+      {/* Summary in business terms: the period's revenue and receipts, its expenses and credit, and the branch's position today */}
       {(loading || t) && (
-        <section className="grid gap-5 lg:grid-cols-3">
-          <Group title="Money in">
-            <StatCard label="Sales" icon={ShoppingCart} loading={loading} value={t ? money(t.sales) : "—"} hint="VAT included" />
-            <StatCard label="Other income" icon={Coins} color="#0284c7" loading={loading} value={t ? money(t.other_income) : "—"} hint="Not from sales" />
-            <StatCard label="Paid by bank / card" icon={Landmark} color="#0369a1" loading={loading} value={t ? money(t.bank) : "—"} hint="Sale payments" />
-            <StatCard label="Paid by MoMo" icon={Smartphone} color="#ca8a04" loading={loading} value={t ? money(t.momo) : "—"} hint="Sale payments" />
-          </Group>
-          <Group title="Money out & owed">
-            <StatCard label="Expenses" icon={Receipt} color="#dc2626" loading={loading} value={t ? money(t.expenses) : "—"} hint="Approved" />
-            <StatCard label="Credit given" icon={HandCoins} color="#d97706" loading={loading} value={t ? money(t.customer_credit) : "—"} hint="New this period" />
-            <StatCard label="Customers owe now" icon={Users} color="#b45309" loading={loading} value={data ? money(data.outstanding_debt_now) : "—"} hint="Whole balance today"
-              tone={data && Number(data.outstanding_debt_now) > 0 ? "warning" : "default"} />
-            <StatCard label="Deposited" icon={ArrowRightLeft} color="#0f766e" loading={loading} value={t ? money(t.deposits) : "—"} hint="Cash to bank / MoMo" />
-          </Group>
-          <Group title="Held">
-            <StatCard label="Stock value" icon={Boxes} color="#7c3aed" loading={loading} value={t ? money(t.stock_value) : "—"} hint={range.from === range.to ? "At the end of the day" : "At the end of the period, at cost"} />
+        <section className="space-y-5">
+          <div className="grid gap-5 lg:grid-cols-2">
+            <Group title="Revenue & receipts · this period">
+              <StatCard label="Sales revenue" icon={ShoppingCart} loading={loading} value={t ? money(t.sales) : "—"} hint="VAT included" />
+              <StatCard label="Other income" icon={Coins} color="#0284c7" loading={loading} value={t ? money(t.other_income) : "—"} hint="Not from sales" />
+              <StatCard label="Bank & card receipts" icon={Landmark} color="#0369a1" loading={loading} value={t ? money(t.bank) : "—"} hint="Customer payments" />
+              <StatCard label="Mobile money receipts" icon={Smartphone} color="#ca8a04" loading={loading} value={t ? money(t.momo) : "—"} hint="Customer payments" />
+            </Group>
+            <Group title="Expenses & credit · this period">
+              <StatCard label="Operating expenses" icon={Receipt} color="#dc2626" loading={loading} value={t ? money(t.expenses) : "—"} hint="Approved" />
+              <StatCard label="Credit sales" icon={HandCoins} color="#d97706" loading={loading} value={t ? money(t.customer_credit) : "—"} hint="New accounts receivable" />
+              <StatCard label="Bank deposits" icon={ArrowRightLeft} color="#0f766e" loading={loading} value={t ? money(t.deposits) : "—"} hint="Cash banked" />
+              <StatCard label="Closing inventory" icon={Boxes} color="#7c3aed" loading={loading} value={t ? money(t.stock_value) : "—"} hint={range.from === range.to ? "End of day, at cost" : "End of period, at cost"} />
+            </Group>
+          </div>
+          <Group title="Financial position · today" wide>
+            <StatCard label="Cash at bank" icon={Landmark} color="#0369a1" loading={profit.isLoading} value={cash ? money(cash.bank) : "—"} hint={cash ? "Bank account balances" : position(profit.data?.cash)} />
+            <StatCard label="Mobile money balance" icon={Smartphone} color="#ca8a04" loading={profit.isLoading} value={cash ? money(cash.mobile_money) : "—"} hint={cash ? "Mobile money accounts" : position(profit.data?.cash)} />
+            <StatCard label="Cash on hand" icon={Wallet} color="#15803d" loading={profit.isLoading} value={cash ? money(cash.cash) : "—"} hint={cash ? "Tills and cash accounts" : position(profit.data?.cash)} />
+            <StatCard label="Accounts receivable" icon={Users} color="#b45309" loading={profit.isLoading} value={debts?.receivable ? money(debts.receivable.outstanding) : "—"}
+              hint={debts?.receivable ? (Number(debts.receivable.overdue) > 0 ? `${money(debts.receivable.overdue)} overdue` : "Owed by customers") : position(profit.data?.debts)}
+              tone={debts?.receivable && Number(debts.receivable.overdue) > 0 ? "warning" : "default"} />
+            <StatCard label="Accounts payable" icon={Truck} color="#b45309" loading={profit.isLoading} value={debts?.payable ? money(debts.payable.outstanding) : "—"}
+              hint={debts?.payable ? (Number(debts.payable.overdue) > 0 ? `${money(debts.payable.overdue)} overdue` : "Owed to suppliers") : position(profit.data?.debts)} />
+            <StatCard label="Customer deposits" icon={PiggyBank} color="#64748b" value="Not tracked" hint="Advance payments aren't recorded yet" />
           </Group>
         </section>
       )}
@@ -199,6 +237,24 @@ export default function ReportBranchPage({ params }: { params: Promise<{ id: str
           <div className="overflow-hidden rounded-xl border border-border bg-card">
             <DayTable data={data} money={money} quietHidden={quietHidden} />
             {data.total > PAGE_SIZE && <Pagination page={page} pageSize={PAGE_SIZE} total={data.total} onPageChange={setPage} itemLabel="days" />}
+          </div>
+        )}
+      </section>
+
+      {/* Detailed reports for this branch */}
+      <section className="space-y-2.5">
+        <div className="flex flex-wrap items-baseline justify-between gap-2">
+          <h2 className="text-sm font-bold text-foreground">Detailed reports</h2>
+          <p className="text-[11px] text-muted">Financial, sales and inventory reports for {branch.data.name}</p>
+        </div>
+        {sameBranch ? (
+          <div className="grid grid-cols-1 gap-1 rounded-xl border border-border bg-card p-2 sm:grid-cols-2 lg:grid-cols-5">
+            {reports.map((r) => <Link key={r.label} href={r.href} className="flex items-center gap-2 rounded-lg px-2.5 py-2 text-[13px] font-medium text-foreground hover:bg-surface hover:text-accent"><r.icon size={14} className="shrink-0 text-muted" aria-hidden />{r.label}<ChevronRight size={12} className="ml-auto text-muted" /></Link>)}
+          </div>
+        ) : (
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-card px-4 py-3 text-[13px]">
+            <p className="text-muted">The detailed reports open on the branch you work in. Switch to {branch.data.name} to open its Profit &amp; Loss, ledger, aging, sales and inventory reports.</p>
+            <Button variant="outline" onClick={() => { if (confirmWorkspaceChange()) setActiveBranchId(id); }}>Work in {branch.data.name}</Button>
           </div>
         )}
       </section>
