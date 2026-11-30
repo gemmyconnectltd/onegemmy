@@ -1,7 +1,7 @@
 """Sales tabs and branches: Returns and Quotations follow the workspace branch like Sales History, and staff limited to one branch
 only ever see (and open) their own branch's records."""
 import uuid
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
 import pytest
 from sqlalchemy import select
@@ -109,7 +109,7 @@ async def test_branch_staff_without_receivables_get_a_clear_refusal_not_a_server
         async with client(seller) as c:
             customer = (await c.post(f"{API}/sales/customers", json={"name": "QA-Aline", "phone": f"07{uuid.uuid4().int % 10**8:08d}", "tin": "123456789", "source": "pos"})).json()["data"]
             made = await c.post(f"{API}/sales/orders", json=sale(60, amount_paid=4000, amount_tendered=4000, customer_id=customer["id"],
-                                                                  due_date=(datetime.now(UTC).date().replace(day=28)).isoformat()))
+                                                                   due_date=(datetime.now(UTC).date() + timedelta(days=7)).isoformat()))
             assert made.status_code == 201, made.text
             paid = await c.post(f"{API}/sales/orders/{made.json()['data']['id']}/payments",
                                 json={"amount": 2000, "payment_method": "cash", "paid_at": f"{datetime.now(UTC).date()}T00:00:00", "client_payment_id": uuid.uuid4().hex})

@@ -231,6 +231,7 @@ def _lines(order, brand, ink, m, inclusive) -> list:
 
 
 def build(order, tenant) -> bytes:
+    base._register_fonts()
     brand, base_currency = brand_of(tenant), tenant.currency or "USD"
     ink = on_brand(brand)
     currency = order.currency_code or base_currency
@@ -334,7 +335,7 @@ def build(order, tenant) -> bytes:
         closing.append([Paragraph(esc(f"Questions? Call {phone}."), _ps(7.5, color=MUTED))])
     # The order number as a scannable Code 128 barcode (scan it at the till or in Sales to find the sale), above "Powered by Pesaa"
     code = createBarcodeDrawing("Code128", value=order.order_number, barHeight=9 * mm, barWidth=0.3 * mm, humanReadable=False)
-    number = Paragraph(f'<font name="Courier">{esc(order.order_number)}</font>', _ps(7.5, color=INK, align=2))
+    number = Paragraph(f'<font name="{base.FONT_MONO}">{esc(order.order_number)}</font>', _ps(7.5, color=INK, align=2))
     tag = _box([[code], [Spacer(1, 1.5)], [number], [Paragraph(POWERED_BY_MARKUP, _ps(7, color=MUTED, align=2))]], [CONTENT_W * 0.3], [("ALIGN", (0, 0), (-1, -1), "RIGHT")])
     flow.append(KeepTogether([_box([[_box(closing, [CONTENT_W * 0.7]), tag]], [CONTENT_W * 0.7, CONTENT_W * 0.3],
                                    [("LINEABOVE", (0, 0), (-1, 0), 1.2, brand), ("TOPPADDING", (0, 0), (-1, 0), 6), ("VALIGN", (0, 0), (-1, -1), "BOTTOM")])]))

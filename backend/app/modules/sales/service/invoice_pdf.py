@@ -47,6 +47,8 @@ CONTENT_W = PAGE_W - 2 * MARGIN
 
 FONT = "Helvetica"
 FONT_BOLD = "Helvetica-Bold"
+FONT_MONO = "Courier"
+_FONTS_REGISTERED = False
 
 PAYMENT_STATUS_COLORS = {"Paid": EMERALD, "PartiallyPaid": AMBER, "Unpaid": RED}
 PAYMENT_STATUS_LABELS = {"Paid": "Paid", "PartiallyPaid": "Partially paid", "Unpaid": "Unpaid"}
@@ -76,21 +78,28 @@ def _tenant_contact_lines(tenant: Tenant) -> list[str]:
 
 
 def _register_fonts() -> None:
-    global FONT, FONT_BOLD
+    global FONT, FONT_BOLD, FONT_MONO, _FONTS_REGISTERED
+    if _FONTS_REGISTERED:
+        return
     fonts_dir = Path(__file__).resolve().parents[4] / "assets" / "fonts"
-    regular = fonts_dir / "Inter-Regular.ttf"
-    bold = fonts_dir / "Inter-Bold.ttf"
-    if not (regular.exists() and bold.exists()):
+    regular = fonts_dir / "Geist-Regular.ttf"
+    bold = fonts_dir / "Geist-Bold.ttf"
+    mono = fonts_dir / "GeistMono-Regular.ttf"
+    if not (regular.exists() and bold.exists() and mono.exists()):
         return
     try:
         pdfmetrics.registerFont(TTFont("App", str(regular)))
         pdfmetrics.registerFont(TTFont("App-Bold", str(bold)))
+        pdfmetrics.registerFont(TTFont("App-Mono", str(mono)))
         registerFontFamily("App", normal="App", bold="App-Bold", italic="App", boldItalic="App-Bold")
+        registerFontFamily("App-Mono", normal="App-Mono", bold="App-Mono", italic="App-Mono", boldItalic="App-Mono")
     except OSError:
         log.warning("sales.invoice_pdf.fonts.skip", extra={"_extra_fields": {"path": str(fonts_dir)}})
         return
     FONT = "App"
     FONT_BOLD = "App-Bold"
+    FONT_MONO = "App-Mono"
+    _FONTS_REGISTERED = True
 
 
 def customer_note(notes: str | None) -> str:

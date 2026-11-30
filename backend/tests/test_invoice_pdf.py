@@ -1,7 +1,7 @@
 """The A4 invoice PDF: the business's own document, one status, only the data that exists, and the receipt's closing
 ("Thank you for shopping with …", "Powered by Pesaa" once, at the end).
 
-Built from plain objects shaped like OrderRead, uncompressed and in the built-in font so the text can be read in the bytes."""
+Built from plain objects shaped like OrderRead and rendered uncompressed so the text and embedded Geist fonts can be read in the bytes."""
 import re
 from datetime import UTC, date, datetime
 from decimal import Decimal
@@ -11,7 +11,7 @@ import pytest
 from reportlab import rl_config
 
 import app.main  # noqa: F401  (registers every model before the PDF module imports sales services)
-from app.modules.sales.service.invoice_pdf import _build_pdf
+from app.modules.sales.service.invoice_pdf import _build_pdf, _register_fonts
 
 TENANT = N(name="QA-Kigali Print House", logo_url=None, brand_color="#0F766E", currency="RWF", address="KN 4 Ave", city="Kigali", country="Rwanda",
            phone="+250788000000", email="hello@example.test", website=None, tin="100200300", vat_enabled=True, vat_number=None,
@@ -43,9 +43,16 @@ def text(pdf: bytes) -> str:
     return b" ".join(parts).decode("latin-1")
 
 
+def fonts(pdf: bytes) -> set[str]:
+    """The font names embedded in the PDF (subset prefix removed)."""
+    raw = re.findall(rb"/BaseFont\s*/([^\s/>]+)", pdf)
+    return {name.decode("latin-1").split("+", 1)[-1] for name in raw}
+
+
 @pytest.fixture(autouse=True)
 def plain_pdf(monkeypatch):
     monkeypatch.setattr(rl_config, "pageCompression", 0)
+    _register_fonts()
 
 
 def paid_walk_in():
@@ -65,7 +72,9 @@ def credit_sale():
 
 
 def test_paid_walk_in_cash_sale():
-    t = text(_build_pdf(paid_walk_in(), TENANT))
+    pdf = _build_pdf(paid_walk_in(), TENANT)
+    t = text(pdf)
+    assert "Geist-Regular" in fonts(pdf) and "Geist-Bold" in fonts(pdf) and "GeistMono-Regular" in fonts(pdf)
     assert "INVOICE" in t and "Invoice no." in t and "QA-ORD-0001" in t and "Walk-in customer" in t and "PAID" in t
     assert "Balance due" in t and "prices include VAT" in t and "Paid in full" in t
     assert "Thank you for doing business with QA-Kigali Print House!" in t and t.count("Pesaa") == 1  # only "Powered by Pesaa"
@@ -80,7 +89,7 @@ def test_credit_sale_with_tin_discount_mixed_vat_and_part_payment():
     assert "Standard 18%" in t and "Zero-rated 0%" in t and "Exempt" in t
     assert "Part paid" in t and "OVERDUE" in t and "DUE DATE" in t and "BALANCE DUE" in t
     assert "Bank transfer" in t and "ref. TX-9" in t
-    assert t.count("Paid \\267") == 1  # the reversed payment is not printed as money received ("·" is \267 in the PDF text)
+    assert "Cash" not in t and t.count("Bank transfer") == 1  # the reversed cash payment is not printed as money received
     assert "as the payment reference" in t and "Bank of Kigali" in t
     assert t.count("Pesaa") == 1
 

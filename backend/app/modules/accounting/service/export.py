@@ -85,8 +85,8 @@ def _tenant_contact_lines(tenant: Tenant) -> list[str]:
 def _register_fonts() -> None:
     global FONT, FONT_BOLD
     fonts_dir = Path(__file__).resolve().parents[4] / "assets" / "fonts"
-    regular = fonts_dir / "Inter-Regular.ttf"
-    bold = fonts_dir / "Inter-Bold.ttf"
+    regular = fonts_dir / "Geist-Regular.ttf"
+    bold = fonts_dir / "Geist-Bold.ttf"
     if not (regular.exists() and bold.exists()):
         return
     try:
