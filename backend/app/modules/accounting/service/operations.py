@@ -95,7 +95,8 @@ async def create_cash_account(db, user: User, data) -> dict:
     code = next((str(n) for n in range(base, base + 10) if n not in used), None)
     if code is None:
         raise ValidationError(f"You already have the maximum of 10 {data.kind} accounts")
-    account_row = await AccountRepository(db).save(Account(tenant_id=tenant_id, code=code, name=data.name.strip(), type="Assets", normal_balance="debit"))
+    account_row = await AccountRepository(db).save(Account(tenant_id=tenant_id, code=code, name=data.name.strip(), type="Assets", normal_balance="debit",
+                                                          cash_kind={"cash": "cash_in_hand", "bank": "bank", "mobile": "mobile_money"}[data.kind]))
     await record_audit(db, tenant_id=tenant_id, actor_user_id=user.id, actor_name=user.full_name, action="account.create", entity_type="account", entity_id=str(account_row.id),
                        summary=f"Opened {data.kind} account {code} {account_row.name}")
     await db.commit()

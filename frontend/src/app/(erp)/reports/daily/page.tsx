@@ -1,6 +1,7 @@
 "use client";
 import { useState } from "react";
 import { ChevronLeft, ChevronRight } from "lucide-react";
+import { CashDeposits } from "@/components/reports/CashDeposits";
 import { DailySheet } from "@/components/reports/DailySheet";
 import { ReportExport } from "@/components/reports/ReportExport";
 import { Kpi } from "@/components/reports/parts";
@@ -63,6 +64,7 @@ export default function DailyReportsPage() {
       </div>
       <DailySheet data={data} showDate={!!range} />
       {data.total > 25 && <div className="flex items-center justify-between text-sm text-muted"><span>{data.total} lines · page {page}</span><div className="flex gap-2"><Button variant="secondary" disabled={page === 1} onClick={() => setPage(page - 1)}>Previous</Button><Button variant="secondary" disabled={page * 25 >= data.total} onClick={() => setPage(page + 1)}>Next</Button></div></div>}
+      <CashDeposits from={filters.from_date!} to={filters.to_date!} branch={branch} money={(n) => formatMoney(n, data.currency)} />
       <p className="text-sm"><strong>Customers owe you now: {formatMoney(Number(data.outstanding_debt_now), data.currency)}</strong><span className="text-muted"> · all unpaid sales today, whatever the date above.</span></p>
       <details className="rounded-xl border border-border bg-card px-4 py-3 text-[13px]"><summary className="cursor-pointer font-semibold text-foreground">How these numbers are calculated</summary><ul className="mt-2 space-y-1 text-muted">{Object.values(data.definitions).map((t) => <li key={t}>{t}</li>)}</ul></details>
     </>}

@@ -63,12 +63,12 @@ export function OverviewGlance({ r, filters, period, money, ops, debts, cash, le
         {lead}
         <Block title="Sales by category" sub={`${period} · revenue`} href={link("/reports/sales")}>
           {categories.isLoading ? <Loading /> : categories.isError ? <Unavailable /> :
-            <Bars money={money} empty="No sales in this period." rows={(categories.data?.rows ?? []).slice(0, 5).map((c) => ({ key: c.name, label: c.name, value: c.sales, sub: c.margin !== null ? `${c.margin}% margin` : undefined }))} />}
+            <Bars money={money} empty="No sales in this period." rows={(categories.data?.rows ?? []).slice(0, 5).map((c) => ({ key: c.name, label: c.name, value: c.sales, sub: c.gross_profit !== null ? `${c.quantity.toLocaleString()} sold · ${money(c.gross_profit)} gross profit` : `${c.quantity.toLocaleString()} sold` }))} />}
         </Block>
 
         <Block title="Expenses by category" sub={finance.data?.pending_expenses ? `${finance.data.pending_expenses} waiting for approval` : `${period} · approved`} href={r.can_see_expenses ? link("/reports/finance") : undefined}>
           {!r.can_see_expenses ? <Unavailable /> : finance.isLoading ? <Loading /> : finance.isError ? <Unavailable /> :
-            <Bars money={money} empty="No approved expenses in this period." rows={(finance.data?.by_category ?? []).slice(0, 5).map((c) => ({ key: c.name, label: c.name, value: c.amount, sub: `${c.share}% of expenses` }))} />}
+            <Bars money={money} empty="No approved expenses in this period." rows={(finance.data?.by_category ?? []).slice(0, 5).map((c) => ({ key: c.name, label: c.name, value: c.amount, sub: `${c.count} expense${c.count === 1 ? "" : "s"}` }))} />}
         </Block>
 
         <Block title="Stock value" sub="Today · at cost" href={link("/reports/stock")}>

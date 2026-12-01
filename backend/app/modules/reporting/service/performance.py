@@ -199,6 +199,7 @@ class Report:
             expense = spend.get(cursor, 0.0) if self.can_expenses else None
             extra = other.get(cursor, 0.0)
             out.append({"date": cursor.isoformat(), "sales": rev, "orders": count, "expenses": expense, "other_income": extra if income else None,
+                        "gross_profit": round(rev - tax - cogs.get(cursor, 0.0), 2) if profit_known else None,
                         "profit": round(rev - tax - cogs.get(cursor, 0.0) - (expense or 0.0) + extra, 2) if profit_known and expense is not None else None})
             cursor = next_bucket(cursor, grain)
         return out

@@ -112,6 +112,54 @@ export const TenantGrowthChart = dynamic(
   { ssr: false, loading: ChartSkeleton },
 );
 
+// The Overview's Sales by day: the period's bars and the previous period as a dashed line, bucket for bucket. Bundled like
+// TenantGrowthChart so Bar and Line mount with the ComposedChart in one pass.
+export interface ComparisonDatum { label: string; sales: number; previous: number | null }
+export const SalesComparisonChart = dynamic(
+  () =>
+    import("recharts").then((m) => {
+      function Comp({ data, barColor, lineColor, gridColor, tickColor, tooltipStyle, formatValue, formatAxis, currentLabel, previousLabel }: {
+        data: ComparisonDatum[]; barColor: string; lineColor: string; gridColor: string; tickColor: string; tooltipStyle?: CSSProperties;
+        formatValue: (v: number) => string; formatAxis: (v: number) => string; currentLabel: string; previousLabel: string;
+      }) {
+        const tick = { fontSize: 12, fill: tickColor };
+        return (
+          <m.ResponsiveContainer width="100%" height="100%">
+            <m.ComposedChart data={data} margin={{ top: 8, right: 4, bottom: 0, left: 0 }} barCategoryGap="18%">
+              <m.CartesianGrid strokeDasharray="3 4" stroke={gridColor} vertical={false} />
+              <m.XAxis dataKey="label" tick={tick} axisLine={false} tickLine={false} interval="preserveStartEnd" minTickGap={24} tickMargin={8} />
+              <m.YAxis tick={tick} axisLine={false} tickLine={false} width={48} tickFormatter={formatAxis} />
+              <m.Tooltip contentStyle={tooltipStyle} cursor={{ fill: "color-mix(in srgb, var(--primary) 8%, transparent)" }}
+                formatter={(v, name) => [formatValue(Number(v)), name === "previous" ? previousLabel : currentLabel]} />
+              <m.Bar dataKey="sales" fill={barColor} radius={[4, 4, 0, 0]} maxBarSize={32} />
+              <m.Line dataKey="previous" type="monotone" stroke={lineColor} strokeWidth={1.5} strokeDasharray="4 4" dot={false} connectNulls />
+            </m.ComposedChart>
+          </m.ResponsiveContainer>
+        );
+      }
+      return Comp;
+    }),
+  { ssr: false, loading: ChartSkeleton },
+);
+
+// A tile's small trend line over the period: no axes, no tooltip, decorative (the tile states the figure).
+export const Sparkline = dynamic(
+  () =>
+    import("recharts").then((m) => {
+      function Comp({ data, color }: { data: { v: number }[]; color: string }) {
+        return (
+          <m.ResponsiveContainer width="100%" height="100%">
+            <m.LineChart data={data} margin={{ top: 2, right: 2, bottom: 2, left: 2 }}>
+              <m.Line dataKey="v" type="monotone" stroke={color} strokeWidth={1.5} dot={false} isAnimationActive={false} />
+            </m.LineChart>
+          </m.ResponsiveContainer>
+        );
+      }
+      return Comp;
+    }),
+  { ssr: false },
+);
+
 // Pie/Cell/PieChart are loaded together as one component, not as separate
 // dynamic() wrappers like the others above. Recharts' <Pie> reads its slice
 // colors from <Cell> children at the moment it renders; if Pie and Cell

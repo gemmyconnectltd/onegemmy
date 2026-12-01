@@ -17,6 +17,7 @@ class AccountCreate(TrimmedModel):
     group_name: str | None = Field(default=None, max_length=80)
     parent_id: uuid.UUID | None = None
     pnl_section: Literal["sales", "other_income", "cogs", "operating", "other_expense"] | None = None
+    cash_kind: Literal["cash_in_hand", "mobile_money", "bank"] | None = None
 
 
 class AccountUpdate(TrimmedModel):
@@ -26,6 +27,7 @@ class AccountUpdate(TrimmedModel):
     description: str | None = None
     is_active: bool | None = None
     pnl_section: Literal["sales", "other_income", "cogs", "operating", "other_expense"] | None = None
+    cash_kind: Literal["cash_in_hand", "mobile_money", "bank"] | None = None
 
 
 class AccountRead(BaseModel):
@@ -36,6 +38,9 @@ class AccountRead(BaseModel):
     pnl_section: str | None = None
     # The section the account is reported in: its own classification, or the code-range fallback when it has none.
     reported_section: str | None = None
+    cash_kind: str | None = None
+    # The kind of money a cash-type account is counted as: its own cash_kind, or the code-range/name fallback.
+    reported_cash_kind: str | None = None
     id: uuid.UUID
     tenant_id: uuid.UUID
     code: str
@@ -49,6 +54,8 @@ class AccountRead(BaseModel):
 
     @model_validator(mode="after")
     def _reported_section(self):
+        from app.modules.accounting.service.cash_kinds import kind
         from app.modules.accounting.service.pnl_sections import section
         self.reported_section = section(self.type, self.code, self.pnl_section)
+        self.reported_cash_kind = kind(self.type, self.code, self.name, self.cash_kind)
         return self

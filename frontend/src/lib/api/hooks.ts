@@ -726,14 +726,15 @@ export const useTransferDestinations = (opts?: QueryOpts) =>
 export const useTransfers = (page = 1, pageSize = 100, status?: string, opts?: QueryOpts, period?: PeriodRange) =>
   useQ([...TRANSFERS_KEY, page, pageSize, status ?? "all", periodKey(period)], () => transfersApi.list(page, pageSize, status, period), (r) => r.data, opts);
 
-/** Keyed by branch as well as period: one branch's figures are never served for another. */
-export const useBranchDashboard = (branchId: string | null, from: string, to: string, opts?: QueryOpts) =>
-  useQ(["reports", "branch-dashboard", branchId ?? "", from, to], () => reportsApi.branchDashboard(from, to), (r) => r.data, { enabled: !!branchId, ...opts });
-
 /** One named branch's figures (a branch report page), whatever the workspace branch is; the server checks access. */
 export const useBranchProfit = (branchId: string, from: string, to: string, opts?: QueryOpts, sections = "profit") =>
   useQ(["reports", "branch-dashboard", sections, branchId, from, to], () => reportsApi.branchDashboard(from, to, { branch: branchId, sections }), (r) => r.data, opts);
 
+/** The Overview's two requests, keyed by period and branch (reset on a branch switch like every report). */
+export const useOverview = (from: string, to: string, branch: string | null) =>
+  useQ(["reports", "overview", from, to, branch ?? "all"], () => reportsApi.overview(from, to, branch), (r) => r.data);
+export const useMoneyPosition = (branch: string | null) =>
+  useQ(["reports", "money-position", branch ?? "all"], () => reportsApi.moneyPosition(branch), (r) => r.data);
 export const usePerformance = (q: PerformanceQuery, opts?: QueryOpts) =>
   useQ(["reports", "performance", q.from ?? "", q.to ?? "", q.branch ?? "", q.compare, q.compareFrom ?? "", q.compareTo ?? ""], () => reportsApi.performance(q), (r) => r.data, opts);
 

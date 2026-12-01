@@ -26,6 +26,9 @@ class Account(UUIDPKMixin, TenantScopedMixin, TimestampMixin, Base):
     # Expense. None falls back to the code range. Reporting only: changing it never touches a journal.
     pnl_section: Mapped[str | None] = mapped_column(String(20), nullable=True)
     parent_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("accounting_accounts.id", ondelete="RESTRICT"), nullable=True)
+    # Cash-type accounts (Assets 10xx) only: cash_in_hand | mobile_money | bank (service/cash_kinds.py). None falls back to the
+    # code range and name. It decides which money tile and Bank/MoMo split the account's balance counts in.
+    cash_kind: Mapped[str | None] = mapped_column(String(20), nullable=True)
 
     transaction_lines = relationship("TransactionLine", back_populates="account", lazy="noload")
     budgets = relationship("Budget", back_populates="account", lazy="noload")

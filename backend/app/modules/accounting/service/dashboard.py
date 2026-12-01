@@ -6,6 +6,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.exceptions import ValidationError
 from app.modules.accounting.repository.workspace import WorkspaceRepository
+from app.modules.accounting.service import cash_kinds
 from app.modules.accounting.service.statements import income_statement
 from app.modules.accounting.service.workspace import allow, encoded, preference, resolve_branch
 from app.modules.tenants.models import User
@@ -63,6 +64,9 @@ async def _transfers(db, tenant_id, branch_id, page, page_size):
     return rows, total
 
 
+KIND_LABELS = {cash_kinds.CASH_IN_HAND: "Cash", cash_kinds.BANK: "Bank", cash_kinds.MOBILE_MONEY: "Mobile Money"}
+
+
 async def domain(db, user, view, page=1, page_size=25, period=None, active_branch=None):
     resources = {"cash": "banking", "assets": "fixed_assets", "reconciliations": "banking", "transfers": "banking", "payroll": "payroll", "tax": "tax", "tax-payments": "tax", "pending": "journal_entries"}
     tenant_id = allow(user, resources[view])
@@ -75,14 +79,16 @@ async def domain(db, user, view, page=1, page_size=25, period=None, active_branc
         accounts, total = await repo.cash_accounts(tenant_id, page, page_size)
         balances = await repo.balances(tenant_id, to_date=datetime.now(UTC).date(), branch_id=branch_id)
         rows = [{"id": a.id, "code": a.code, "name": a.name, "is_active": a.is_active,
-                 "kind": "Mobile Money" if a.code.startswith("102") else "Bank" if a.code.startswith("101") else "Cash",
+                 "kind": KIND_LABELS[cash_kinds.of(a) or cash_kinds.CASH_IN_HAND], "cash_kind": cash_kinds.of(a),
                  "balance": balances.get(a.id, {}).get("balance", Decimal(0))} for a in accounts]
         negatives = [{"id": v["account"].id, "name": v["account"].name, "balance": v["balance"]} for v in balances.values() if v["account"].type == "Assets" and v["account"].code.startswith("10") and v["balance"] < 0]
         liquid = [v for v in balances.values() if v["account"].type == "Assets" and v["account"].code.startswith("10")]
         # Each kind of money is its own number, then the combined figure: cash in the till is not the bank balance.
-        def held(prefix: str) -> Decimal:
-            return sum((v["balance"] for v in liquid if v["account"].code.startswith(prefix)), Decimal(0))
-        totals = {"Cash": held("100"), "Bank": held("101"), "Mobile money": held("102"), "Total": sum((v["balance"] for v in liquid), Decimal(0))}
+        # Every cash-type account is exactly one kind (service/cash_kinds.py), so the three add up to the total.
+        def held(kind: str) -> Decimal:
+            return sum((v["balance"] for v in liquid if cash_kinds.of(v["account"]) == kind), Decimal(0))
+        totals = {"Cash": held(cash_kinds.CASH_IN_HAND), "Bank": held(cash_kinds.BANK), "Mobile money": held(cash_kinds.MOBILE_MONEY),
+                  "Total": sum((v["balance"] for v in liquid), Decimal(0))}
     elif view == "transfers":
         rows, total = await _transfers(db, tenant_id, branch_id, page, page_size)
         totals = {}

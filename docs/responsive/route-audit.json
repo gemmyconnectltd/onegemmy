@@ -340,12 +340,12 @@
     {
       "file": "frontend/src/app/(erp)/dashboard/page.tsx",
       "route": "/dashboard",
-      "tables": 1,
+      "tables": 0,
       "uncontainedTables": 0,
       "forms": 0,
       "redirect": false,
       "explicitCards": false,
-      "sharedTable": true,
+      "sharedTable": false,
       "sharedOverlay": false,
       "toolbar": false
     },
@@ -1024,12 +1024,12 @@
     {
       "file": "frontend/src/app/(erp)/reports/branches/[id]/page.tsx",
       "route": "/reports/branches/[id]",
-      "tables": 0,
+      "tables": 1,
       "uncontainedTables": 0,
       "forms": 0,
       "redirect": false,
       "explicitCards": false,
-      "sharedTable": false,
+      "sharedTable": true,
       "sharedOverlay": false,
       "toolbar": false
     },
@@ -1753,39 +1753,6 @@
       "toolbar": false
     },
     {
-      "file": "frontend/src/app/(erp)/dashboard/DateRangeFilter.tsx",
-      "tables": 0,
-      "uncontainedTables": 0,
-      "forms": 0,
-      "redirect": false,
-      "explicitCards": false,
-      "sharedTable": false,
-      "sharedOverlay": false,
-      "toolbar": false
-    },
-    {
-      "file": "frontend/src/app/(erp)/dashboard/ModuleBreakdown.tsx",
-      "tables": 0,
-      "uncontainedTables": 0,
-      "forms": 0,
-      "redirect": false,
-      "explicitCards": false,
-      "sharedTable": false,
-      "sharedOverlay": false,
-      "toolbar": false
-    },
-    {
-      "file": "frontend/src/app/(erp)/dashboard/RangeCalendar.tsx",
-      "tables": 0,
-      "uncontainedTables": 0,
-      "forms": 0,
-      "redirect": false,
-      "explicitCards": false,
-      "sharedTable": false,
-      "sharedOverlay": false,
-      "toolbar": false
-    },
-    {
       "file": "frontend/src/app/(erp)/debts/layout.tsx",
       "tables": 0,
       "uncontainedTables": 0,
@@ -2454,6 +2421,17 @@
       "explicitCards": false,
       "sharedTable": false,
       "sharedOverlay": true,
+      "toolbar": false
+    },
+    {
+      "file": "frontend/src/components/dashboard/Overview.tsx",
+      "tables": 1,
+      "uncontainedTables": 0,
+      "forms": 0,
+      "redirect": false,
+      "explicitCards": false,
+      "sharedTable": true,
+      "sharedOverlay": false,
       "toolbar": false
     },
     {
@@ -3183,6 +3161,17 @@
       "toolbar": false
     },
     {
+      "file": "frontend/src/components/pos/DebtCustomer.tsx",
+      "tables": 0,
+      "uncontainedTables": 0,
+      "forms": 0,
+      "redirect": false,
+      "explicitCards": false,
+      "sharedTable": false,
+      "sharedOverlay": false,
+      "toolbar": false
+    },
+    {
       "file": "frontend/src/components/pos/HeldSalesDrawer.tsx",
       "tables": 0,
       "uncontainedTables": 0,
@@ -3352,6 +3341,39 @@
       "tables": 1,
       "uncontainedTables": 0,
       "forms": 1,
+      "redirect": false,
+      "explicitCards": false,
+      "sharedTable": true,
+      "sharedOverlay": false,
+      "toolbar": false
+    },
+    {
+      "file": "frontend/src/components/reports/BranchProfitability.tsx",
+      "tables": 0,
+      "uncontainedTables": 0,
+      "forms": 0,
+      "redirect": false,
+      "explicitCards": false,
+      "sharedTable": false,
+      "sharedOverlay": false,
+      "toolbar": false
+    },
+    {
+      "file": "frontend/src/components/reports/BusinessHighlights.tsx",
+      "tables": 0,
+      "uncontainedTables": 0,
+      "forms": 0,
+      "redirect": false,
+      "explicitCards": false,
+      "sharedTable": false,
+      "sharedOverlay": false,
+      "toolbar": false
+    },
+    {
+      "file": "frontend/src/components/reports/CashDeposits.tsx",
+      "tables": 1,
+      "uncontainedTables": 0,
+      "forms": 0,
       "redirect": false,
       "explicitCards": false,
       "sharedTable": true,
@@ -3613,6 +3635,17 @@
     },
     {
       "file": "frontend/src/components/tour/ProductTour.tsx",
+      "tables": 0,
+      "uncontainedTables": 0,
+      "forms": 0,
+      "redirect": false,
+      "explicitCards": false,
+      "sharedTable": false,
+      "sharedOverlay": false,
+      "toolbar": false
+    },
+    {
+      "file": "frontend/src/components/ui/Barcode.tsx",
       "tables": 0,
       "uncontainedTables": 0,
       "forms": 0,

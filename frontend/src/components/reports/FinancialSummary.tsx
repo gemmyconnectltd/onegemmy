@@ -46,7 +46,7 @@ export function FinancialSummary() {
             {d.receivables !== null && <Kpi label="Owed to you now" value={money(d.receivables)} href="/debts/receivables" />}
           </div>
           <div className="grid gap-4 lg:grid-cols-2">
-            <Section title="Expenses by category"><Bars money={money} empty="No approved expenses in this period." rows={d.by_category.map((c) => ({ key: c.name, label: c.name, value: c.amount, sub: `${c.share}% of expenses · ${c.count} records` }))} /></Section>
+            <Section title="Expenses by category"><Bars money={money} empty="No approved expenses in this period." rows={d.by_category.map((c) => ({ key: c.name, label: c.name, value: c.amount, sub: `${c.count} record${c.count === 1 ? "" : "s"}` }))} /></Section>
             <Section title="Expenses by branch"><Bars money={money} empty="No approved expenses in this period." rows={d.by_branch.map((b) => ({ key: b.name, label: b.name, value: b.amount }))} /></Section>
           </div>
           <Section title="Largest expenses">

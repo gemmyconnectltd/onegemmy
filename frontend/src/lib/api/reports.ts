@@ -14,7 +14,7 @@ export interface PerformanceMetrics {
   other_income: number | null;
 }
 export interface MetricChange { change: number; percent: number | null }
-export interface SeriesPoint { date: string; sales: number; orders: number; expenses: number | null; other_income?: number | null; profit: number | null }
+export interface SeriesPoint { date: string; sales: number; orders: number; expenses: number | null; other_income?: number | null; gross_profit?: number | null; profit: number | null }
 export interface Insight { tone: "positive" | "negative" | "neutral"; text: string; href?: string }
 export interface PerformanceReport {
   from_date: string; to_date: string; days: number; grain: "day" | "week" | "month" | "year"; currency: string; timezone: string; branch_id: string | null;
@@ -42,6 +42,16 @@ export interface OperationsReport {
   inventory: null | { low_stock: number; out_of_stock: number; valuation: number; products: number; largest?: StockLine[]; low: { name: string; stock: number; min_stock: number }[]; fast_moving: { name: string; sold: number; stock: number }[]; slow_moving: { name: string; stock: number; value: number }[]; note: string };
   purchases: null | { total: number; orders: number; by_status: { status: string; orders: number; amount: number }[]; top_suppliers: { name: string; amount: number; orders: number }[] };
   customers: null | { new_customers: number; buying_customers: number; returning: number; orders_per_customer: number | null; top: { name: string; orders: number; sales: number }[]; receivables: number | null };
+  /** Cash banked in the period (cash moved into bank or mobile money), by the employee who recorded it; null without report access. */
+  deposits?: null | DepositStats;
+}
+/** Cash banked in the period (the daily report's Deposit), by person, account and day, next to the cash taken at the till. */
+export interface DepositStats {
+  total: number; count: number; average: number | null; largest: number | null; last_date: string | null;
+  cash_received: number; not_banked: number;
+  by_employee: { name: string; amount: number; deposits: number; last_date: string }[];
+  by_account: { name: string; amount: number; deposits: number }[];
+  by_day: { date: string; amount: number; deposits: number }[];
 }
 export interface FinancialReport {
   from_date: string; to_date: string; currency: string; expenses_total: number; pending_expenses: number;
@@ -68,6 +78,11 @@ export const reportsApi = {
   /** Every figure of the active branch (the X-Branch-Id the server validates), each section on its own. */
   branchDashboard: (from: string, to: string, opts: { branch?: string; sections?: string } = {}) =>
     request<SingleResponse<BranchDashboard>>(`/tenants/reports/branch-dashboard${qs({ from_date: from, to_date: to, branch_id: opts.branch, sections: opts.sections })}`),
+  /** The Overview (/dashboard) for a period: headline (Business Reports' figures vs the previous period), chart, attention, cards. */
+  overview: (from: string, to: string, branch?: string | null) =>
+    request<SingleResponse<OverviewData>>(`/tenants/reports/overview${qs({ from_date: from, to_date: to, branch_id: branch ?? undefined })}`),
+  /** Today's balances: cash in hand, mobile money and bank (never mixed), receivables, payables, stock. */
+  moneyPosition: (branch?: string | null) => request<SingleResponse<MoneyPosition>>(`/tenants/reports/money-position${qs({ branch_id: branch ?? undefined })}`),
   performance: (q: PerformanceQuery) =>
     request<SingleResponse<PerformanceReport>>(`/tenants/reports/performance${qs({ from_date: q.from, to_date: q.to, branch_id: q.branch, all_branches: q.branch ? undefined : "true", compare: q.compare, compare_from: q.compareFrom, compare_to: q.compareTo })}`),
 };
@@ -95,3 +110,34 @@ export interface BranchDashboard {
   deposits: Section<Record<string, never>>;
 }
 export interface DebtTotals { outstanding: Money; overdue: Money; count: number; aging: Record<"0-30" | "31-60" | "61-90" | "90+", Money> }
+
+
+// ── Overview (/dashboard) ────────────────────────────────────────────────────
+/** A section is null when the person may not see it or its module is off: the page leaves it out, never shows zeros. */
+export interface CashKindTotal { total: number; accounts: { id: string; code: string; name: string; balance: number }[] }
+export interface MoneyPosition {
+  as_of: string; currency: string; branch_id: string | null; branches: number;
+  cash: null | { cash_in_hand: CashKindTotal; mobile_money: CashKindTotal; bank: CashKindTotal; total: number };
+  receivables: null | { total: number; overdue: number; overdue_parties: number; oldest_overdue_days: number | null };
+  payables: null | { total: number; overdue: number; overdue_parties: number; oldest_overdue_days: number | null; due_7_days: number; due_7_days_count: number };
+  stock: null | { value: number; products: number; out: number; low: number; out_names: string[] };
+}
+export interface AttentionItem {
+  kind: "overdue" | "out_of_stock" | "low_stock" | "unbanked" | "bills_due" | "no_target" | "approvals";
+  tone: "error" | "warning" | "info"; amount: number | null; count?: number; title: string; detail: string | null; action: string; href: string;
+}
+export interface OverviewData {
+  from_date: string; to_date: string; currency: string; timezone: string; branch_id: string | null; last_sale_at: string | null;
+  headline: { current: PerformanceMetrics; comparison: PerformanceReport["comparison"]; series: SeriesPoint[]; grain: string; can_see_expenses: boolean; can_see_other_income: boolean };
+  chart: { grain: "hour" | "day" | "week" | "month"; points: { key: string; sales: number; orders: number; previous: number | null }[];
+    previous_from: string; previous_to: string; best: { key: string; sales: number } | null; daily_average: number | null;
+    busiest: { weekday: number; from_hour: number; to_hour: number } | null };
+  attention: AttentionItem[];
+  top_products: { name: string; revenue: number; quantity: number }[];
+  categories: null | { total: number; rows: { name: string; sales: number; quantity: number }[] };
+  team: null | { name: string; sales: number; orders: number }[];
+  payments: { sales: number; methods: { method: "cash" | "momo" | "bank" | "card" | "credit" | "other"; amount: number }[] };
+  customers: null | { bought: number; new: number; came_back: number; walk_ins: number; biggest: { name: string; orders: number; sales: number } | null };
+  expenses: null | { total: number; count: number; rows: { name: string; amount: number }[] };
+  latest: { id: string; order_number: string; paid_by: string | null; ordered_at: string | null; total: number; customer: string | null; items: number }[];
+}

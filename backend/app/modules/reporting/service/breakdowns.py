@@ -105,7 +105,7 @@ async def sales_breakdown(db: AsyncSession, user: User, start: date | None, end:
 async def operations(db: AsyncSession, user: User, start: date | None, end: date | None, branch_id: uuid.UUID | None) -> dict:
     tenant, branches, start, end, report = await _setup(db, user, start, end, branch_id, "orders:read")
     s, e = report.window(start, end)
-    out: dict = {"from_date": start, "to_date": end, "currency": tenant.currency, "inventory": None, "purchases": None, "customers": None}
+    out: dict = {"from_date": start, "to_date": end, "currency": tenant.currency, "inventory": None, "purchases": None, "customers": None, "deposits": None}
 
     if can(user, "items:read") and await feature_enabled(db, tenant.id, "inventory"):
         stock = await report.stock()
@@ -155,7 +155,65 @@ async def operations(db: AsyncSession, user: User, start: date | None, end: date
                             "orders_per_customer": round(sum(r[1] for r in buyers) / len(buyers), 1) if buyers else None,
                             "top": [{"name": names.get(r[0], "Customer"), "orders": int(r[1]), "sales": money(r[2])} for r in top_buyers],
                             "receivables": money(await DailyRepository(db).outstanding_debt(tenant.id, branches)) if can(user, "accounts_receivable:read") else None}
+    if can(user, "reports:read") and await feature_enabled(db, tenant.id, "accounting"):
+        out["deposits"] = await _deposits(db, tenant.id, branches, start, end, s, e)
     return out
+
+
+async def _deposits(db: AsyncSession, tenant_id: uuid.UUID, branches: list[uuid.UUID] | None, start: date, end: date,
+                    s: datetime, e: datetime) -> dict:
+    """Cash banked in the period: the daily report's Deposit (cash taken out of a cash-in-hand account by an account-to-account
+    transfer into bank or mobile money; service/cash_kinds.py), with the same total as the daily report. Broken down by who recorded it, by the account
+    it went into and by day, next to the cash customers paid at the till in the same period, so money not yet banked shows."""
+    from sqlalchemy.orm import aliased
+
+    from app.modules.accounting.models.account import Account
+    from app.modules.accounting.models.transaction import Transaction
+    from app.modules.accounting.models.transaction_line import TransactionLine
+    from app.modules.accounting.service import cash_kinds
+    from app.modules.reporting.repository.daily import CASH_METHODS
+    from app.modules.sales.models.order_payment import OrderPayment
+    cash_accounts = cash_kinds.accounts_of_kind(Account, tenant_id, cash_kinds.CASH_IN_HAND)
+    deposit = (select(Transaction.id.label("id"), Transaction.transaction_date.label("day"), Transaction.created_by.label("by"),
+                      func.sum(TransactionLine.amount).label("amount"))
+               .join(TransactionLine, TransactionLine.transaction_id == Transaction.id)
+               .where(Transaction.tenant_id == tenant_id, Transaction.status == "Posted", Transaction.type == "cash_transfer",
+                      Transaction.transaction_date >= start, Transaction.transaction_date <= end, TransactionLine.type == "credit",
+                      TransactionLine.account_id.in_(cash_accounts))
+               .group_by(Transaction.id, Transaction.transaction_date, Transaction.created_by))
+    if branches is not None:
+        deposit = deposit.where(Transaction.branch_id.in_(branches))
+    d = deposit.subquery()
+
+    who = func.coalesce(User.full_name, User.email, "Not recorded")
+    people = (await db.execute(select(who, func.sum(d.c.amount), func.count(d.c.id), func.max(d.c.day))
+                               .select_from(d).outerjoin(User, User.id == d.c.by).group_by(who).order_by(func.sum(d.c.amount).desc()))).all()
+    days = (await db.execute(select(d.c.day, func.sum(d.c.amount), func.count(d.c.id)).group_by(d.c.day).order_by(d.c.day))).all()
+    stats = (await db.execute(select(func.coalesce(func.sum(d.c.amount), 0), func.count(d.c.id), func.max(d.c.amount), func.max(d.c.day)))).one()
+
+    # Where the cash went: the account each deposit was put into (the transfer's debit side, outside the cash accounts).
+    into = aliased(Account)
+    accounts = (await db.execute(
+        select(into.name, func.coalesce(func.sum(TransactionLine.amount), 0), func.count(func.distinct(TransactionLine.transaction_id)))
+        .select_from(TransactionLine).join(d, d.c.id == TransactionLine.transaction_id).join(into, into.id == TransactionLine.account_id)
+        .where(TransactionLine.type == "debit", TransactionLine.account_id.not_in(cash_accounts))
+        .group_by(into.name).order_by(func.sum(TransactionLine.amount).desc()))).all()
+
+    paid = func.coalesce(OrderPayment.base_amount, OrderPayment.amount * func.coalesce(OrderPayment.exchange_rate, 1))
+    till = select(func.coalesce(func.sum(paid), 0)).where(OrderPayment.tenant_id == tenant_id, OrderPayment.status == "Completed",
+                                                          func.lower(OrderPayment.payment_method).in_(CASH_METHODS),
+                                                          OrderPayment.paid_at >= s, OrderPayment.paid_at < e)
+    if branches is not None:
+        till = till.where(OrderPayment.branch_id.in_(branches))
+    cash_received = money((await db.execute(till)).scalar_one())
+
+    total, count = money(stats[0]), int(stats[1])
+    return {"total": total, "count": count, "average": round(total / count, 2) if count else None,
+            "largest": money(stats[2]) if stats[2] is not None else None, "last_date": stats[3].isoformat() if stats[3] else None,
+            "cash_received": cash_received, "not_banked": round(cash_received - total, 2),
+            "by_employee": [{"name": r[0], "amount": money(r[1]), "deposits": int(r[2]), "last_date": r[3].isoformat()} for r in people],
+            "by_account": [{"name": r[0], "amount": money(r[1]), "deposits": int(r[2])} for r in accounts],
+            "by_day": [{"date": r[0].isoformat(), "amount": money(r[1]), "deposits": int(r[2])} for r in days]}
 
 
 async def financial(db: AsyncSession, user: User, start: date | None, end: date | None, branch_id: uuid.UUID | None) -> dict:

@@ -104,3 +104,44 @@ async def test_financial_expenses_by_category_with_shares(db):
     assert r["largest"][0]["title"] == "Rent"
     with pytest.raises(ForbiddenError):
         await financial(db, person(t, permissions=("orders:read",)), date(2026, 3, 1), date(2026, 3, 31), None)
+
+
+async def test_operations_deposits_by_employee_match_the_daily_report_rule(db):
+    from app.modules.accounting.models.account import Account
+    from app.modules.accounting.models.transaction import Transaction
+    from app.modules.accounting.models.transaction_line import TransactionLine
+    from app.modules.tenants.models import User
+
+    t = await shop(db)
+    cashier = User(tenant_id=t.id, email=f"{uuid.uuid4().hex}@example.test", hashed_password="x", full_name="Cashier One", role="cashier")
+    till = Account(tenant_id=t.id, code="1001", name="Till", type="Assets", normal_balance="debit")
+    bank = Account(tenant_id=t.id, code="1100", name="Bank", type="Assets", normal_balance="debit")
+    db.add_all([cashier, till, bank])
+    await db.flush()
+
+    momo = Account(tenant_id=t.id, code="1200", name="MoMo", type="Assets", normal_balance="debit")
+    db.add(momo)
+    await db.flush()
+
+    async def transfer(day, amount, by, kind="cash_transfer", status="Posted", to=None):
+        tx = Transaction(tenant_id=t.id, reference=uuid.uuid4().hex[:10], type=kind, status=status, transaction_date=date(2026, 3, day), created_by=by)
+        db.add(tx)
+        await db.flush()
+        db.add_all([TransactionLine(transaction_id=tx.id, account_id=till.id, type="credit", amount=amount),
+                    TransactionLine(transaction_id=tx.id, account_id=(to or bank).id, type="debit", amount=amount)])
+    await transfer(3, 5000, cashier.id)
+    await transfer(9, 2000, cashier.id)
+    await transfer(10, 700, None, to=momo)
+    await transfer(11, 9999, cashier.id, status="Draft")       # not posted: not a deposit
+    await transfer(12, 8888, cashier.id, kind="journal")       # not a transfer: not a deposit
+    await db.flush()
+
+    r = await operations(db, person(t, permissions=(*ALL, "reports:read")), date(2026, 3, 1), date(2026, 3, 31), None)
+    assert r["deposits"]["total"] == 7700 and r["deposits"]["count"] == 3
+    d = r["deposits"]
+    assert d["by_employee"] == [{"name": "Cashier One", "amount": 7000, "deposits": 2, "last_date": "2026-03-09"},
+                                {"name": "Not recorded", "amount": 700, "deposits": 1, "last_date": "2026-03-10"}]
+    assert d["by_account"] == [{"name": "Bank", "amount": 7000, "deposits": 2}, {"name": "MoMo", "amount": 700, "deposits": 1}]
+    assert [x["date"] for x in d["by_day"]] == ["2026-03-03", "2026-03-09", "2026-03-10"] and d["largest"] == 5000 and d["last_date"] == "2026-03-10"
+    assert round(d["average"], 2) == 2566.67 and d["cash_received"] == 0 and d["not_banked"] == -7700
+    assert (await operations(db, person(t), date(2026, 3, 1), date(2026, 3, 31), None))["deposits"] is None  # needs report access

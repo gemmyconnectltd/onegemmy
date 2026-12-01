@@ -11,6 +11,7 @@ from app.modules.accounting.models.account import Account
 from app.modules.accounting.models.expense import Expense
 from app.modules.accounting.models.transaction import Transaction
 from app.modules.accounting.models.transaction_line import TransactionLine
+from app.modules.accounting.service import cash_kinds
 from app.modules.accounting.service.pnl_sections import OTHER_INCOME, section_sql
 from app.modules.inventory.models.product import Product
 from app.modules.inventory.models.variant import ProductVariant
@@ -61,11 +62,11 @@ class DailyRepository:
             event(Order, Order.ordered_at, "sales", func.coalesce(Order.base_total, Order.total * rate), Order.status == "Completed"),
             event(Order, func.coalesce(Order.credit_granted_at, Order.ordered_at), "customer_credit", func.coalesce(Order.credit_base, 0), Order.status == "Completed"),
             event(Expense, Expense.expense_date, "expenses", func.coalesce(Expense.base_amount, Expense.amount * func.coalesce(Expense.exchange_rate, 1)), Expense.status == "Approved", calendar=True),
-            # Deposit: cash taken out of a cash account (codes 100x) by an account-to-account transfer, i.e. banked or sent to MoMo.
+            # Deposit: cash taken out of a cash-in-hand account (service/cash_kinds.py) by an account-to-account transfer, i.e. banked or sent to MoMo.
             event(Transaction, Transaction.transaction_date, "deposits", TransactionLine.amount, Transaction.status == "Posted",
                   (TransactionLine, TransactionLine.transaction_id == Transaction.id), calendar=True,
                   extra=(Transaction.type == "cash_transfer", TransactionLine.type == "credit",
-                         TransactionLine.account_id.in_(select(Account.id).where(Account.tenant_id == tenant_id, Account.code.like("100%"))))),
+                         TransactionLine.account_id.in_(cash_kinds.accounts_of_kind(Account, tenant_id, cash_kinds.CASH_IN_HAND)))),
             # Other income: net credits posted to other-income accounts (the one P&L rule, accounting/service/pnl_sections.py),
             # by the entry's date and branch. Its money is NOT also counted in Bank/MoMo, which are customer payments for sales.
             event(Transaction, Transaction.transaction_date, "other_income",

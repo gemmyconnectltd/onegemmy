@@ -187,7 +187,7 @@ export default function ReportBranchPage({ params }: { params: Promise<{ id: str
       {report.error && <p role="alert" className="rounded-lg border border-red-500/30 bg-red-500/10 px-3 py-2 text-sm text-red-700 dark:text-red-400">{(report.error as Error).message || "Report unavailable. Check your permissions and branch access."}</p>}
 
       {/* The numbers an owner looks at first, the same as Business reports for this branch, with charts of the period */}
-      <BusinessHighlights branchId={id} from={range.from} to={range.to} money={money} cash={cash ? cash.total : null} receivable={debts?.receivable ?? null} positionLoading={profit.isLoading} />
+      <BusinessHighlights branchId={id} from={range.from} to={range.to} money={money} cash={cash ? cash.total : null} receivable={debts?.receivable ?? null} payable={debts?.payable ?? null} positionLoading={profit.isLoading} />
 
       {/* Summary in business terms: the period's revenue and receipts, its expenses and credit, and the branch's position today */}
       {(loading || t) && (

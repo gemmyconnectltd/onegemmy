@@ -6,7 +6,7 @@ from app.core.exceptions import ConflictError, NotFoundError, ValidationError
 from app.modules.accounting.models.account import Account
 from app.modules.accounting.repository import AccountRepository
 from app.modules.accounting.schemas import AccountCreate, AccountRead, AccountUpdate
-from app.modules.accounting.service import pnl_sections
+from app.modules.accounting.service import cash_kinds, pnl_sections
 from app.modules.audit.service import record_audit
 
 # Default chart of accounts seeded per tenant on first use
@@ -85,6 +85,7 @@ async def create_account(db: AsyncSession, tenant_id: uuid.UUID, data: AccountCr
     await ReportingRepository(db).lock_tenant(tenant_id)
     await validate_parent(db, tenant_id, data.parent_id, data.type)
     pnl_sections.validate(data.type, data.pnl_section)
+    cash_kinds.validate(data.type, data.code, data.cash_kind)
     repo = AccountRepository(db)
     existing = await repo.get_by_code(tenant_id, data.code)
     if existing:
@@ -122,6 +123,12 @@ async def update_account(db: AsyncSession, tenant_id: uuid.UUID, id: uuid.UUID, 
         before, after = pnl_sections.of(obj), pnl_sections.section(obj.type, obj.code, updates["pnl_section"])
         if before != after:
             section_change = f" (reported as {pnl_sections.LABELS.get(after, after)}, was {pnl_sections.LABELS.get(before, before)})"
+    # Like the P&L section, the cash kind only moves the balance between money tiles; journals are untouched.
+    if "cash_kind" in updates:
+        cash_kinds.validate(obj.type, obj.code, updates["cash_kind"])
+        before, after = cash_kinds.of(obj), cash_kinds.kind(obj.type, obj.code, updates.get("name") or obj.name, updates["cash_kind"])
+        if before != after:
+            section_change = (section_change or "") + f" (counted as {cash_kinds.LABELS[after]}, was {cash_kinds.LABELS.get(before, before)})"
     for field, value in updates.items():
         setattr(obj, field, value)
     await repo.save(obj)

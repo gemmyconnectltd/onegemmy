@@ -1,55 +1,54 @@
 import type { CSSProperties } from "react";
 
+/**
+ * Chart colours from the design tokens, so charts follow light and dark themes and the business's own brand colour
+ * (--primary is replaced at runtime by the tenant's colour). Bars of the period use the primary; the previous period is a
+ * dashed muted line; expenses use the error red; the payment mix is cash = primary, MoMo = warning, bank = blue, credit = gray.
+ * Only bank blue has no token (the design system has no info colour), so it is the one literal, per theme.
+ */
 export type ChartPalette = {
   grid: string;
   tick: string;
   tooltip: CSSProperties;
+  /** The period's own figures: sales bars, cash. */
   income: string;
   expenses: string;
   profit: string;
   primary: string;
+  /** Previous period, neutral series, credit. */
+  muted: string;
+  /** Mobile money (and anything "attention"). Kept as `gold` for older charts. */
   gold: string;
+  warning: string;
+  /** Bank. */
   blue: string;
   gray: string;
 };
 
 export function chartPalette(dark: boolean): ChartPalette {
-  if (dark) {
-    return {
-      grid: "#33333b",
-      tick: "#a0a2ab",
-      tooltip: {
-        backgroundColor: "#1c1c21",
-        border: "1px solid #3a3a42",
-        color: "#f1f1f4",
-        borderRadius: 8,
-        fontSize: 12,
-      },
-      income: "#34d399",
-      expenses: "#f87171",
-      profit: "#e0785a",
-      primary: "#d8b98a",
-      gold: "#d8b98a",
-      blue: "#7aa2ff",
-      gray: "#a0a2ab",
-    };
-  }
   return {
-    grid: "#e8e4de",
-    tick: "#b3b6b7",
+    grid: "var(--border)",
+    tick: "var(--muted)",
     tooltip: {
-      backgroundColor: "#ffffff",
-      border: "1px solid #e8e4de",
-      color: "#2b2118",
+      backgroundColor: "var(--card)",
+      border: "1px solid var(--border)",
+      color: "var(--foreground)",
       borderRadius: 8,
       fontSize: 12,
     },
-    income: "#10B981",
-    expenses: "#ef4444",
-    profit: "#16a34a",
-    primary: "#af9164",
-    gold: "#af9164",
-    blue: "#3b82f6",
-    gray: "#6b7280",
+    income: "var(--primary)",
+    expenses: "var(--error)",
+    profit: "var(--success)",
+    primary: "var(--primary)",
+    muted: "var(--muted)",
+    gold: "var(--warning)",
+    warning: "var(--warning)",
+    blue: dark ? "#60A5FA" : "#2563EB",
+    gray: "var(--muted)",
   };
+}
+
+/** Payment mix colours, one rule everywhere (cash = primary, MoMo = warning, bank = blue, card = success, credit = gray). */
+export function paymentColor(c: ChartPalette, method: string): string {
+  return { cash: c.primary, momo: c.warning, bank: c.blue, card: c.profit, credit: c.gray }[method] ?? c.muted;
 }
