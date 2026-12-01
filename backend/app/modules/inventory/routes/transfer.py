@@ -42,12 +42,21 @@ async def _ends(db, tenant_id: uuid.UUID, obj) -> tuple[uuid.UUID | None, uuid.U
 
 
 @router.get("/inventory/transfers/destinations")
-async def transfer_destinations(db: DbSession, current_user: CurrentUser):
-    """Every active branch of the business, by name only: a branch-restricted person may send stock TO any branch."""
+async def transfer_destinations(db: DbSession, current_user: CurrentUser, locations: bool = False):
+    """Every active branch of the business, by name only: a branch-restricted person may send stock TO any branch. With locations=true,
+    every active stock location instead (name, branch and kind only, no quantities), so they can pick where in that branch it goes."""
     _require_tenant(current_user.tenant_id)
     from sqlalchemy import select
 
     from app.modules.tenants.models import Branch
+    if locations:
+        from app.modules.inventory.models.warehouse import Warehouse
+        found = (await db.execute(select(Warehouse.id, Warehouse.name, Warehouse.branch_id, Branch.name, Warehouse.kind)
+                                  .outerjoin(Branch, Branch.id == Warehouse.branch_id)
+                                  .where(Warehouse.tenant_id == current_user.tenant_id, Warehouse.is_active.is_(True))
+                                  .order_by(Branch.name.nulls_last(), Warehouse.name))).all()
+        return success_response(data=[{"id": str(i), "name": n, "branch_id": str(b) if b else None, "branch_name": bn, "kind": k} for i, n, b, bn, k in found],
+                                message="Destinations retrieved successfully")
     rows = (await db.execute(select(Branch.id, Branch.name).where(Branch.tenant_id == current_user.tenant_id, Branch.status == "active").order_by(Branch.name))).all()
     return success_response(data=[{"id": str(i), "name": n} for i, n in rows], message="Destinations retrieved successfully")
 

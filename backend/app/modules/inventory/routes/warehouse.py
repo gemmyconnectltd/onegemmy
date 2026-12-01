@@ -1,5 +1,6 @@
 import uuid
 from datetime import date
+from typing import Literal
 
 from fastapi import APIRouter, Query
 from pydantic import BaseModel, Field
@@ -54,6 +55,7 @@ class WarehouseIn(BaseModel):
     manager_id: uuid.UUID | None = None
     address: str | None = Field(default=None, max_length=500)
     description: str | None = Field(default=None, max_length=2000)
+    kind: Literal["warehouse", "store", "storage"] = "warehouse"
 
 
 class WarehousePatch(BaseModel):
@@ -63,6 +65,7 @@ class WarehousePatch(BaseModel):
     manager_id: uuid.UUID | None = None
     address: str | None = Field(default=None, max_length=500)
     description: str | None = Field(default=None, max_length=2000)
+    kind: Literal["warehouse", "store", "storage"] | None = None
 
 
 class ReceiptLine(BaseModel):

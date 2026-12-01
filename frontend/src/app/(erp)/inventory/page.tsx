@@ -4,7 +4,7 @@ import { Suspense, useMemo, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import {
-  AlertTriangle, ArrowDownToLine, ArrowLeftRight, ArrowUpFromLine, Boxes, ClipboardCheck, ClipboardList, Package, PackageX, Plus, ReceiptText,
+  AlertTriangle, ArrowDownToLine, ArrowLeftRight, ArrowUpFromLine, Boxes, ClipboardCheck, ClipboardList, Package, PackageX, ReceiptText,
   SlidersHorizontal, Truck, Wallet, Warehouse as WarehouseIcon,
 } from "lucide-react";
 import { DonutChart, PeriodTrendChart } from "@/components/charts/lazy";
@@ -281,7 +281,6 @@ function Overview() {
   const query = useSearchParams().toString();
   const { theme } = useAppConfig();
   const c = chartPalette(theme === "dark");
-  const can = useCan();
   const { activeBranchId, hasPermission, user } = useAuth();
   // Last 30 days unless the link says otherwise (?from=&to=), so a shared link opens the same dates.
   const range = useMemo(() => {
@@ -317,7 +316,6 @@ function Overview() {
         <div className="flex flex-wrap items-center gap-2">
           <PeriodFilter value={{ key: "custom", from: range.from, to: range.to }} onChange={setPeriod} label="Dates" clearable={false} />
           <BranchPicker />
-          {can("items", "create") && <Link href="/inventory/products?create=1" className={buttonVariants({ variant: "default" })}><Plus size={15} aria-hidden /> Add product</Link>}
         </div>
       </header>
 

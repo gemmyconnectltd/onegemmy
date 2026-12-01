@@ -16,11 +16,12 @@ import { TableScroll } from "@/components/ui/TableScroll";
 import { useAppConfig } from "@/lib/appConfig";
 
 import { useState } from "react";
-import { AlertTriangle, Boxes, ImagePlus, Package, PackageCheck, PackageX, Plus, ReceiptText, Search, Layers, Upload } from "lucide-react";
+import { Menu } from "@base-ui/react/menu";
+import { AlertTriangle, Boxes, ChevronDown, ImagePlus, Package, PackageCheck, PackageX, Plus, ReceiptText, Search, Layers, Upload } from "lucide-react";
 import { PageLoader } from "@/components/ui/PageLoader";
 import { fmtMoney } from "@/lib/config";
 import { Drawer } from "@/components/ui/Drawer";
-import { Button } from "@/components/ui/Button";
+import { Button, buttonVariants } from "@/components/ui/Button";
 import { ProductFormDrawer, CSV_HEADERS as PRODUCT_CSV_HEADERS, type ProductFormValues, type ProductBulkRow } from "@/components/inventory/ProductFormDrawer";
 import { RequestChangeDrawer } from "@/components/inventory/RequestChangeDrawer";
 import { useAuth } from "@/lib/auth";
@@ -48,6 +49,8 @@ import { Refreshing } from "@/components/ui/LoadState";
 import { isRefreshing } from "@/lib/loadState";
 
 /** In stock / low / out, the same rule as the stock pages: none left is out, at or below the reorder level is low. */
+const MENU_ROW = "flex min-h-11 w-full cursor-pointer items-center gap-3 px-4 py-2 text-left text-sm outline-none data-highlighted:bg-surface";
+
 function StockStatusBadge({ stock, min }: { stock: number; min: number }) {
   const [label, cls] = stock <= 0 ? ["Out of stock", "pesaa-badge-error"] : stock <= min ? ["Low stock", "pesaa-badge-warning"] : ["In stock", "pesaa-badge-success"];
   return <span className={`pesaa-badge ${cls}`}><span className="size-1.5 rounded-full bg-current" aria-hidden />{label}</span>;
@@ -402,7 +405,7 @@ function ProductsContent() {
       <div className="flex items-center justify-between pesaa-responsive-toolbar">
         <div className="min-w-0">
           <h1 className="pesaa-page-title text-foreground">{stockLayout === "one" ? `Products · ${openBranch!.name}` : "Products"}</h1>
-          <p className="text-sm text-muted mt-0.5">Manage your product catalogue, pricing, stock and branches.{stockLayout === "one" ? ` Showing stock in ${openBranch!.name} only.` : severalBranches ? " Stock in each branch side by side; pick a branch to see only its shelf." : ""}</p>
+          <p className="mt-0.5 hidden truncate text-sm text-muted sm:block">Catalogue, prices and stock{stockLayout === "one" ? ` in ${openBranch!.name}` : ""}.</p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <ExportButton build={async () => {
@@ -410,10 +413,14 @@ function ProductsContent() {
             // Batch and date columns stay empty: they belong to batches, not to the product itself.
             return { filename: "products", headers: PRODUCT_CSV_HEADERS, rows: items.map((x) => [x.name, x.sku, x.category?.name, x.brand?.name, x.unit?.name, x.cost, x.price, x.stock, x.min_stock, "", "", "", x.barcode, x.subcategory, x.image_url && /^(https:\/\/|\/uploads\/)/.test(x.image_url) ? x.image_url : ""]) };
           }} />
-          {canAdd && <Button variant="secondary" onClick={() => { setEditing(null); setFormMode("bulk"); setFormKey((k) => k + 1); setShowForm(true); }} className="rounded-lg">
-            <Upload size={15} /> Import
-          </Button>}
-          {canAdd && <Button variant="ghost" onClick={() => setPicturesOpen(true)} className="rounded-lg"><ImagePlus size={15} /> Pictures</Button>}
+          {/* Import holds both imports: products from a sheet, and their pictures from a ZIP. */}
+          {canAdd && <Menu.Root modal={false}>
+            <Menu.Trigger className={`${buttonVariants({ variant: "secondary" })} rounded-lg data-popup-open:border-accent`}><Upload size={15} aria-hidden /> Import <ChevronDown size={14} aria-hidden /></Menu.Trigger>
+            <Menu.Portal><Menu.Positioner align="end" sideOffset={6} collisionPadding={12} className="z-50"><Menu.Popup className="w-64 rounded-xl border border-border bg-card py-2 text-foreground shadow-lg outline-none">
+              <Menu.Item className={MENU_ROW} onClick={() => { setEditing(null); setFormMode("bulk"); setFormKey((k) => k + 1); setShowForm(true); }}><Upload size={16} aria-hidden /><span><span className="block font-medium">Products</span><span className="block text-xs text-muted">From an Excel or CSV sheet</span></span></Menu.Item>
+              <Menu.Item className={MENU_ROW} onClick={() => setPicturesOpen(true)}><ImagePlus size={16} aria-hidden /><span><span className="block font-medium">Pictures</span><span className="block text-xs text-muted">A ZIP named by SKU or barcode</span></span></Menu.Item>
+            </Menu.Popup></Menu.Positioner></Menu.Portal>
+          </Menu.Root>}
           {canAdd && <Button onClick={() => { setEditing(null); setFormMode("single"); setFormKey((k) => k + 1); setShowForm(true); }} color={INV_COLOR} className="rounded-lg">
             <Plus size={15} /> Add Product
           </Button>}

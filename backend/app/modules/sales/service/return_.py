@@ -142,7 +142,7 @@ async def _snapshot_return_vat(db: AsyncSession, item: ReturnItem) -> None:
 
 
 async def _check_return_rules(db: AsyncSession, tenant_id: uuid.UUID, data: ReturnCreate, refund_amount) -> None:
-    """Pesaa's settings for Sales returns (Product control → Sales returns → Settings & limits)."""
+    """Pesaa's settings for Sales returns (Module management → Sales returns → Settings & limits)."""
     from app.modules.tenants.service.feature_control import get_setting
     window = await get_setting(db, "sales.returns", "return_window_days", tenant_id)
     if window not in (None, "") and data.order_id:

@@ -12,8 +12,8 @@ export const NAV_GROUPS: NavGroup[] = [
   ] },
   { id: "business", label: "Business", items: [
     { name: "Tenants", href: "/tenants", icon: Building2 },
-    // One entry for every control over what businesses can use; its pages are the Product control sidebar.
-    { name: "Product control", href: "/features", icon: SlidersHorizontal },
+    // One entry for every control over what businesses can use; its pages are the Module management sidebar.
+    { name: "Module management", href: "/features", icon: SlidersHorizontal },
     { name: "Data Management", href: "/data-management", icon: Database },
   ] },
   { id: "revenue", label: "Revenue", items: [

@@ -783,7 +783,9 @@ export const useBranchActivity = (id: string | undefined, opts?: QueryOpts) =>
 export const useSetMainBranch = mutation((id: string) => branchesApi.setMain(id), [[...BRANCHES_KEY]]);
 
 export const useCreateTransfer = mutation((d: object) => transfersApi.create(d), [[...TRANSFERS_KEY]]);
-export const useUpdateTransfer = mutation(({ id, data }: { id: string; data: object }) => transfersApi.update(id, data), [[...TRANSFERS_KEY]]);
+// Dispatching or receiving moves stock: every view of where stock is refreshes too.
+export const useUpdateTransfer = mutation(({ id, data }: { id: string; data: object }) => transfersApi.update(id, data),
+  [[...TRANSFERS_KEY], ["inventory", "warehouses"], ["inventory", "stock-by-warehouse"], ["inventory", "movements"], ["inventory", "products"], ["inventory", "branches"]]);
 export const useDeleteTransfer = mutation((id: string) => transfersApi.delete(id), [[...TRANSFERS_KEY]]);
 
 // ── Warranty ──────────────────────────────────────────────────────────────────
@@ -1126,6 +1128,8 @@ export const useStockTransfer = (id: string) => useQ([...TRANSFERS_KEY, "one", i
 // ── Warehouses, stock by warehouse, movements and counts ─────────────────────
 const WAREHOUSES = ["inventory", "warehouses"] as const;
 const STOCKLEDGER = [["inventory", "warehouses"], ["inventory", "stock-by-warehouse"], ["inventory", "movements"], ["inventory", "counts"], ["inventory", "transfers"], ["inventory", "products"]];
+/** Every active stock location by name and branch, for a transfer's destination (anyone may send to any of them). */
+export const useTransferLocations = (opts?: QueryOpts) => useQ([...WAREHOUSES, "transfer-locations"], () => transfersApi.locations(), (r) => r.data, opts);
 export const useWarehouses = (opts?: QueryOpts) => useQ([...WAREHOUSES], () => warehousesApi.list(), (r) => r.data, opts);
 export const useStockByWarehouse = (page = 1, f: { warehouse_id?: string; search?: string; status?: string } = {}, opts?: QueryOpts, pageSize = 25) =>
   useQ(["inventory", "stock-by-warehouse", page, f, pageSize], () => warehousesApi.stock(page, f, pageSize), (r) => r.data, opts);

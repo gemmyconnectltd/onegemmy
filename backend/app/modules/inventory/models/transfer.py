@@ -37,6 +37,7 @@ class StockTransfer(UUIDPKMixin, TenantScopedMixin, TimestampMixin, Base):
     to_branch = relationship("Branch", foreign_keys=[to_branch_id], lazy="joined")
     from_warehouse = relationship("Warehouse", foreign_keys=[from_warehouse_id], lazy="joined")
     to_warehouse = relationship("Warehouse", foreign_keys=[to_warehouse_id], lazy="joined")
+    creator = relationship("User", foreign_keys=[created_by], lazy="joined")
     items = relationship("StockTransferItem", back_populates="transfer", lazy="selectin",
                          cascade="all, delete-orphan")
 

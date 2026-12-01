@@ -12,7 +12,7 @@ import { Pagination } from "@/components/ui/Pagination";
 import { TableScroll } from "@/components/ui/TableScroll";
 import { BranchForm } from "@/components/branches/BranchForm";
 import { MainBadge, RowMenu, Stat, StatusPill } from "@/components/branches/parts";
-import { useBranchOverview, useCreateMyBranch, useUpdateMyBranch } from "@/lib/api/hooks";
+import { useBranchOverview, useBranchStockSummary, useCreateMyBranch, useUpdateMyBranch, useWarehouses } from "@/lib/api/hooks";
 import type { BranchRow } from "@/lib/api";
 import { useAppConfig } from "@/lib/appConfig";
 import { useAuth } from "@/lib/auth";
@@ -46,6 +46,12 @@ export default function BranchesPage() {
   const reset = () => { setFilters({ search: "", status: "", sort: "name" }); setPage(1); };
   const money = (v: number | null) => (v == null ? "—" : fmtMoney(v, currencySymbol));
   const summary = query.data?.summary;
+  // Stock per branch, when the business keeps stock by warehouse: how many warehouses, products and what it is worth at cost.
+  const warehouses = useWarehouses();
+  const byLocation = !!warehouses.data?.enabled;
+  const stock = useBranchStockSummary(1, "name", false, { enabled: byLocation }, 500);
+  const stockOf = (id: string) => stock.data?.items.find((r) => r.branch_id === id);
+  const locationsOf = (id: string) => (warehouses.data?.items ?? []).filter((w) => w.branch_id === id && w.is_active).length;
 
   const closeAdd = () => { if (!formDirty) { setAdding(false); return; } confirm({ title: "Discard this branch?", message: "What you entered hasn't been saved.", confirmLabel: "Discard", danger: true, onConfirm: () => { setFormDirty(false); setAdding(false); } }); };
   const toggle = (b: BranchRow) => {
@@ -122,17 +128,19 @@ export default function BranchesPage() {
                       <RowMenu label={`Actions for ${b.name}`} items={menu(b)} />
                     </div>
                     <div className="mt-2 flex flex-wrap items-center gap-2"><StatusPill status={b.status} />{b.is_main && <MainBadge />}</div>
-                    <dl className="mt-3 grid grid-cols-2 gap-2 text-[12px]"><div><dt className="text-muted">Staff</dt><dd className="font-semibold">{b.staff}</dd></div><div><dt className="text-muted">Sales</dt><dd className="font-semibold">{money(b.sales)}</dd></div></dl>
+                    <dl className="mt-3 grid grid-cols-2 gap-2 text-xs"><div><dt className="text-muted">Staff</dt><dd className="font-semibold">{b.staff}</dd></div><div><dt className="text-muted">Sales</dt><dd className="font-semibold">{money(b.sales)}</dd></div>
+                      {byLocation && <><div><dt className="text-muted">Warehouses · products</dt><dd className="font-semibold">{locationsOf(b.id)} · {(stockOf(b.id)?.products ?? 0).toLocaleString()}</dd></div><div><dt className="text-muted">Stock value</dt><dd className="font-semibold">{money(stockOf(b.id)?.value_cost ?? 0)}</dd></div></>}</dl>
                   </li>
                 ))}
               </ul>
               <div className="hidden overflow-hidden rounded-xl border border-border bg-card md:block">
-                <TableScroll label="Branches"><table className="w-full min-w-[760px] text-left text-sm">
-                  <thead><tr className="border-b border-border text-[12px] text-muted"><th scope="col" className="px-4 py-3 font-semibold">Branch</th><th scope="col" className="px-4 py-3 font-semibold">Contact</th><th scope="col" className="px-4 py-3 text-right font-semibold">Staff</th><th scope="col" className="px-4 py-3 text-right font-semibold">Sales</th><th scope="col" className="px-4 py-3 font-semibold">Status</th><th scope="col" className="px-4 py-3"><span className="sr-only">Actions</span></th></tr></thead>
+                <TableScroll label="Branches"><table className="w-full min-w-[980px] text-left text-sm">
+                  <thead><tr className="border-b border-border text-[12px] text-muted"><th scope="col" className="px-4 py-3 font-semibold">Branch</th><th scope="col" className="px-4 py-3 font-semibold">Contact</th>{byLocation && <><th scope="col" className="px-4 py-3 text-right font-semibold">Warehouses</th><th scope="col" className="px-4 py-3 text-right font-semibold">Products</th><th scope="col" className="px-4 py-3 text-right font-semibold">Stock value</th></>}<th scope="col" className="px-4 py-3 text-right font-semibold">Staff</th><th scope="col" className="px-4 py-3 text-right font-semibold">Sales</th><th scope="col" className="px-4 py-3 font-semibold">Status</th><th scope="col" className="px-4 py-3"><span className="sr-only">Actions</span></th></tr></thead>
                   <tbody className="divide-y divide-border">{query.data.items.map((b) => (
                     <tr key={b.id} className="cursor-pointer hover:bg-surface/50" onClick={(e) => { if (!(e.target as HTMLElement).closest("a,button,[role=menu]")) router.push(`/branches/${b.id}`); }}>
                       <td className="px-4 py-3"><div className="flex flex-wrap items-center gap-2"><Link href={`/branches/${b.id}`} className="font-semibold text-foreground hover:text-accent hover:underline">{b.name}</Link>{b.is_main && <MainBadge />}</div><p className="text-[12px] text-muted">{b.location || "No location set"}</p></td>
                       <td className="px-4 py-3 text-[12px] text-muted">{b.phone || b.email ? <>{b.phone && <p>{b.phone}</p>}{b.email && <p className="break-all">{b.email}</p>}</> : "—"}</td>
+                      {byLocation && <><td className="px-4 py-3 text-right tabular-nums">{locationsOf(b.id)}</td><td className="px-4 py-3 text-right tabular-nums">{(stockOf(b.id)?.products ?? 0).toLocaleString()}<span className="block text-[11px] text-muted">{(stockOf(b.id)?.units ?? 0).toLocaleString()} units</span></td><td className="px-4 py-3 text-right tabular-nums">{stock.isLoading ? "…" : money(stockOf(b.id)?.value_cost ?? 0)}</td></>}
                       <td className="px-4 py-3 text-right tabular-nums">{b.staff}</td>
                       <td className="px-4 py-3 text-right tabular-nums">{money(b.sales)}{b.orders != null && <span className="block text-[11px] text-muted">{b.orders} orders</span>}</td>
                       <td className="px-4 py-3"><StatusPill status={b.status} /></td>
@@ -147,7 +155,7 @@ export default function BranchesPage() {
         </>
       )}
 
-      <Drawer open={adding} onClose={closeAdd} title="Add branch" size="md">
+      <Drawer open={adding} onClose={closeAdd} title="Add branch" side="center" size="md">
         <div className="p-5">
           <BranchForm key={adding ? "open" : "closed"} others={(query.data?.items ?? []).map((b) => b.name)} submitLabel="Create branch" focusFirst onDirtyChange={setFormDirty} onCancel={closeAdd}
             onSubmit={async (v) => { const res = await create.mutateAsync({ name: v.name, location: v.location || null, phone: v.phone || null, email: v.email || null }); setFormDirty(false); setAdding(false); router.push(`/branches/${(res.data as { id: string }).id}`); }} />

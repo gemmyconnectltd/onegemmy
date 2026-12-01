@@ -36,20 +36,22 @@ def restricted_branches(user: Any) -> list[uuid.UUID] | None:
 
 
 async def _warehouses(db: AsyncSession, tenant_id: uuid.UUID, *, active_only: bool) -> list[Any]:
-    stmt = select(Warehouse.id, Warehouse.branch_id, Warehouse.is_default, Warehouse.is_active).where(Warehouse.tenant_id == tenant_id)
+    stmt = select(Warehouse.id, Warehouse.branch_id, Warehouse.is_default, Warehouse.is_active, Warehouse.kind).where(Warehouse.tenant_id == tenant_id)
     if active_only:
         stmt = stmt.where(Warehouse.is_active.is_(True))
     return list((await db.execute(stmt.order_by(Warehouse.is_default.desc(), Warehouse.created_at))).all())
 
 
 def _selling(rows: list[Any], branch_id: uuid.UUID | None) -> uuid.UUID | None:
-    """The branch's own warehouse, else a shared one (no branch owns it), default first; never another branch's. Without a branch
-    (an "All branches" action by an owner) the default warehouse, as before."""
+    """The branch's own store, else its own warehouse (storage last), else a shared one (no branch owns it), default first; never another branch's.
+    Without a branch (an "All branches" action by an owner) the default warehouse, as before."""
     if not rows:
         return None
     if branch_id is None:
         return next((r.id for r in rows if r.is_default), rows[0].id)
     own = [r for r in rows if r.branch_id == branch_id]  # rows are default-first, then oldest first
+    # Stable: a store first, then warehouses, storage last (sold from only when the branch has nothing else); the order stays otherwise.
+    own.sort(key=lambda r: {"store": 0, "storage": 2}.get(getattr(r, "kind", "warehouse"), 1))
     if own:
         return own[0].id
     return next((r.id for r in rows if r.branch_id is None), None)
@@ -68,7 +70,7 @@ async def selling_warehouse(db: AsyncSession, tenant_id: uuid.UUID, branch_id: u
     chosen = _selling(rows, branch_id)
     if chosen is None:
         raise NoBranchWarehouse("This branch has no warehouse of its own, so it has no stock to sell. Add a warehouse for it under "
-                                "Inventory › Settings › Warehouses, or move stock to it with a transfer.")
+                                "Inventory › Warehouses, or move stock to it with a transfer.")
     return chosen
 
 

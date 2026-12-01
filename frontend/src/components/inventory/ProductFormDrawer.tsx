@@ -173,12 +173,14 @@ function SingleForm({ initial, onClose, onSubmit, color }: { initial?: ProductFo
       onClose={onClose}
       title={initial ? "Edit Product" : "Add Product"}
       description={initial ? `Update ${initial.name}` : "Create a new product in your inventory"}
-      size="md"
+      side="center"
+      size="wide"
       footer={<form onSubmit={submit}><FormFooter submitLabel={initial ? "Save Changes" : "Add Product"} busy={submitting} busyLabel="Saving…" onCancel={onClose} disabled={!valid || submitting} color={color} /></form>}
     >
-      <div className="p-5 space-y-4">
+      {/* Wide screens: the picture on the left (it stays while the fields scroll), the fields on the right. */}
+      <div className="grid gap-5 p-5 md:grid-cols-[13rem_minmax(0,1fr)] md:items-start">
         {error && (
-          <div className="flex items-start gap-2.5 px-3.5 py-3 bg-red-50 border border-red-200 rounded-lg">
+          <div className="flex items-start gap-2.5 px-3.5 py-3 bg-red-50 border border-red-200 rounded-lg md:col-span-2">
             <XCircle size={15} className="text-red-500 flex-shrink-0 mt-0.5" />
             <p className="text-sm text-red-700 font-medium">{error}</p>
           </div>
@@ -186,7 +188,7 @@ function SingleForm({ initial, onClose, onSubmit, color }: { initial?: ProductFo
         {/* Image picker */}
         <div
           onClick={() => imageInputRef.current?.click()}
-          className="relative w-full h-36 border-2 border-dashed border-border rounded-lg flex flex-col items-center justify-center cursor-pointer hover:border-foreground/30 hover:bg-surface/40 transition-colors overflow-hidden"
+          className="relative w-full h-36 border-2 border-dashed border-border rounded-lg flex flex-col items-center justify-center cursor-pointer hover:border-foreground/30 hover:bg-surface/40 transition-colors overflow-hidden md:sticky md:top-0 md:h-52"
         >
           <input
             ref={imageInputRef}
@@ -215,6 +217,7 @@ function SingleForm({ initial, onClose, onSubmit, color }: { initial?: ProductFo
           )}
         </div>
 
+        <div className="min-w-0 space-y-4">
         <Field label="Product name" required>
           <Input value={form.name} onChange={(e) => set("name", e.target.value)} placeholder="e.g. Phone Case - iPhone" autoFocus />
         </Field>
@@ -302,6 +305,7 @@ function SingleForm({ initial, onClose, onSubmit, color }: { initial?: ProductFo
             </Field>
           </div>
         </fieldset>
+        </div>
       </div>
     </Drawer>
   );

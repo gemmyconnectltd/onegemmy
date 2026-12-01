@@ -1,5 +1,7 @@
 "use client";
-import { useState } from "react";
+import { Suspense, useState } from "react";
+import { useSearchParams } from "next/navigation";
+import { PageLoader } from "@/components/ui/PageLoader";
 import { Search } from "lucide-react";
 import type { StockRow } from "@/lib/api";
 import { useStockByWarehouse, useWarehouses } from "@/lib/api/hooks";
@@ -16,9 +18,14 @@ const STATE: Record<StockRow["status"], { label: string; cls: string }> = {
 };
 
 export default function StockByWarehousePage() {
+  return <Suspense fallback={<PageLoader variant="page" />}><StockByWarehouse /></Suspense>;
+}
+
+/** ?warehouse=<id> opens one location's stock (the Stock button on Stock locations). */
+function StockByWarehouse() {
   const warehouses = useWarehouses();
   const places = useWarehousePlaces();
-  const [warehouse, setWarehouse] = useState("");
+  const [warehouse, setWarehouse] = useState(useSearchParams().get("warehouse") ?? "");
   const [status, setStatus] = useState("");
   const [search, setSearch] = useState("");
   const [page, setPage] = useState(1);

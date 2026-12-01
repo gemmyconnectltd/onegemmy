@@ -1,6 +1,7 @@
 import uuid
 from datetime import UTC, datetime
 
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.exceptions import NotFoundError, ValidationError
@@ -22,6 +23,7 @@ async def _transfer_to_read(obj: StockTransfer) -> StockTransferRead:
     read.to_branch_name = obj.to_branch.name if obj.to_branch else None
     read.from_warehouse_name = obj.from_warehouse.name if obj.from_warehouse else None
     read.to_warehouse_name = obj.to_warehouse.name if obj.to_warehouse else None
+    read.created_by_name = obj.creator.full_name if obj.creator else None
     return read
 
 
@@ -151,6 +153,8 @@ async def _validate_transfer_item(db: AsyncSession, tenant_id: uuid.UUID, produc
 async def update_transfer(
     db: AsyncSession, tenant_id: uuid.UUID, id: uuid.UUID, user_id: uuid.UUID, data: StockTransferUpdate
 ) -> StockTransferRead:
+    # One change at a time: a second click (or a second person) waits, then sees the new status, so stock never moves twice.
+    await db.execute(select(StockTransfer.id).where(StockTransfer.id == id, StockTransfer.tenant_id == tenant_id).with_for_update())
     obj = await TransferRepository(db).get_by_id_for_tenant(tenant_id, id)
     if obj is None:
         raise NotFoundError("Transfer not found")

@@ -1,12 +1,15 @@
 import { request, qs } from "./client";
 import type { PaginatedResponse, SingleResponse } from "./types";
 
+/** What a stock location is. A branch's sales take stock from its own store first. */
+export type LocationKind = "warehouse" | "store" | "storage";
 export interface Warehouse {
+  kind: LocationKind; /** on hand at today's cost */ stock_value: number;
   id: string; code: string; name: string; branch_id: string | null; branch_name: string | null; manager_id: string | null; manager_name: string | null;
   address: string | null; description: string | null; is_active: boolean; is_default: boolean; units_on_hand: number; products: number;
 }
 export interface WarehouseList { enabled: boolean; items: Warehouse[] }
-export interface WarehouseInput { code?: string | null; name: string; branch_id?: string | null; manager_id?: string | null; address?: string | null; description?: string | null }
+export interface WarehouseInput { kind?: LocationKind; code?: string | null; name: string; branch_id?: string | null; manager_id?: string | null; address?: string | null; description?: string | null }
 export interface StockRow {
   warehouse_id: string; warehouse: string; warehouse_code: string; branch_id: string | null; product_id: string; variant_id: string | null; name: string; sku: string | null;
   unit: string | null; on_hand: number; reserved: number; available: number; /** dispatched to this warehouse, not received yet */ in_transit: number; minimum: number; status: "ok" | "low" | "out"; last_movement: string | null;

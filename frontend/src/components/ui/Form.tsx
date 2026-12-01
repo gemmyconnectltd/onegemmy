@@ -1,7 +1,7 @@
 "use client";
 
 import { Children, cloneElement, isValidElement, useId } from "react";
-import type { InputHTMLAttributes, ReactNode, SelectHTMLAttributes, TextareaHTMLAttributes } from "react";
+import type { ComponentProps, ReactNode, SelectHTMLAttributes, TextareaHTMLAttributes } from "react";
 import { hasUnsavedChanges } from "@/lib/unsavedChanges";
 import { Button } from "./Button";
 
@@ -44,7 +44,7 @@ export function Field({
 const baseControl =
   "pesaa-control placeholder:text-muted/60 transition-colors";
 
-export function Input({ className, ...props }: InputHTMLAttributes<HTMLInputElement>) {
+export function Input({ className, ...props }: ComponentProps<"input">) {
   return <input className={`${baseControl} ${className ?? ""}`} {...props} />;
 }
 

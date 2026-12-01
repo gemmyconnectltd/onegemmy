@@ -692,22 +692,22 @@
       "uncontainedTables": 0,
       "forms": 0,
       "redirect": false,
-      "explicitCards": false,
+      "explicitCards": true,
       "sharedTable": true,
-      "sharedOverlay": false,
+      "sharedOverlay": true,
       "toolbar": false
     },
     {
       "file": "frontend/src/app/(erp)/inventory/transfers/page.tsx",
       "route": "/inventory/transfers",
-      "tables": 0,
+      "tables": 1,
       "uncontainedTables": 0,
       "forms": 0,
       "redirect": false,
-      "explicitCards": false,
-      "sharedTable": false,
+      "explicitCards": true,
+      "sharedTable": true,
       "sharedOverlay": true,
-      "toolbar": true
+      "toolbar": false
     },
     {
       "file": "frontend/src/app/(erp)/inventory/units/page.tsx",
@@ -3048,6 +3048,17 @@
       "explicitCards": false,
       "sharedTable": false,
       "sharedOverlay": false,
+      "toolbar": false
+    },
+    {
+      "file": "frontend/src/components/inventory/transfers.tsx",
+      "tables": 1,
+      "uncontainedTables": 0,
+      "forms": 0,
+      "redirect": false,
+      "explicitCards": false,
+      "sharedTable": true,
+      "sharedOverlay": true,
       "toolbar": false
     },
     {

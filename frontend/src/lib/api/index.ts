@@ -68,7 +68,7 @@ export type {
 export { procurementApi } from "./procurement";
 
 // Repairs, Batches, Serials, Transfers & Warranty
-export type { RepairJob, RepairJobPart, InventoryBatch, ApiSerial, ApiStockTransfer, ApiStockTransferItem, ApiBranch, ApiBranchUser, ApiBranchTransfer, ApiBranchStats, ApiWarrantyClaim } from "./repairs";
+export type { RepairJob, RepairJobPart, InventoryBatch, ApiSerial, ApiStockTransfer, ApiStockTransferItem, TransferLocation, ApiBranch, ApiBranchUser, ApiBranchTransfer, ApiBranchStats, ApiWarrantyClaim } from "./repairs";
 export { repairsApi, batchesApi, serialsApi, transfersApi, branchesApi, warrantyApi } from "./repairs";
 
 // Manufacturing
@@ -116,4 +116,4 @@ export type { AccessModule, AccessRow, AccessSummary, AccessFilters, UserAccess,
 export type { BranchRow, BranchSummary, BranchFilters, BranchSales, BranchEvent } from "./branchWorkspace";
 
 export { warehousesApi, MOVEMENT_LABEL } from "./warehouses";
-export type { Warehouse, WarehouseList, WarehouseInput, StockRow, StockMovementRow, StockCountRead, StockCountLineRead, MovementFilters } from "./warehouses";
+export type { Warehouse, LocationKind, WarehouseList, WarehouseInput, StockRow, StockMovementRow, StockCountRead, StockCountLineRead, MovementFilters } from "./warehouses";

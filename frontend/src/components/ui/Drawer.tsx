@@ -7,7 +7,9 @@ import { controlSnapshot, hasUnsavedChanges } from "@/lib/unsavedChanges";
 import { X } from "lucide-react";
 
 export type DrawerSide = "left" | "right" | "center" | "bottom";
-export type DrawerSize = "sm" | "md" | "lg" | "xl" | "document";
+/** `wide`: big forms (e.g. a product's full edit). Centred, it fills the phone screen and takes up to 56rem (92% of the window)
+ *  from tablets up, with the title and the save bar fixed while the fields scroll. */
+export type DrawerSize = "sm" | "md" | "lg" | "xl" | "document" | "wide";
 interface DrawerProps {
   open: boolean; onClose: () => void; title?: string; description?: string;
   side?: DrawerSide; size?: DrawerSize; children?: ReactNode; footer?: ReactNode;
@@ -22,10 +24,10 @@ const serverSnapshot = () => false;
 const overlayStack: string[] = [];
 let originalOverflow = "";
 const SIDE_WIDTHS: Record<DrawerSize, string> = {
-  sm: "sm:w-80", md: "sm:w-96", lg: "sm:w-[420px]", xl: "sm:w-[480px]", document: "sm:w-[480px]",
+  sm: "sm:w-80", md: "sm:w-96", lg: "sm:w-[420px]", xl: "sm:w-[480px]", document: "sm:w-[480px]", wide: "sm:w-[560px]",
 };
 const CENTER_WIDTHS: Record<DrawerSize, string> = {
-  sm: "max-w-sm", md: "max-w-md", lg: "max-w-lg", xl: "max-w-xl", document: "max-w-3xl",
+  sm: "max-w-sm", md: "max-w-md", lg: "max-w-lg", xl: "max-w-xl", document: "max-w-3xl", wide: "sm:max-w-[min(56rem,92vw)]",
 };
 const controls = 'a[href], button:not([disabled]), input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
@@ -61,7 +63,9 @@ export function Drawer({ open, onClose, title, description, side = "right", size
     };
     const fit = () => {
       const height = window.visualViewport?.height ?? window.innerHeight;
-      if (panel.current) panel.current.style.maxHeight = `${Math.max(160, height - (side === "center" ? 32 : 0))}px`;
+      // A wide centred form fills a phone screen; everything else centred keeps a 16px margin around it.
+      const margin = side === "center" && !(size === "wide" && window.innerWidth < 640) ? 32 : 0;
+      if (panel.current) panel.current.style.maxHeight = `${Math.max(160, height - margin)}px`;
       if (panel.current?.contains(document.activeElement)) (document.activeElement as HTMLElement)?.scrollIntoView?.({ block: "nearest" });
     };
     fit(); window.visualViewport?.addEventListener("resize", fit);
@@ -78,22 +82,25 @@ export function Drawer({ open, onClose, title, description, side = "right", size
       if (!overlayStack.length) document.body.style.overflow = originalOverflow;
       if (previous?.isConnected) previous.focus({ preventScroll: true });
     };
-  }, [open, isClient, id, side]);
+  }, [open, isClient, id, side, size]);
   if (!open || !isClient) return null;
   const centered = side === "center";
+  const fullOnPhone = centered && size === "wide";
   const sheet = side === "bottom";
   const placement = centered
-    ? `relative w-full ${CENTER_WIDTHS[size]} max-h-[calc(100dvh-2rem)] animate-drawer-center`
+    ? fullOnPhone
+      ? `relative w-full ${CENTER_WIDTHS[size]} h-dvh sm:h-auto sm:max-h-[calc(100dvh-2rem)] sm:rounded-2xl animate-drawer-center`
+      : `relative w-full ${CENTER_WIDTHS[size]} max-h-[calc(100dvh-2rem)] rounded-2xl animate-drawer-center`
     : sheet
       ? "fixed inset-x-0 bottom-0 max-h-[85dvh] rounded-t-2xl sm:inset-x-auto sm:left-1/2 sm:w-full sm:max-w-md sm:-translate-x-1/2"
       : `fixed inset-y-0 ${side === "left" ? "w-[86vw] max-w-xs" : "w-full"} ${SIDE_WIDTHS[size]} ${side === "left" ? "left-0 animate-drawer-left" : "right-0 animate-drawer-right"}`;
   return <DrawerDepth.Provider value={depth + 1}>{createPortal(
-    <div style={{ zIndex: 100 + depth * 20 }} className={`fixed inset-0 ${centered ? "flex items-center justify-center p-4" : ""}`} data-overlay-root>
+    <div style={{ zIndex: 100 + depth * 20 }} className={`fixed inset-0 ${centered ? `flex items-center justify-center ${fullOnPhone ? "p-0 sm:p-4" : "p-4"}` : ""}`} data-overlay-root>
       <div className="absolute inset-0 bg-black/40 animate-drawer-fade" onClick={dismiss} aria-hidden="true" />
       <div ref={panel} onFocusCapture={(e) => { if (trackChanges && baseline.current === null && e.target.matches("input, select, textarea")) baseline.current = controlSnapshot(e.currentTarget); }} onChangeCapture={(e) => { if (trackChanges && baseline.current !== null) e.currentTarget.dataset.workspaceDirty = String(controlSnapshot(e.currentTarget) !== baseline.current); }} role="dialog" aria-modal="true" aria-labelledby={title ? `${id}-title` : undefined} aria-label={title ? undefined : "Dialog"} aria-describedby={description ? `${id}-description` : undefined} tabIndex={-1}
         className={`${placement} pesaa-dialog flex min-h-0 min-w-0 flex-col border border-border bg-card shadow-2xl outline-none`}>
         <div className="flex shrink-0 items-start justify-between gap-3 border-b border-border px-4 py-3 sm:px-5">
-          <div className="min-w-0">{title && <h2 id={`${id}-title`} className="pesaa-card-title break-words">{title}</h2>}{description && <p id={`${id}-description`} className="mt-1 text-sm text-muted">{description}</p>}</div>
+          <div className="min-w-0">{title && <h2 id={`${id}-title`} className={`break-words ${size === "wide" ? "pesaa-section-title" : "pesaa-card-title"}`}>{title}</h2>}{description && <p id={`${id}-description`} className="mt-1 text-sm text-muted">{description}</p>}</div>
           <button type="button" onClick={dismiss} aria-label="Close" className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg text-muted hover:bg-surface hover:text-foreground"><X size={18} /></button>
         </div>
         <div className="min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-contain">{children}</div>

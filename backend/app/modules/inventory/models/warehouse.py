@@ -20,6 +20,8 @@ from app.core.database import Base
 from app.core.models import TimestampMixin, UUIDPKMixin
 from app.modules.tenants.models.mixins import TenantScopedMixin
 
+# What a stock location is: a warehouse (bulk storage), a store (the shop floor a branch sells from) or storage (a backroom).
+LOCATION_KINDS = ("warehouse", "store", "storage")
 MOVEMENT_TYPES = ("opening", "receipt", "sale", "customer_return", "supplier_return", "transfer_out", "transfer_in", "adjustment", "count", "damage", "production")
 
 
@@ -36,6 +38,8 @@ class Warehouse(UUIDPKMixin, TenantScopedMixin, TimestampMixin, Base):
     is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True, server_default="true")
     # Stock whose place is not said (a sale from a till with no warehouse of its own) is taken from, and received into, the default.
     is_default: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, server_default="false")
+    # A branch's sales take stock from its own store first, so a shop with a backroom sells from the shop floor.
+    kind: Mapped[str] = mapped_column(String(20), nullable=False, default="warehouse", server_default="warehouse")
 
     branch = relationship("Branch", foreign_keys=[branch_id], lazy="joined")
     manager = relationship("User", foreign_keys=[manager_id], lazy="joined")

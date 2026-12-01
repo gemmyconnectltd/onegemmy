@@ -57,6 +57,7 @@ class StockTransferRead(BaseModel):
     status: str
     notes: str | None
     created_by: uuid.UUID | None
+    created_by_name: str | None = None
     completed_at: datetime | None = None
     from_branch_name: str | None = None
     to_branch_name: str | None = None

@@ -1,26 +1,31 @@
 "use client";
 import { useState } from "react";
 import { Plus, Trash2 } from "lucide-react";
-import type { Warehouse } from "@/lib/api";
+import type { LocationKind, Warehouse } from "@/lib/api";
+import { useAuth } from "@/lib/auth";
+import { KIND_HINT, KIND_LABEL } from "@/components/inventory/transfers";
 import { useCreateWarehouse, useMyBranches, useProducts, useReceiveStock, useSalesTeam, useUpdateWarehouse } from "@/lib/api/hooks";
 import { Button } from "@/components/ui/Button";
 import { Drawer } from "@/components/ui/Drawer";
 import { Field, Input, Select, Textarea } from "@/components/ui/Form";
-import { FormActions, FormErrorSummary, FormSection, FormRow } from "@/components/ui/FormKit";
+import { FormActions, FormErrorSummary, FormSection } from "@/components/ui/FormKit";
 import { SearchSelect } from "@/components/ui/SearchSelect";
 import { useDebouncedValue } from "@/lib/useDebouncedValue";
 
 const fail = (cause: unknown) => (cause as { detail?: string })?.detail ?? (cause as Error)?.message ?? "That didn't work. Please try again.";
 
-/** Create or edit a warehouse. The code is optional on a new one: the next free WH-number is used. */
+/** Create or edit a stock location in one short step: branch, name and type. The rest (code, manager, address) is optional and folded
+ *  away; a new location's code is the next free WH-number. */
 export function WarehouseEditor({ initial, onClose }: { initial?: Warehouse; onClose: () => void }) {
   const branches = useMyBranches().data?.items ?? [];
+  const { activeBranchId } = useAuth();
   const team = (useSalesTeam().data ?? []).filter((m) => m.active !== false);
   const create = useCreateWarehouse();
   const update = useUpdateWarehouse();
   const [name, setName] = useState(initial?.name ?? "");
+  const [kind, setKind] = useState<LocationKind>(initial?.kind ?? "store");
   const [code, setCode] = useState(initial?.code ?? "");
-  const [branch, setBranch] = useState(initial?.branch_id ?? "");
+  const [branch, setBranch] = useState(initial ? initial.branch_id ?? "" : activeBranchId ?? "");
   const [manager, setManager] = useState(initial?.manager_id ?? "");
   const [address, setAddress] = useState(initial?.address ?? "");
   const [description, setDescription] = useState(initial?.description ?? "");
@@ -28,30 +33,42 @@ export function WarehouseEditor({ initial, onClose }: { initial?: Warehouse; onC
   const [dirty, setDirty] = useState(false);
   const busy = create.isPending || update.isPending;
   const t = <T,>(set: (v: T) => void) => (v: T) => { set(v); setDirty(true); };
+  const branchName = branches.find((b) => b.id === branch)?.name;
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
     setError(null);
     if (!name.trim()) return setError("Give the warehouse a name.");
-    const data = { name: name.trim(), code: code.trim() || null, branch_id: branch || null, manager_id: manager || null, address: address.trim() || null, description: description.trim() || null };
+    const data = { name: name.trim(), kind, code: code.trim() || null, branch_id: branch || null, manager_id: manager || null, address: address.trim() || null, description: description.trim() || null };
     try { if (initial) await update.mutateAsync({ id: initial.id, data }); else await create.mutateAsync(data); setDirty(false); onClose(); }
     catch (cause) { setError(fail(cause)); }
   }
   return (
-    <Drawer open onClose={() => !busy && onClose()} size="lg" title={initial ? `Edit ${initial.name}` : "New warehouse"} description="A place where stock is kept. A business can have several." dirty={dirty}>
+    <Drawer open onClose={() => !busy && onClose()} side="center" size="xl" title={initial ? `Edit ${initial.name}` : "Add warehouse"} description="A place in a branch where stock is kept: a warehouse, a store or a storage room." dirty={dirty}>
       <form onSubmit={submit} className="space-y-4 p-4 sm:p-5">
         <FormErrorSummary errors={error} />
         <fieldset disabled={busy} className="space-y-4">
-          <FormSection title="Warehouse" variant="plain">
-            <Field label="Name" required><Input required maxLength={150} value={name} onChange={(e) => t(setName)(e.target.value)} /></Field>
-            <Field label="Code" hint={initial ? "Unique in your business." : "Leave empty to use the next WH number."}><Input maxLength={30} value={code} onChange={(e) => t(setCode)(e.target.value)} placeholder="Automatic (next WH number)" /></Field>
-            <Field label="Branch" hint="The branch whose sales are taken from this warehouse."><Select value={branch} onChange={(e) => t(setBranch)(e.target.value)}><option value="">Not tied to a branch</option>{branches.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}</Select></Field>
-            <Field label="Responsible manager"><Select value={manager} onChange={(e) => t(setManager)(e.target.value)}><option value="">Nobody yet</option>{team.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}</Select></Field>
-            <FormRow><Field label="Address or location"><Input maxLength={500} value={address} onChange={(e) => t(setAddress)(e.target.value)} /></Field></FormRow>
-            <FormRow><Field label="Description"><Textarea rows={3} maxLength={2000} value={description} onChange={(e) => t(setDescription)(e.target.value)} /></Field></FormRow>
-          </FormSection>
+          <Field label="Branch" hint={branch ? undefined : "A shared warehouse serves branches that have none of their own."}><Select value={branch} onChange={(e) => t(setBranch)(e.target.value)}><option value="">No branch (shared)</option>{branches.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}</Select></Field>
+          <Field label="Name" required><Input required autoFocus maxLength={150} value={name} placeholder={branchName ? `e.g. ${branchName} shop floor` : "e.g. Main warehouse"} onChange={(e) => t(setName)(e.target.value)} /></Field>
+          <div role="radiogroup" aria-label="Type" className="space-y-1.5">
+            <p className="pesaa-label">Type</p>
+            <div className="grid gap-2 sm:grid-cols-3">{(Object.keys(KIND_LABEL) as LocationKind[]).map((k) => (
+              <label key={k} className={`flex cursor-pointer flex-col gap-0.5 rounded-lg border p-2.5 text-sm has-focus-visible:outline-2 has-focus-visible:outline-accent ${kind === k ? "border-accent bg-accent/5" : "border-border hover:bg-surface"}`}>
+                <span className="flex items-center gap-2 font-semibold text-foreground"><input type="radio" name="location-kind" value={k} checked={kind === k} onChange={() => t(setKind)(k)} className="accent-(--primary)" />{KIND_LABEL[k]}</span>
+                <span className="text-xs text-muted">{KIND_HINT[k]}</span>
+              </label>))}</div>
+          </div>
+          <details className="group rounded-lg border border-border" open={!!initial && !!(initial.manager_id || initial.address || initial.description)}>
+            <summary className="cursor-pointer select-none px-3 py-2.5 text-sm font-semibold text-foreground">More settings <span className="font-normal text-muted">(optional)</span></summary>
+            <div className="space-y-4 border-t border-border p-3">
+              <Field label="Code" hint={initial ? "Unique in your business." : "Leave empty to use the next WH number."}><Input maxLength={30} value={code} onChange={(e) => t(setCode)(e.target.value)} placeholder="Automatic" /></Field>
+              <Field label="Responsible person"><Select value={manager} onChange={(e) => t(setManager)(e.target.value)}><option value="">Nobody yet</option>{team.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}</Select></Field>
+              <Field label="Address or directions"><Input maxLength={500} value={address} onChange={(e) => t(setAddress)(e.target.value)} /></Field>
+              <Field label="Description"><Textarea rows={2} maxLength={2000} value={description} onChange={(e) => t(setDescription)(e.target.value)} /></Field>
+            </div>
+          </details>
         </fieldset>
-        <FormActions onCancel={onClose} busy={busy} submitLabel={initial ? "Save changes" : "Create warehouse"} sticky />
+        <FormActions onCancel={onClose} busy={busy} submitLabel={initial ? "Save changes" : "Add warehouse"} sticky />
       </form>
     </Drawer>
   );
@@ -77,7 +94,7 @@ export function ReceiveStockDrawer({ warehouse, onClose }: { warehouse: Warehous
     catch (cause) { setError(fail(cause)); }
   }
   return (
-    <Drawer open onClose={() => !receive.isPending && onClose()} size="lg" title={`Receive stock · ${warehouse.name}`} description="Goods that arrived here without a purchase order.">
+    <Drawer open onClose={() => !receive.isPending && onClose()} side="center" size="xl" title={`Receive stock · ${warehouse.name}`} description="Goods that arrived here without a purchase order.">
       <form onSubmit={submit} className="space-y-4 p-4 sm:p-5">
         <FormErrorSummary errors={error} />
         <fieldset disabled={receive.isPending} className="space-y-3">

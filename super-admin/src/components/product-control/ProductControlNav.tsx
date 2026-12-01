@@ -9,7 +9,7 @@ import { useFeatureTree } from "@/lib/api/hooks";
 import { cn } from "@/lib/utils";
 import { TabStrip } from "@/components/ui/TabStrip";
 
-/** Product control: every switch over what businesses can use, in one place. Pages live under /features. */
+/** Module management: every switch over what businesses can use, in one place. Pages live under /features. */
 export const PRODUCT_CONTROL_PAGES = [
   { href: "/features", label: "Modules", icon: LayoutGrid, exact: true },
   { href: "/features/parts", label: "Submodules & features", icon: GitBranch },
@@ -91,14 +91,14 @@ export function ProductControlNav() {
 
   return <>
     <div className="lg:hidden">
-      <TabStrip label="Product control" items={PRODUCT_CONTROL_PAGES.map((p) => ({ key: p.href, label: p.label, icon: p.icon, href: p.href, active: pageActive(p.href, "exact" in p && p.exact) }))} />
+      <TabStrip label="Module management" items={PRODUCT_CONTROL_PAGES.map((p) => ({ key: p.href, label: p.label, icon: p.icon, href: p.href, active: pageActive(p.href, "exact" in p && p.exact) }))} />
     </div>
-    <nav aria-label="Product control" className="hidden w-60 flex-shrink-0 lg:block xl:w-64">
+    <nav aria-label="Module management" className="hidden w-60 flex-shrink-0 lg:block xl:w-64">
       <div className="sticky top-20 flex max-h-[calc(100vh-6rem)] flex-col overflow-hidden rounded-xl border border-border bg-card">
         <div className="border-b border-border px-4 py-3.5">
           <div className="flex items-center gap-2.5">
             <span className="flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-lg bg-accent/10 text-accent"><SlidersHorizontal size={16} aria-hidden /></span>
-            <div className="min-w-0"><p className="truncate text-[13.5px] font-bold text-foreground">Product control</p><p className="truncate text-[11px] text-muted">What every business can use</p></div>
+            <div className="min-w-0"><p className="truncate text-[13.5px] font-bold text-foreground">Module management</p><p className="truncate text-[11px] text-muted">What every business can use</p></div>
           </div>
           {tree.data && <dl className="mt-3 grid grid-cols-2 gap-2">
             <div className="rounded-lg bg-surface px-2.5 py-2"><dt className="text-[11px] text-muted">Parts off</dt><dd className="text-[15px] font-bold tabular-nums">{offParts(parts) + modules.filter((m) => !m.is_active).length}</dd></div>

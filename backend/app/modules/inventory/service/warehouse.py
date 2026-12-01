@@ -39,8 +39,8 @@ def _q(v: Decimal) -> float:
 
 # ── Warehouses ───────────────────────────────────────────────────────────────
 
-def _row(w: Warehouse, units: Decimal = ZERO, products: int = 0) -> dict:
-    return {"id": w.id, "code": w.code, "name": w.name, "branch_id": w.branch_id, "branch_name": w.branch.name if w.branch else None, "manager_id": w.manager_id,
+def _row(w: Warehouse, units: Decimal = ZERO, products: int = 0, value: Decimal = ZERO) -> dict:
+    return {"kind": w.kind, "stock_value": _q(value), "id": w.id, "code": w.code, "name": w.name, "branch_id": w.branch_id, "branch_name": w.branch.name if w.branch else None, "manager_id": w.manager_id,
             "manager_name": w.manager.full_name if w.manager else None, "address": w.address, "description": w.description, "is_active": w.is_active,
             "is_default": w.is_default, "units_on_hand": _q(units), "products": products}
 
@@ -48,12 +48,19 @@ def _row(w: Warehouse, units: Decimal = ZERO, products: int = 0) -> dict:
 async def list_warehouses(db: AsyncSession, tenant_id: uuid.UUID) -> dict:
     rows = (await db.execute(select(Warehouse).where(Warehouse.tenant_id == tenant_id).order_by(Warehouse.is_default.desc(), Warehouse.name))).unique().scalars().all()
     units: dict[uuid.UUID, Decimal] = {}
+    value: dict[uuid.UUID, Decimal] = {}
     kinds: dict[uuid.UUID, set] = {}
-    for (w, p, v), qty in (await balances(db, tenant_id)).items():
+    held = await balances(db, tenant_id)
+    # Valued at today's cost (the variant's own when it has one), the rule the valuation report uses.
+    cost = {p: _dec(c) for p, c in (await db.execute(select(Product.id, Product.cost).where(Product.tenant_id == tenant_id))).all()} if held else {}
+    vcost = {v: _dec(c) for v, c in (await db.execute(select(ProductVariant.id, ProductVariant.cost).join(Product, Product.id == ProductVariant.product_id)
+                                                       .where(Product.tenant_id == tenant_id, ProductVariant.cost.is_not(None)))).all()} if held else {}
+    for (w, p, v), qty in held.items():
         units[w] = units.get(w, ZERO) + qty
+        value[w] = value.get(w, ZERO) + qty * vcost.get(v, cost.get(p, ZERO))
         if qty != 0:
             kinds.setdefault(w, set()).add((p, v))
-    return {"enabled": bool(rows), "items": [_row(w, units.get(w.id, ZERO), len(kinds.get(w.id, ()))) for w in rows]}
+    return {"enabled": bool(rows), "items": [_row(w, units.get(w.id, ZERO), len(kinds.get(w.id, ())), value.get(w.id, ZERO)) for w in rows]}
 
 
 async def _get(db: AsyncSession, tenant_id: uuid.UUID, id: uuid.UUID) -> Warehouse:
@@ -92,7 +99,7 @@ async def create_warehouse(db: AsyncSession, tenant_id: uuid.UUID, user: User, d
     if (await db.execute(select(Warehouse.id).where(Warehouse.tenant_id == tenant_id, func.upper(Warehouse.code) == code))).first():
         raise ConflictError(f"The code {code} is already used by another warehouse")
     w = Warehouse(tenant_id=tenant_id, code=code, name=data["name"].strip(), branch_id=data.get("branch_id"), manager_id=data.get("manager_id"),
-                  address=data.get("address"), description=data.get("description"), is_active=True, is_default=False)
+                  address=data.get("address"), description=data.get("description"), kind=data.get("kind") or "warehouse", is_active=True, is_default=False)
     db.add(w)
     await db.flush()
     await record_audit(db, tenant_id=tenant_id, actor_user_id=user.id, actor_name=user.full_name, action="warehouse.create", entity_type="warehouse", entity_id=str(w.id), summary=f"Warehouse {code} created")
@@ -108,7 +115,9 @@ async def update_warehouse(db: AsyncSession, tenant_id: uuid.UUID, user: User, i
         if (await db.execute(select(Warehouse.id).where(Warehouse.tenant_id == tenant_id, func.upper(Warehouse.code) == code, Warehouse.id != id))).first():
             raise ConflictError(f"The code {code} is already used by another warehouse")
         w.code = code
-    for field in ("name", "branch_id", "manager_id", "address", "description"):
+    for field in ("name", "branch_id", "manager_id", "address", "description", "kind"):
+        if field == "kind" and not data.get("kind"):
+            continue
         if field in data:
             setattr(w, field, data[field].strip() if field == "name" and data[field] else data[field])
     await record_audit(db, tenant_id=tenant_id, actor_user_id=user.id, actor_name=user.full_name, action="warehouse.update", entity_type="warehouse", entity_id=str(w.id), summary=f"Warehouse {w.code} edited")

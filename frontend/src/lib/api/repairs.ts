@@ -87,6 +87,8 @@ export interface ApiStockTransferItem {
   quantity: number;
 }
 
+export interface TransferLocation { id: string; name: string; branch_id: string | null; branch_name: string | null; kind: "warehouse" | "store" | "storage" }
+
 export interface ApiStockTransfer {
   id: string;
   tenant_id: string;
@@ -100,6 +102,11 @@ export interface ApiStockTransfer {
   from_warehouse_name?: string | null;
   to_warehouse_name?: string | null;
   dispatched_at?: string | null;
+  completed_at?: string | null;
+  updated_at?: string | null;
+  created_by_name?: string | null;
+  /** set on create when the transfer was sent for approval */
+  approval_request_id?: string | null;
   status: string;
   notes: string | null;
   items: ApiStockTransferItem[];
@@ -178,6 +185,8 @@ export const transfersApi = {
   get: (id: string) => request<SingleResponse<ApiStockTransfer>>(`${TRANSFERS}/${id}`),
   /** Every active branch by name: a branch-restricted person may send stock to any of them. */
   destinations: () => request<SingleResponse<{ id: string; name: string }[]>>(`${TRANSFERS}/destinations`),
+  /** Every active stock location (no quantities): anyone may send stock to any of them. */
+  locations: () => request<SingleResponse<TransferLocation[]>>(`${TRANSFERS}/destinations?locations=true`),
   list: (page = 1, pageSize = 100, status?: string, period?: PeriodRange) => {
     const params = new URLSearchParams({ page: String(page), page_size: String(pageSize) });
     if (status) params.set("status", status);

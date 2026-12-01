@@ -21,18 +21,12 @@ export function displayStatus(rule: { status: string; starts_at?: string | null;
 }
 
 const TONES: Record<string, string> = {
-  Active: "bg-emerald-500/10 text-emerald-600 ring-emerald-500/20 dark:text-emerald-400",
-  Scheduled: "bg-sky-500/10 text-sky-600 ring-sky-500/20 dark:text-sky-400",
-  Paused: "bg-amber-500/10 text-amber-700 ring-amber-500/20 dark:text-amber-400",
-  Draft: "bg-surface text-muted ring-border",
-  Expired: "bg-surface text-muted ring-border",
-  Archived: "bg-surface text-muted ring-border",
-  Disabled: "bg-surface text-muted ring-border",
-  Exhausted: "bg-surface text-muted ring-border",
+  Active: "pesaa-badge-success", Scheduled: "pesaa-badge-neutral text-accent", Paused: "pesaa-badge-warning",
+  Draft: "pesaa-badge-neutral", Expired: "pesaa-badge-neutral", Archived: "pesaa-badge-neutral", Disabled: "pesaa-badge-neutral", Exhausted: "pesaa-badge-neutral",
 };
 
 export function OfferStatusBadge({ status }: { status: string }) {
-  return <span className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-full px-2 py-0.5 text-[11px] font-semibold ring-1 ${TONES[status] ?? TONES.Draft}`}>
+  return <span className={`pesaa-badge ${TONES[status] ?? TONES.Draft}`}>
     <span className="h-1.5 w-1.5 rounded-full bg-current" aria-hidden />{status}
   </span>;
 }
