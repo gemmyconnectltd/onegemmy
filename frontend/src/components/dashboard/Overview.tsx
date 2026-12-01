@@ -88,7 +88,7 @@ function InventoryCard({ s, money, currency }: { s: NonNullable<MoneyPosition["s
     <Card title="Inventory" icon={Boxes} action={<DetailsLink href="/inventory/stock" label="View inventory" />} className="h-full">
       <Link href="/inventory/stock" className="block rounded-lg focus-visible:outline-2 focus-visible:outline-accent">
         <p className="text-sm font-medium text-muted">Stock value</p>
-        <p className="mt-1 text-2xl font-semibold tabular-nums text-foreground" title={money(s.value)}>{compactMoney(s.value, currency, currencyDecimals(currency))}</p>
+        <p className="mt-1 text-lg font-extrabold tracking-tight tabular-nums text-foreground sm:text-xl" title={money(s.value)}>{compactMoney(s.value, currency, currencyDecimals(currency))}</p>
         <p className="text-sm text-muted">{s.products.toLocaleString()} products · at cost</p>
       </Link>
       <ul className="mt-4 divide-y divide-border border-t border-border">
@@ -100,7 +100,7 @@ function InventoryCard({ s, money, currency }: { s: NonNullable<MoneyPosition["s
             <Link href={r.href} className="flex min-h-11 items-center gap-3 py-3 hover:text-accent focus-visible:outline-2 focus-visible:outline-accent">
               <r.icon size={17} className={r.tone} aria-hidden />
               <span className="min-w-0 flex-1"><span className="block text-sm font-medium text-foreground">{r.label}</span><span className="block truncate text-xs text-muted">{r.hint}</span></span>
-              <span className={cn("text-xl font-semibold tabular-nums", r.tone)}>{r.value.toLocaleString()}</span>
+              <span className={cn("text-lg font-bold tabular-nums", r.tone)}>{r.value.toLocaleString()}</span>
             </Link>
           </li>
         ))}
@@ -123,7 +123,7 @@ function MoneyCard({ cash, credit, money, currency, branches }: { cash: NonNulla
     <Card title="Where the money is" icon={Wallet} action={<DetailsLink href="/accounting/cash-bank" label="Cash & bank" />} className="h-full">
       <Link href="/accounting/cash-bank" className="block rounded-lg focus-visible:outline-2 focus-visible:outline-accent">
         <p className="text-sm font-medium text-muted">Total cash available today</p>
-        <p className="mt-1 text-2xl font-semibold tabular-nums text-foreground" title={money(cash.total)}>{compactMoney(cash.total, currency, decimals)}</p>
+        <p className="mt-1 text-lg font-extrabold tracking-tight tabular-nums text-foreground sm:text-xl" title={money(cash.total)}>{compactMoney(cash.total, currency, decimals)}</p>
         <p className="text-sm text-muted">Cash in hand + mobile money + bank</p>
       </Link>
       <ul className="mt-4 divide-y divide-border border-t border-border">
@@ -132,7 +132,7 @@ function MoneyCard({ cash, credit, money, currency, branches }: { cash: NonNulla
             <Link href="/accounting/cash-bank" className="flex min-h-11 items-center gap-3 py-3 hover:text-accent focus-visible:outline-2 focus-visible:outline-accent">
               <r.icon size={17} className="text-muted" aria-hidden />
               <span className="min-w-0 flex-1"><span className="block text-sm font-medium text-foreground">{r.label}</span><span className="block truncate text-xs text-muted">{accounts(r.k) || r.empty}</span></span>
-              <span className="text-lg font-semibold tabular-nums text-foreground" title={money(r.k.total)}>{compactMoney(r.k.total, currency, decimals)}</span>
+              <span className="text-base font-bold tabular-nums text-foreground" title={money(r.k.total)}>{compactMoney(r.k.total, currency, decimals)}</span>
             </Link>
           </li>
         ))}
@@ -147,7 +147,7 @@ function MoneyCard({ cash, credit, money, currency, branches }: { cash: NonNulla
               Customers owe you · not in the cash total{credit.overdue > 0 && <> · <span className="text-(--error)">{money(credit.overdue)} overdue</span></>}
             </span>
           </span>
-          <span className="text-lg font-semibold tabular-nums text-foreground" title={money(credit.total)}>{compactMoney(credit.total, currency, currencyDecimals(currency))}</span>
+          <span className="text-base font-bold tabular-nums text-foreground" title={money(credit.total)}>{compactMoney(credit.total, currency, currencyDecimals(currency))}</span>
         </Link>
       )}
     </Card>
@@ -167,7 +167,7 @@ function Tile({ label, value, hint, icon: Icon, href, trend, color, tone, classN
         </span>
         <ChevronRight size={16} className="text-muted transition-transform group-hover:translate-x-0.5" aria-hidden />
       </div>
-      <p className={cn("mt-3 truncate text-2xl font-semibold tabular-nums", tone === "error" ? "text-(--error)" : "text-foreground")} title={value}>{value}</p>
+      <p className={cn("mt-3 truncate text-lg font-extrabold tracking-tight tabular-nums sm:text-xl", tone === "error" ? "text-(--error)" : "text-foreground")} title={value}>{value}</p>
       <div className="mt-1 flex items-end justify-between gap-3">
         <p className="min-w-0 text-xs text-muted">{hint}</p>
         {trend && trend.length > 1 && <div className="hidden h-9 w-24 shrink-0 sm:block" aria-hidden><Sparkline data={trend.map((v) => ({ v }))} color={color} /></div>}

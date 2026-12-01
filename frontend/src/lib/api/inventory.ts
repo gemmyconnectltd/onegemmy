@@ -310,5 +310,22 @@ export const inventoryApi = {
   valuationReport: (page = 1, status = "all", search?: string, pageSize = 50) =>
     request<SingleResponse<InventoryValuationReport>>(`${BASE}/reports/valuation${qs({ page, page_size: pageSize, status, search: search || undefined })}`),
   // The server names the file after the business and date; downloadFile adds the file timeout, session refresh and errors.
+  /** The Inventory Overview in one request, for the branch in the top bar (or every branch this person may see). */
+  overview: (from: string, to: string) => request<SingleResponse<InventoryOverview>>(`${BASE}/reports/overview${qs({ from_date: from, to_date: to })}`),
   exportValuationReport: (format: "csv" | "pdf") => downloadFile(`${BASE}/reports/valuation/export?format=${format}`, `inventory-valuation.${format}`),
 };
+
+
+/** Inventory Overview. `ledger` false = the business keeps one stock figure (no warehouses): trend, movements and recent are null
+ *  ("not tracked"), never zeros. Value over time is units from the ledger at today's cost. */
+export interface InventoryOverview {
+  from_date: string; to_date: string; branch_id: string | null; currency: string; ledger: boolean;
+  kpis: { value: number; retail: number; units: number; products: number; lines: number; low: number; out: number; new_products: number };
+  health: { in: number; low: number; out: number; negative: number };
+  top: { product_id: string; name: string; sku: string | null; units: number; value: number; status: "ok" | "low" | "out" }[];
+  trend: null | { grain: "day" | "week" | "month"; previous_from: string; previous_to: string; start: { units: number; value: number }; end: { units: number; value: number };
+    points: { date: string; units: number; value: number; previous_units: number | null; previous_value: number | null }[] };
+  movements: null | Record<"received" | "issued" | "adjusted", { units: number; count: number }> & { transferred: { units: number; count: number; in: number; out: number } };
+  recent: null | { id: string; created_at: string; type: string; product: string | null; product_id: string; quantity: number; reference: string | null; branch: string | null }[];
+  alerts: { kind: string; tone: "error" | "warning" | "info"; count: number; title: string; detail: string; action: string; href: string }[];
+}

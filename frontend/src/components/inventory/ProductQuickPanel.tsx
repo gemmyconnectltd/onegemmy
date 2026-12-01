@@ -2,25 +2,150 @@
 
 import { useState, type ReactNode } from "react";
 import Link from "next/link";
-import { ArrowUpRight, X } from "lucide-react";
+import { ArrowLeftRight, ArrowRight, Building2, Warehouse, X } from "lucide-react";
+import { useCan } from "@/lib/can";
 import type { ApiProduct } from "@/lib/api";
-import { useBranchPricingStatus, useProductBranches, useProductStockByBranch, useUpdateProduct, useUpdateProductBranches } from "@/lib/api/hooks";
+import { useBranchPricingStatus, useClassifyProductVat, useProductBranches, useProductStockByBranch, useProductVatSummary, useStockMovements, useUnits, useUpdateProduct, useUpdateProductBranches, useVatRate } from "@/lib/api/hooks";
+import { PRODUCT_VAT_OPTIONS, type ProductVatTreatment } from "@/lib/api/inventory";
+import { MOVEMENT_LABEL } from "@/lib/api";
+import { fmtDateTime } from "@/lib/date";
 import type { ApiBranchSetting } from "@/lib/api";
-import { Button } from "@/components/ui/Button";
-import { Field, Input } from "@/components/ui/Form";
+import { Button, buttonVariants } from "@/components/ui/Button";
+import { Field, Input, Select } from "@/components/ui/Form";
 import { Toggle } from "@/components/ui/Toggle";
 import { ProductAvatar } from "@/components/inventory/ProductAvatar";
 import { StockPill } from "@/components/inventory/BranchStock";
 
-type Draft = { name: string; price: string; cost: string; min_stock: string };
-const draftOf = (p: ApiProduct): Draft => ({ name: p.name, price: String(p.price), cost: String(p.cost), min_stock: String(p.min_stock ?? 0) });
+type Draft = { name: string; price: string; cost: string; min_stock: string; unit_id: string };
+const draftOf = (p: ApiProduct): Draft => ({ name: p.name, price: String(p.price), cost: String(p.cost), min_stock: String(p.min_stock ?? 0), unit_id: p.unit_id ?? "" });
+/** The attribute names a product's variants use ("Size", "Colour"…). */
+const attributeNames = (p: ApiProduct) => Array.from(new Set((p.variants ?? []).flatMap((v) => Object.keys(v.attributes ?? {}))));
 
 /** The product picked in the Products list, beside it (like a sale in Sales History): what it is, where its stock is, and the
  *  everyday fields to change on the spot. Everything else is one click away: "Edit all fields" opens the full form, "Open
  *  details" the product page, and the menu holds every existing action. Key it by product id so a new pick starts clean. */
-export function ProductQuickPanel({ product: p, fmt, canEdit, onClose, onEditAll, actions, stockLabel }: {
+const VAT: Record<string, string> = { standard: "Standard-rated", zero_rated: "Zero-rated", exempt: "Exempt", out_of_scope: "Out of scope" };
+const TABS = ["Overview", "Stock", "Pricing & tax", "Variants", "Movements"] as const;
+
+/** In stock / low / out by the product's reorder level, the same rule as the stock pages. */
+function stockStatus(stock: number, min: number): [string, string] {
+  return stock <= 0 ? ["Out of stock", "pesaa-badge-error"] : stock <= min ? ["Low stock", "pesaa-badge-warning"] : ["In stock", "pesaa-badge-success"];
+}
+
+/** The product picked in the Products list, beside it: picture, name, SKU and stock status, then tabs. Overview: the key prices,
+ *  margin, VAT, category, reorder level and stock by branch. Stock: each branch's stock (and branch prices where used). Pricing:
+ *  change the everyday fields on the spot. Movements: the product's latest stock movements. "View full details" opens the product
+ *  page; the menu keeps every existing action. Key it by product id so a new pick starts clean. */
+export function ProductQuickPanel({ product: p, fmt, canEdit, onClose, onEditAll, actions, stockLabel, onVariants }: {
   product: ApiProduct; fmt: (n: number) => string; canEdit: boolean; onClose: () => void; onEditAll: () => void; actions: ReactNode; stockLabel: string;
+  /** Opens the existing variants editor for this product. */
+  onVariants?: () => void;
 }) {
+  const [tab, setTab] = useState<(typeof TABS)[number]>("Overview");
+  const can = useCan();
+  const total = p.has_variants && p.variants?.length ? p.variants.reduce((n, v) => n + v.stock, 0) : p.stock;
+  const [statusLabel, statusClass] = stockStatus(total, p.min_stock ?? 0);
+  const margin = p.price > 0 ? Math.round(((p.price - p.cost) / p.price) * 1000) / 10 : null;
+
+  return (
+    <section aria-label={`Product ${p.name}`} className="flex min-w-0 flex-col rounded-xl border border-border bg-card">
+      <header className="flex items-start gap-3 px-4 pt-4">
+        <ProductAvatar name={p.name} imageUrl={p.image_url} size={72} className="shrink-0 rounded-xl" />
+        <div className="min-w-0 flex-1">
+          <h2 className="truncate pesaa-card-title text-foreground" title={p.name}>{p.name}</h2>
+          <p className="mt-0.5 font-mono text-xs text-muted">{p.sku || "No SKU"}</p>
+          <div className="mt-2 flex flex-wrap gap-1.5">
+            <span className={`pesaa-badge ${statusClass}`}><span className="size-1.5 rounded-full bg-current" aria-hidden />{statusLabel}</span>
+            {!p.is_active && <span className="pesaa-badge pesaa-badge-neutral">Inactive</span>}
+            {p.has_variants && <span className="pesaa-badge pesaa-badge-neutral">{p.variants?.length ?? 0} variants</span>}
+          </div>
+        </div>
+        <button type="button" onClick={onClose} aria-label="Close product details" className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-muted hover:bg-surface hover:text-foreground focus-visible:outline-2 focus-visible:outline-accent"><X size={18} /></button>
+      </header>
+
+      <div role="tablist" aria-label="Product" className="mt-4 flex gap-1 overflow-x-auto border-b border-border px-4">
+        {TABS.filter((t) => t !== "Variants" || p.has_variants || !!onVariants).map((t) => (
+          <button key={t} type="button" role="tab" aria-selected={tab === t} onClick={() => setTab(t)}
+            className={`-mb-px min-h-11 shrink-0 border-b-2 px-3 text-sm font-medium transition-colors focus-visible:outline-2 focus-visible:outline-accent ${tab === t ? "border-(--primary) text-accent" : "border-transparent text-muted hover:text-foreground"}`}>{t}</button>
+        ))}
+      </div>
+
+      <div role="tabpanel" aria-label={tab} className="space-y-4 px-4 py-4 text-sm">
+        {tab === "Overview" && <>
+          <dl className="divide-y divide-border rounded-lg border border-border">
+            {([
+              ["Cost price", <span key="c" className="tabular-nums">{fmt(p.cost)}</span>],
+              ["Selling price", <span key="p" className="font-semibold tabular-nums">{fmt(p.price)}</span>],
+              ["Margin", margin == null ? "—" : <span key="m" className={`font-semibold tabular-nums ${margin < 0 ? "text-(--error)" : "text-(--success)"}`}>{margin}%</span>],
+              ["VAT", p.vat_treatment ? <span key="v" className="pesaa-badge pesaa-badge-neutral">{VAT[p.vat_treatment] ?? p.vat_treatment}</span> : <span key="v" className="pesaa-badge pesaa-badge-warning">Not reviewed</span>],
+              ["Category", p.category?.name ? <span key="k" className="pesaa-badge pesaa-badge-neutral">{p.category.name}</span> : "—"],
+              ["Reorder level", `${(p.min_stock ?? 0).toLocaleString()} ${p.unit?.abbreviation || "units"}`],
+            ] as [string, ReactNode][]).map(([k, v]) => (
+              <div key={k} className="flex items-center justify-between gap-3 px-3 py-2.5"><dt className="text-muted">{k}</dt><dd className="text-right text-foreground">{v}</dd></div>
+            ))}
+          </dl>
+          <dl className="divide-y divide-border rounded-lg border border-border">
+            {([
+              ["Unit", p.unit ? `${p.unit.name}${p.unit.abbreviation ? ` (${p.unit.abbreviation})` : ""}` : "—"],
+              ["Type", p.has_variants ? `With variants (${p.variants?.length ?? 0})` : p.tracks_serials ? "Serial numbers" : "Simple product"],
+              ["Brand", p.brand?.name ?? "—"],
+              ["Supplier", p.supplier?.name ?? "—"],
+              ["Barcode", p.barcode ? <span key="b" className="font-mono text-xs">{p.barcode}</span> : "—"],
+              ...(p.has_variants ? [["Attributes", <span key="a" className="flex flex-wrap justify-end gap-1">{attributeNames(p).map((a) => <span key={a} className="pesaa-badge pesaa-badge-neutral">{a}</span>)}</span>] as [string, ReactNode]] : []),
+            ] as [string, ReactNode][]).map(([k, v]) => (
+              <div key={k} className="flex items-center justify-between gap-3 px-3 py-2.5"><dt className="text-muted">{k}</dt><dd className="min-w-0 truncate text-right text-foreground">{v}</dd></div>
+            ))}
+          </dl>
+          <StockByBranch product={p} total={total} />
+        </>}
+        {tab === "Stock" && <>
+          <Branches product={p} fmt={fmt} total={total} stockLabel={stockLabel} />
+          {can("stock", "create") && <Link href={`/inventory/transfers?create=1&product=${p.id}`} className={`${buttonVariants({ variant: "secondary" })} w-full`}><ArrowLeftRight size={15} aria-hidden /> Move to another branch</Link>}
+        </>}
+        {tab === "Pricing & tax" && <><QuickEdit product={p} fmt={fmt} canEdit={canEdit} /><TaxSection product={p} /></>}
+        {tab === "Variants" && <Variants product={p} fmt={fmt} onVariants={onVariants} />}
+        {tab === "Movements" && <Movements productId={p.id} />}
+      </div>
+
+      <footer className="mt-auto space-y-2 border-t border-border px-4 py-3">
+        <div className="flex items-center gap-2">
+          {canEdit && <Button variant="secondary" onClick={onEditAll}>Edit all fields</Button>}
+          <span className="ml-auto">{actions}</span>
+        </div>
+        <Link href={`/inventory/products/${p.id}`} className={`${buttonVariants({ variant: "default" })} w-full`}>View full details <ArrowRight size={15} aria-hidden /></Link>
+      </footer>
+    </section>
+  );
+}
+
+/** Overview's "Stock by branch (n)": each branch and its units, read-only (the Stock tab changes them). */
+function StockByBranch({ product: p, total }: { product: ApiProduct; total: number }) {
+  const stock = useProductStockByBranch(p.id);
+  const rows = stock.data?.uses_warehouses ? stock.data.items : [];
+  const unit = p.unit?.abbreviation || "units";
+  return (
+    <div className="rounded-lg border border-border">
+      <h3 className="flex items-center gap-2 border-b border-border px-3 py-2.5 text-sm font-semibold text-foreground">
+        <Warehouse size={15} className="text-accent" aria-hidden />Stock by branch{rows.length > 0 && <span className="text-muted">({rows.length})</span>}
+      </h3>
+      {stock.isLoading ? <p className="px-3 py-3 text-xs text-muted">Loading…</p> : !rows.length ? (
+        <p className="flex items-center justify-between px-3 py-2.5"><span className="text-muted">All stock</span><span className="font-semibold tabular-nums">{total.toLocaleString()} {unit}</span></p>
+      ) : (
+        <ul className="divide-y divide-border">
+          {rows.map((r) => (
+            <li key={r.branch_id ?? "shared"} className="flex items-center justify-between gap-3 px-3 py-2.5">
+              <span className="flex min-w-0 items-center gap-2"><Building2 size={15} className="shrink-0 text-muted" aria-hidden /><span className="truncate font-medium">{r.name}</span></span>
+              <span className="inline-flex shrink-0 items-center gap-2"><StockPill status={r.status} /><span className="font-semibold tabular-nums">{r.on_hand.toLocaleString()} {unit}</span></span>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
+/** Pricing tab: the everyday fields changed on the spot (name, selling price, cost, reorder level), with the margin as you type. */
+function QuickEdit({ product: p, fmt, canEdit }: { product: ApiProduct; fmt: (n: number) => string; canEdit: boolean }) {
   const update = useUpdateProduct();
   const [draft, setDraft] = useState<Draft>(() => draftOf(p));
   const [error, setError] = useState("");
@@ -32,75 +157,152 @@ export function ProductQuickPanel({ product: p, fmt, canEdit, onClose, onEditAll
   if (!p.has_variants && num(draft.price) !== p.price) changes.price = num(draft.price);
   if (num(draft.cost) !== p.cost) changes.cost = num(draft.cost);
   if (num(draft.min_stock) !== (p.min_stock ?? 0)) changes.min_stock = num(draft.min_stock);
+  if (draft.unit_id !== (p.unit_id ?? "")) changes.unit_id = draft.unit_id;
+  const units = useUnits({ enabled: canEdit });
   const price = p.has_variants ? p.price : num(draft.price), cost = num(draft.cost);
   const problem = !draft.name.trim() ? "Give the product a name."
     : Object.values(changes).some((v) => typeof v === "number" && (!Number.isFinite(v) || v < 0)) ? "Prices and levels must be 0 or more."
     : Number.isFinite(price) && Number.isFinite(cost) && price > 0 && cost > price ? `The price (${fmt(price)}) is below the cost (${fmt(cost)}).` : "";
   const dirty = Object.keys(changes).length > 0;
-  const margin = Number.isFinite(price) && price > 0 && Number.isFinite(cost) ? Math.round(((price - cost) / price) * 100) : null;
+  const margin = Number.isFinite(price) && price > 0 && Number.isFinite(cost) ? Math.round(((price - cost) / price) * 1000) / 10 : null;
+  const profit = Number.isFinite(price) && Number.isFinite(cost) ? price - cost : null;
   const set = (k: keyof Draft) => (e: { target: { value: string } }) => { setSaved(false); setDraft((d) => ({ ...d, [k]: e.target.value })); };
-
   const save = async () => {
     if (!dirty || problem) return;
     setError("");
-    try { await update.mutateAsync({ id: p.id, data: changes }); setSaved(true); }
+    try { await update.mutateAsync({ id: p.id, data: { ...changes, ...(changes.unit_id === "" ? { unit_id: null } : {}) } as never }); setSaved(true); }
     catch (e) { setError((e as { detail?: string })?.detail ?? "The changes could not be saved."); }
   };
 
-  const total = p.has_variants && p.variants?.length ? p.variants.reduce((n, v) => n + v.stock, 0) : p.stock;
-
+  if (!canEdit) return <dl className="divide-y divide-border rounded-lg border border-border">
+    <div className="flex justify-between px-3 py-2.5"><dt className="text-muted">Selling price</dt><dd className="font-semibold tabular-nums">{fmt(p.price)}</dd></div>
+    <div className="flex justify-between px-3 py-2.5"><dt className="text-muted">Cost price</dt><dd className="tabular-nums">{fmt(p.cost)}</dd></div>
+  </dl>;
   return (
-    <section aria-label={`Product ${p.name}`} className="flex min-w-0 flex-col rounded-xl border border-border bg-card">
-      <header className="flex items-start gap-3 border-b border-border px-4 py-3">
-        <ProductAvatar name={p.name} imageUrl={p.image_url} size={44} className="shrink-0 rounded-lg" />
-        <div className="min-w-0 flex-1">
-          <p className="font-mono text-xs text-muted">{p.sku || "No SKU"}</p>
-          <h2 className="mt-0.5 truncate text-base font-semibold text-foreground" title={p.name}>{p.name}</h2>
-          <div className="mt-1.5 flex flex-wrap gap-1.5">
-            <span className={`pesaa-badge ${p.is_active ? "pesaa-badge-success" : "pesaa-badge-neutral"}`}>{p.is_active ? "Active" : "Inactive"}</span>
-            {p.has_variants && <span className="pesaa-badge pesaa-badge-neutral">{p.variants?.length ?? 0} variants</span>}
-          </div>
+    <form className="space-y-4" onSubmit={(e) => { e.preventDefault(); void save(); }}>
+      <fieldset className="space-y-3 rounded-lg border border-border p-3">
+        <legend className="px-1 text-sm font-semibold text-foreground">Price</legend>
+        <div className="grid grid-cols-2 gap-3">
+          {p.has_variants ? <div className="col-span-2 rounded-lg bg-surface px-3 py-2 text-xs text-muted">Each variant has its own price. Change them in the Variants tab.</div>
+            : <Field label="Selling price"><Input type="number" min={0} step="any" inputMode="decimal" className="text-right tabular-nums" value={draft.price} onChange={set("price")} /></Field>}
+          <Field label="Cost price"><Input type="number" min={0} step="any" inputMode="decimal" className="text-right tabular-nums" value={draft.cost} onChange={set("cost")} /></Field>
         </div>
-        <button type="button" onClick={onClose} aria-label="Close product details" className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-muted hover:bg-surface hover:text-foreground focus-visible:outline-2 focus-visible:outline-accent"><X size={16} /></button>
-      </header>
-
-      <div className="space-y-5 px-4 py-4 text-sm">
-        <Branches product={p} fmt={fmt} total={total} stockLabel={stockLabel} />
-
-        <dl className="grid grid-cols-2 gap-x-3 gap-y-2">
-          <div><dt className="text-xs text-muted">Category</dt><dd className="truncate">{p.category?.name ?? "—"}</dd></div>
-          <div><dt className="text-xs text-muted">Brand</dt><dd className="truncate">{p.brand?.name ?? "—"}</dd></div>
-          <div><dt className="text-xs text-muted">Unit</dt><dd className="truncate">{p.unit?.name ?? "—"}</dd></div>
-          <div><dt className="text-xs text-muted">Barcode</dt><dd className="truncate font-mono text-xs">{p.barcode || "—"}</dd></div>
-        </dl>
-
-        {canEdit ? <form className="space-y-3 border-t border-border pt-4" onSubmit={(e) => { e.preventDefault(); void save(); }}>
-          <h3 className="pesaa-card-title">Quick edit</h3>
-          <Field label="Name"><Input value={draft.name} onChange={set("name")} /></Field>
-          <div className="grid grid-cols-2 gap-3">
-            {p.has_variants ? <div className="col-span-2 rounded-lg bg-surface px-3 py-2 text-xs text-muted">Each variant has its own price. Change them under Variants.</div>
-              : <Field label="Selling price"><Input type="number" min={0} step="any" inputMode="decimal" className="text-right tabular-nums" value={draft.price} onChange={set("price")} /></Field>}
-            <Field label="Cost"><Input type="number" min={0} step="any" inputMode="decimal" className="text-right tabular-nums" value={draft.cost} onChange={set("cost")} /></Field>
-            <Field label="Reorder level" hint="Low below this"><Input type="number" min={0} step="any" inputMode="decimal" className="text-right tabular-nums" value={draft.min_stock} onChange={set("min_stock")} /></Field>
-          </div>
-          {margin !== null && <p className="text-xs text-muted">Margin <span className={`font-semibold ${margin < 0 ? "text-red-600" : "text-foreground"}`}>{margin}%</span></p>}
-          {(problem && dirty) || error ? <p role="alert" className="text-xs text-red-600">{error || problem}</p> : saved && !dirty ? <p role="status" className="text-xs text-accent">Saved.</p> : null}
-          <div className="flex flex-wrap gap-2">
-            <Button type="submit" disabled={!dirty || !!problem} loading={update.isPending}>Save</Button>
-            {dirty && <Button type="button" variant="secondary" onClick={() => { setDraft(draftOf(p)); setError(""); }}>Undo</Button>}
-          </div>
-        </form> : <dl className="grid grid-cols-2 gap-x-3 gap-y-2 border-t border-border pt-4">
-          <div><dt className="text-xs text-muted">Selling price</dt><dd className="font-semibold tabular-nums">{fmt(p.price)}</dd></div>
-          <div><dt className="text-xs text-muted">Cost</dt><dd className="tabular-nums">{fmt(p.cost)}</dd></div>
-        </dl>}
+        {margin !== null && profit !== null && <p className="flex justify-between rounded-lg bg-surface px-3 py-2 text-xs">
+          <span className="text-muted">Profit per {p.unit?.abbreviation || "unit"}</span>
+          <span className={`font-semibold tabular-nums ${profit < 0 ? "text-(--error)" : "text-(--success)"}`}>{fmt(profit)} · {margin}% margin</span>
+        </p>}
+      </fieldset>
+      <fieldset className="space-y-3 rounded-lg border border-border p-3">
+        <legend className="px-1 text-sm font-semibold text-foreground">Product</legend>
+        <Field label="Name"><Input value={draft.name} onChange={set("name")} /></Field>
+        <div className="grid grid-cols-2 gap-3">
+          <Field label="Unit"><Select value={draft.unit_id} onChange={set("unit_id")}><option value="">No unit</option>{(units.data?.items ?? []).map((u) => <option key={u.id} value={u.id}>{u.name}{u.abbreviation ? ` (${u.abbreviation})` : ""}</option>)}</Select></Field>
+          <Field label="Reorder level" hint="Low at or below this"><Input type="number" min={0} step="any" inputMode="decimal" className="text-right tabular-nums" value={draft.min_stock} onChange={set("min_stock")} /></Field>
+        </div>
+      </fieldset>
+      {(problem && dirty) || error ? <p role="alert" className="text-xs text-(--error)">{error || problem}</p> : saved && !dirty ? <p role="status" className="text-xs text-accent">Saved.</p> : null}
+      <div className="flex flex-wrap gap-2">
+        <Button type="submit" disabled={!dirty || !!problem} loading={update.isPending}>Save changes</Button>
+        {dirty && <Button type="button" variant="secondary" onClick={() => { setDraft(draftOf(p)); setError(""); }}>Undo</Button>}
       </div>
+    </form>
+  );
+}
 
-      <footer className="mt-auto flex flex-wrap items-center gap-2 border-t border-border px-4 py-3">
-        {canEdit && <Button variant="secondary" onClick={onEditAll}>Edit all fields</Button>}
-        <Link href={`/inventory/products/${p.id}`}><Button variant="secondary">Open details <ArrowUpRight size={14} /></Button></Link>
-        <span className="ml-auto">{actions}</span>
-      </footer>
-    </section>
+/** VAT: what the product is sold under today and, for people allowed to classify VAT, changing it right here (the same service
+ *  as "Set VAT treatment" on the list). Only new sales use the new treatment; recorded sales keep theirs. */
+function TaxSection({ product: p }: { product: ApiProduct }) {
+  const summary = useProductVatSummary();
+  const rate = useVatRate();
+  const classify = useClassifyProductVat();
+  const canClassify = !!summary.data?.can_classify;
+  const [treatment, setTreatment] = useState<ProductVatTreatment>(p.vat_treatment ?? "standard");
+  const [taxCode, setTaxCode] = useState(p.tax_code ?? "");
+  const [reason, setReason] = useState(p.vat_reason ?? "");
+  const [error, setError] = useState("");
+  const [saved, setSaved] = useState(false);
+  const option = PRODUCT_VAT_OPTIONS.find((o) => o.value === treatment);
+  const needsReason = treatment !== "standard";
+  const dirty = treatment !== (p.vat_treatment ?? null) || taxCode.trim() !== (p.tax_code ?? "") || reason.trim() !== (p.vat_reason ?? "");
+  const current = p.vat_treatment ? PRODUCT_VAT_OPTIONS.find((o) => o.value === p.vat_treatment)?.label : null;
+  const save = async () => {
+    setError("");
+    try { await classify.mutateAsync({ product_ids: [p.id], vat_treatment: treatment, tax_code: taxCode.trim() || null, vat_reason: reason.trim() || null }); setSaved(true); }
+    catch (e) { setError(e instanceof Error ? e.message : "Could not change the VAT treatment."); }
+  };
+  return (
+    <fieldset className="space-y-3 rounded-lg border border-border p-3">
+      <legend className="px-1 text-sm font-semibold text-foreground">Tax (VAT)</legend>
+      <p className="flex items-center justify-between gap-2 text-sm">
+        <span className="text-muted">Sold as</span>
+        {current ? <span className="pesaa-badge pesaa-badge-neutral">{current}{p.vat_treatment === "standard" && rate.data?.rate ? ` · ${rate.data.rate}%` : ""}</span>
+          : <span className="pesaa-badge pesaa-badge-warning">Not reviewed · standard rate for now</span>}
+      </p>
+      {!canClassify ? <p className="text-xs text-muted">Only people allowed to classify VAT can change this. Ask your accountant or the owner.</p> : <>
+        <Field label="VAT treatment" hint={option?.hint}>
+          <Select value={treatment} onChange={(e) => { setSaved(false); setTreatment(e.target.value as ProductVatTreatment); }}>
+            {PRODUCT_VAT_OPTIONS.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+          </Select>
+        </Field>
+        <div className="grid grid-cols-2 gap-3">
+          <Field label="Tax code"><Input value={taxCode} maxLength={30} placeholder="e.g. EBM code" onChange={(e) => { setSaved(false); setTaxCode(e.target.value); }} /></Field>
+          <Field label={needsReason ? "Reason" : "Reason (optional)"} required={needsReason}><Input value={reason} maxLength={255} placeholder={needsReason ? "Legal basis" : ""} onChange={(e) => { setSaved(false); setReason(e.target.value); }} /></Field>
+        </div>
+        <p className="text-xs text-muted">Only new sales use the new treatment. Sales already recorded keep the VAT they were sold with.</p>
+        {error ? <p role="alert" className="text-xs text-(--error)">{error}</p> : saved && !dirty ? <p role="status" className="text-xs text-accent">VAT treatment saved.</p> : null}
+        <Button type="button" variant="secondary" disabled={!dirty || (needsReason && !reason.trim())} loading={classify.isPending} onClick={() => void save()}>Save VAT</Button>
+      </>}
+    </fieldset>
+  );
+}
+
+/** Variants tab: every variant with its attributes, SKU, price and stock; the existing editor changes them. */
+function Variants({ product: p, fmt, onVariants }: { product: ApiProduct; fmt: (n: number) => string; onVariants?: () => void }) {
+  const variants = (p.variants ?? []).filter((v) => v.is_active);
+  return (
+    <div className="space-y-3">
+      {!variants.length ? <p className="text-muted">This product has no variants. Add sizes, colours or other options to sell it in several versions.</p> : (
+        <ul className="divide-y divide-border rounded-lg border border-border">
+          {variants.map((v) => {
+            const [label, cls] = stockStatus(v.stock, v.min_stock ?? 0);
+            return (
+              <li key={v.id} className="space-y-1.5 px-3 py-2.5">
+                <div className="flex flex-wrap gap-1">{Object.entries(v.attributes ?? {}).map(([k, val]) => <span key={k} className="pesaa-badge pesaa-badge-neutral">{k}: {val}</span>)}
+                  {!Object.keys(v.attributes ?? {}).length && <span className="pesaa-badge pesaa-badge-neutral">Default</span>}</div>
+                <div className="flex items-center justify-between gap-3 text-xs">
+                  <span className="font-mono text-muted">{v.sku || "No SKU"}</span>
+                  <span className="flex items-center gap-2"><span className="font-semibold tabular-nums text-foreground">{fmt(v.price)}</span><span className={`pesaa-badge ${cls}`}>{v.stock.toLocaleString()} · {label}</span></span>
+                </div>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+      {onVariants && <Button variant="secondary" onClick={onVariants}>{variants.length ? "Edit variants" : "Add variants"}</Button>}
+    </div>
+  );
+}
+
+/** Movements tab: the product's latest stock movements, newest first, with a link to all of them. */
+function Movements({ productId }: { productId: string }) {
+  const q = useStockMovements(1, { product_id: productId });
+  const rows = (q.data?.items ?? []).slice(0, 8);
+  if (q.isLoading) return <p className="text-xs text-muted">Loading…</p>;
+  if (q.isError) return <p className="text-xs text-muted">Movements are recorded once stock is tracked per branch.</p>;
+  return (
+    <div className="space-y-2">
+      {!rows.length ? <p className="text-muted">No stock movements for this product yet.</p> : (
+        <ul className="divide-y divide-border rounded-lg border border-border">
+          {rows.map((m) => (
+            <li key={m.id} className="flex items-center justify-between gap-3 px-3 py-2.5">
+              <span className="min-w-0"><span className="block truncate font-medium">{MOVEMENT_LABEL[m.movement_type] ?? m.movement_type}</span><span className="block truncate text-xs text-muted">{m.warehouse ?? "—"} · {fmtDateTime(m.created_at)}</span></span>
+              <span className={`shrink-0 font-semibold tabular-nums ${m.quantity < 0 ? "text-(--error)" : "text-(--success)"}`}>{m.quantity > 0 ? "+" : ""}{Number(m.quantity).toLocaleString()}</span>
+            </li>
+          ))}
+        </ul>
+      )}
+      <Link href="/inventory/movements" className="inline-flex min-h-11 items-center text-sm font-medium text-accent hover:underline md:min-h-0">All movements →</Link>
+    </div>
   );
 }
 

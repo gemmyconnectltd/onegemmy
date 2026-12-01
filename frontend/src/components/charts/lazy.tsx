@@ -142,6 +142,34 @@ export const SalesComparisonChart = dynamic(
   { ssr: false, loading: ChartSkeleton },
 );
 
+// The Inventory Overview's value (or units) over time: this period as an area, the previous period as a dashed line.
+export interface TrendDatum { label: string; current: number; previous: number | null }
+export const PeriodTrendChart = dynamic(
+  () =>
+    import("recharts").then((m) => {
+      function Comp({ data, color, lineColor, gridColor, tickColor, tooltipStyle, formatValue, formatAxis }: {
+        data: TrendDatum[]; color: string; lineColor: string; gridColor: string; tickColor: string; tooltipStyle?: CSSProperties;
+        formatValue: (v: number) => string; formatAxis: (v: number) => string;
+      }) {
+        const tick = { fontSize: 12, fill: tickColor };
+        return (
+          <m.ResponsiveContainer width="100%" height="100%">
+            <m.ComposedChart data={data} margin={{ top: 8, right: 4, bottom: 0, left: 0 }}>
+              <m.CartesianGrid strokeDasharray="3 4" stroke={gridColor} vertical={false} />
+              <m.XAxis dataKey="label" tick={tick} axisLine={false} tickLine={false} interval="preserveStartEnd" minTickGap={24} tickMargin={8} />
+              <m.YAxis tick={tick} axisLine={false} tickLine={false} width={48} tickFormatter={formatAxis} />
+              <m.Tooltip contentStyle={tooltipStyle} formatter={(v, name) => [formatValue(Number(v)), name === "previous" ? "Previous period" : "This period"]} />
+              <m.Area dataKey="current" type="monotone" stroke={color} fill={color} fillOpacity={0.14} strokeWidth={2.5} />
+              <m.Line dataKey="previous" type="monotone" stroke={lineColor} strokeWidth={1.5} strokeDasharray="4 4" dot={false} connectNulls />
+            </m.ComposedChart>
+          </m.ResponsiveContainer>
+        );
+      }
+      return Comp;
+    }),
+  { ssr: false, loading: ChartSkeleton },
+);
+
 // A tile's small trend line over the period: no axes, no tooltip, decorative (the tile states the figure).
 export const Sparkline = dynamic(
   () =>

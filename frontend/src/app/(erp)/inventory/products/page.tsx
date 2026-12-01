@@ -1,7 +1,6 @@
 "use client";
 import { Field, Input, Select } from "@/components/ui/Form";
 import { VatClassifyDrawer } from "@/components/inventory/VatClassifyDrawer";
-import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { Fragment, Suspense, useEffect } from "react";
 import { ExportButton } from "@/components/ui/ExportButton";
@@ -17,7 +16,7 @@ import { TableScroll } from "@/components/ui/TableScroll";
 import { useAppConfig } from "@/lib/appConfig";
 
 import { useState } from "react";
-import { AlertTriangle, ImagePlus, Package, PackageX, Plus, Search, Layers, Settings2, Upload, Wallet } from "lucide-react";
+import { AlertTriangle, Boxes, ImagePlus, Package, PackageCheck, PackageX, Plus, ReceiptText, Search, Layers, Upload } from "lucide-react";
 import { PageLoader } from "@/components/ui/PageLoader";
 import { fmtMoney } from "@/lib/config";
 import { Drawer } from "@/components/ui/Drawer";
@@ -48,6 +47,11 @@ import { TableState } from "@/components/ui/TableState";
 import { Refreshing } from "@/components/ui/LoadState";
 import { isRefreshing } from "@/lib/loadState";
 
+/** In stock / low / out, the same rule as the stock pages: none left is out, at or below the reorder level is low. */
+function StockStatusBadge({ stock, min }: { stock: number; min: number }) {
+  const [label, cls] = stock <= 0 ? ["Out of stock", "pesaa-badge-error"] : stock <= min ? ["Low stock", "pesaa-badge-warning"] : ["In stock", "pesaa-badge-success"];
+  return <span className={`pesaa-badge ${cls}`}><span className="size-1.5 rounded-full bg-current" aria-hidden />{label}</span>;
+}
 function margin(p: ApiProduct) { return p.price > 0 ? Math.round(((p.price - p.cost) / p.price) * 100) : 0; }
 function variantStock(p: ApiProduct) {
   if (!p.has_variants || !p.variants?.length) return p.stock;
@@ -336,9 +340,9 @@ function ProductsContent() {
     stockLayout === "columns" ? [...branchRows.map((r) => ({ label: r.name, right: true, branchId: r.branch_id })), { label: "Total", right: true }]
     : stockLayout === "compact" ? [{ label: "Total", right: true }, { label: "Branches", right: false }]
     : stockLayout === "one" ? [{ label: `In ${openBranch!.name}`, right: true }, { label: "Reorder level", right: true }]
-    : [{ label: "Stock", right: true }];
-  const heads: { label: string; right: boolean; branchId?: string }[] = [...["Product", "Cost", "Price", "VAT", "Margin"].map((label) => ({ label, right: ["Cost", "Price", "Margin"].includes(label) })),
-    ...stockHeads, { label: "Status", right: false }, { label: "", right: false }];
+    : [{ label: "Total stock", right: true }, { label: "Stock status", right: false }];
+  const heads: { label: string; right: boolean; branchId?: string }[] = [...["Product", "SKU", "Category", "Cost price", "Selling price"].map((label) => ({ label, right: label.endsWith("price") })),
+    ...stockHeads, { label: "", right: false }];
   const columnCount = heads.length + 1;
   const total_ = (p: ApiProduct) => (p.branch_stock ? p.branch_stock.reduce((n, c) => n + (c.quantity ?? 0), 0) : variantStock(p));
   const stockCells = (p: ApiProduct) => {
@@ -354,7 +358,8 @@ function ProductsContent() {
     if (stockLayout === "one") { const c = cellOf(p, openBranch!.branch_id); return <>
       <td className="px-5 py-3.5 text-right text-sm tabular-nums"><span className="inline-flex items-center gap-2"><StockPill status={c?.status ?? "none"} /><span className="font-semibold">{qty(c?.quantity ?? variantStock(p))}</span></span></td>
       <td className="px-5 py-3.5 text-right text-sm tabular-nums text-muted">{qty(c?.reorder_level ?? p.min_stock)}</td></>; }
-    return <td className="px-5 py-3.5 text-right text-sm font-bold text-foreground tabular-nums">{variantStock(p)}</td>;
+    return <><td className="px-5 py-3.5 text-right text-sm font-bold text-foreground tabular-nums">{variantStock(p).toLocaleString()}</td>
+      <td className="px-5 py-3.5"><StockStatusBadge stock={variantStock(p)} min={p.min_stock ?? 0} /></td></>;
   };
   const expandedRow = (p: ApiProduct) => stockLayout === "compact" && expanded === p.id ? <tr><td colSpan={columnCount} className="bg-surface/40 px-5 py-3">
     <ul className="grid gap-2 sm:grid-cols-3 lg:grid-cols-4">{branchRows.map((r) => { const c = cellOf(p, r.branch_id); return <li key={r.branch_id} className="flex items-center justify-between gap-2 rounded-lg border border-border bg-card px-3 py-2 text-sm">
@@ -385,7 +390,8 @@ function ProductsContent() {
   const selected = products.find((p) => p.id === selectedId) ?? null;
   const stockLabelFor = stockLayout === "one" || (openBranch && !severalBranches) ? `In ${openBranch?.name ?? "this branch"}` : severalBranches ? "In all branches" : "In stock";
   const panel = selected && <ProductQuickPanel key={selected.id} product={selected} fmt={fmt} canEdit={canEdit} stockLabel={stockLabelFor} onClose={() => setSelectedId(null)}
-    onEditAll={() => { setEditing(selected); setFormMode("single"); setFormKey((k) => k + 1); setShowForm(true); }} actions={hasRowActions ? productActions(selected) : null} />;
+    onEditAll={() => { setEditing(selected); setFormMode("single"); setFormKey((k) => k + 1); setShowForm(true); }} actions={hasRowActions ? productActions(selected) : null}
+    onVariants={canEdit ? () => setVariantsTarget(selected) : undefined} />;
 
   return (
     <div className="space-y-6">
@@ -396,14 +402,9 @@ function ProductsContent() {
       <div className="flex items-center justify-between pesaa-responsive-toolbar">
         <div className="min-w-0">
           <h1 className="pesaa-page-title text-foreground">{stockLayout === "one" ? `Products · ${openBranch!.name}` : "Products"}</h1>
-          <p className="text-sm text-muted mt-0.5">{total} product{total === 1 ? "" : "s"}{stockLayout === "one" ? ` · stock in ${openBranch!.name} only` : severalBranches ? " · stock in each branch side by side. Pick a branch to see only its shelf." : " in your catalog"}</p>
+          <p className="text-sm text-muted mt-0.5">Manage your product catalogue, pricing, stock and branches.{stockLayout === "one" ? ` Showing stock in ${openBranch!.name} only.` : severalBranches ? " Stock in each branch side by side; pick a branch to see only its shelf." : ""}</p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <Link href="/inventory/products/settings">
-            <Button variant="secondary" className="rounded-lg">
-              <Settings2 size={15} /> Manage attributes
-            </Button>
-          </Link>
           <ExportButton build={async () => {
             const items = await fetchEvery((p, s) => inventoryApi.listProducts(p, s, debouncedSearch || undefined, isActive, range), 500);
             // Batch and date columns stay empty: they belong to batches, not to the product itself.
@@ -412,7 +413,7 @@ function ProductsContent() {
           {canAdd && <Button variant="secondary" onClick={() => { setEditing(null); setFormMode("bulk"); setFormKey((k) => k + 1); setShowForm(true); }} className="rounded-lg">
             <Upload size={15} /> Import
           </Button>}
-          {canAdd && <Button variant="secondary" onClick={() => setPicturesOpen(true)} className="rounded-lg"><ImagePlus size={15} /> Import pictures</Button>}
+          {canAdd && <Button variant="ghost" onClick={() => setPicturesOpen(true)} className="rounded-lg"><ImagePlus size={15} /> Pictures</Button>}
           {canAdd && <Button onClick={() => { setEditing(null); setFormMode("single"); setFormKey((k) => k + 1); setShowForm(true); }} color={INV_COLOR} className="rounded-lg">
             <Plus size={15} /> Add Product
           </Button>}
@@ -428,50 +429,49 @@ function ProductsContent() {
         const out = r ? r.out : t ? t.out : summary.out_of_stock_count;
         const units = r ? r.units : t ? t.units : Number(summary.total_units);
         const stockHref = (q = "") => `/inventory${q || openBranch ? "?" : ""}${new URLSearchParams({ ...(openBranch ? { branch: openBranch.branch_id } : {}), ...(q ? { status: q } : {}) })}`;
-        return <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-          <StatCard label="Stock value at cost" value={fmt(value)} hint={r && severalBranches ? `In ${r.name}` : "At cost"} icon={Wallet} href={stockHref()} />
-          <StatCard label="Low stock" value={String(low)} hint="Below the reorder level" icon={AlertTriangle} tone={low ? "warning" : "default"} href={stockHref("low")} />
-          <StatCard label="Out of stock" value={String(out)} hint={r || t ? "In stock before, none left now" : "None left"} icon={PackageX} tone={out ? "danger" : "default"} href={stockHref("out")} />
-          <StatCard label="Units on hand" value={units.toLocaleString()} hint={r && severalBranches ? `In ${r.name}` : "On hand"} icon={Package} href={stockHref()} />
+        const count = summary.product_count;
+        const inStock = Math.max(0, count - low - out);
+        return <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-5">
+          <StatCard label="Total products" value={count.toLocaleString()} hint={`${units.toLocaleString()} units · ${fmt(value)} at cost`} icon={Boxes} href={stockHref()} />
+          <StatCard label="In stock" value={inStock.toLocaleString()} hint="Above the reorder level" icon={PackageCheck} href={stockHref()} />
+          <StatCard label="Low stock" value={low.toLocaleString()} hint="At or below the reorder level" icon={AlertTriangle} tone={low ? "warning" : "default"} href={stockHref("low")} />
+          <StatCard label="Out of stock" value={out.toLocaleString()} hint={r || t ? "In stock before, none left now" : "None left"} icon={PackageX} tone={out ? "danger" : "default"} href={stockHref("out")} />
+          <button type="button" onClick={() => onVatFilterChange("not_reviewed")} className="col-span-2 text-left md:col-span-1" aria-label={`${notReviewed} products with no VAT treatment: review`}>
+            <StatCard label="No VAT treatment" value={notReviewed.toLocaleString()} hint={notReviewed ? "Sold at the standard rate until reviewed · Review" : "Every product is reviewed"} icon={ReceiptText} tone={notReviewed ? "warning" : "default"} />
+          </button>
         </div>;
       })()}
 
-      {notReviewed > 0 && vatFilter !== "not_reviewed" && (
-        <div role="status" className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-200">
-          <span>{notReviewed} product{notReviewed === 1 ? " has" : "s have"} no VAT treatment yet. {notReviewed === 1 ? "It is" : "They are"} sold at the standard rate until reviewed.</span>
-          <Button variant="outline" size="sm" onClick={() => onVatFilterChange("not_reviewed")}>Review VAT</Button>
-        </div>
-      )}
       <div className={`grid items-start gap-4 ${selected && wide ? "grid-cols-[minmax(0,1fr)_360px]" : ""}`}>
       <div className="min-w-0 bg-card border border-border rounded-xl overflow-hidden shadow-sm">
         <div className={`flex flex-wrap items-center gap-2 border-b border-border p-3 ${selected && wide ? "" : "xl:flex-nowrap"}`}>
           <div className="relative w-full lg:w-auto lg:min-w-[12rem] lg:flex-1">
             <Search size={14} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-muted" aria-hidden />
-            <Input className="pl-9" value={search} onChange={(e) => onSearchChange(e.target.value)} placeholder="Name, SKU or barcode" aria-label="Search products" />
+            <Input className="pl-9" value={search} onChange={(e) => onSearchChange(e.target.value)} placeholder="Search product by name, SKU or barcode…" aria-label="Search products" />
           </div>
-          <PeriodFilter value={period} onChange={onPeriodChange} label="Added" className="min-w-0 flex-1 sm:flex-none lg:shrink-0" />
+          <Select aria-label="Category" value={categoryId} onChange={(e) => reset(setCategoryId)(e.target.value)} className="min-w-0 flex-1 sm:w-44 sm:flex-none lg:shrink-0">
+            <option value="">All categories</option>
+            {(categoriesQ.data?.items ?? []).map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+          </Select>
           {severalBranches && <BranchPicker branches={branchRows.map((r) => ({ id: r.branch_id, name: r.name, units: r.units }))} totalUnits={totals?.units}
             value={openBranch?.branch_id ?? null} onChange={setViewBranch} label="View stock in" allLabel={activeBranchId ? "Top bar branch" : "All branches"} className="min-w-0 flex-1 sm:w-48 sm:flex-none lg:shrink-0" />}
           <Select aria-label="Stock" value={stockFilter} onChange={(e) => reset(setStockFilter)(e.target.value as StockStatus | "")} className="min-w-0 flex-1 sm:w-auto sm:flex-none lg:shrink-0">
-            {STOCK_FILTERS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+            {STOCK_FILTERS.map(([v, l]) => <option key={v} value={v}>{v ? l : "All stock status"}</option>)}
           </Select>
-          <Select aria-label="Category" value={categoryId} onChange={(e) => reset(setCategoryId)(e.target.value)} className="min-w-0 flex-1 sm:w-44 sm:flex-none lg:shrink-0">
-            <option value="">Category: All</option>
-            {(categoriesQ.data?.items ?? []).map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+          <Select aria-label="VAT" value={vatFilter} onChange={(e) => onVatFilterChange(e.target.value)} className="min-w-0 flex-1 sm:w-auto sm:flex-none lg:shrink-0">
+            {VAT_FILTERS.map(([value, label]) => <option key={value} value={value}>{value ? label : "All VAT status"}{value && vatSummary.data ? ` (${vatSummary.data.counts[value] ?? 0})` : ""}</option>)}
           </Select>
-          <Select aria-label="Status" value={statusFilter} onChange={(e) => onStatusFilterChange(e.target.value as "all" | "active" | "inactive")} className="min-w-0 flex-1 sm:w-auto sm:flex-none lg:shrink-0">
-            <option value="all">Status: All</option><option value="active">Active</option><option value="inactive">Inactive</option>
-          </Select>
-          <MoreFilters active={[brandId, supplierId, unitId, kind, vatFilter, priceMin || priceMax, upd.from || upd.to].filter(Boolean).length} width="w-80">
+          <MoreFilters active={[brandId, supplierId, unitId, kind, statusFilter !== "all", period.key !== "all", priceMin || priceMax, upd.from || upd.to].filter(Boolean).length} width="w-80">
+            <Field label="Status"><Select value={statusFilter} onChange={(e) => onStatusFilterChange(e.target.value as "all" | "active" | "inactive")}>
+              <option value="all">Active and inactive</option><option value="active">Active</option><option value="inactive">Inactive</option>
+            </Select></Field>
+            <div className="text-xs text-muted"><span className="mb-1 block font-medium">Added</span><PeriodFilter value={period} onChange={onPeriodChange} label="Added" /></div>
             <Field label="Brand"><Select value={brandId} onChange={(e) => reset(setBrandId)(e.target.value)}><option value="">Any brand</option>{(brandsQ.data?.items ?? []).map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}</Select></Field>
             <Field label="Supplier"><Select value={supplierId} onChange={(e) => reset(setSupplierId)(e.target.value)}><option value="">Any supplier</option>{(suppliersQ.data?.items ?? []).map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</Select></Field>
             <div className="grid grid-cols-2 gap-3">
               <Field label="Type"><Select value={kind} onChange={(e) => reset(setKind)(e.target.value as ProductKind | "")}>{KINDS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</Select></Field>
               <Field label="Unit"><Select value={unitId} onChange={(e) => reset(setUnitId)(e.target.value)}><option value="">Any unit</option>{(unitsQ.data?.items ?? []).map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}</Select></Field>
             </div>
-            <Field label="VAT treatment"><Select value={vatFilter} onChange={(e) => onVatFilterChange(e.target.value)}>
-              {VAT_FILTERS.map(([value, label]) => <option key={value} value={value}>{value ? label : "Any VAT treatment"}{value && vatSummary.data ? ` (${vatSummary.data.counts[value] ?? 0})` : ""}</option>)}
-            </Select></Field>
             <div className="grid grid-cols-2 gap-3">
               <Field label="Price from"><Input type="number" min={0} step="any" inputMode="decimal" value={priceMin} onChange={(e) => reset(setPriceMin)(e.target.value)} /></Field>
               <Field label="Price to"><Input type="number" min={0} step="any" inputMode="decimal" value={priceMax} onChange={(e) => reset(setPriceMax)(e.target.value)} /></Field>
@@ -521,14 +521,14 @@ function ProductsContent() {
               {stockLayout === "columns" && <tr>
                 <th colSpan={6} aria-hidden />
                 <th colSpan={branchRows.length + 1} scope="colgroup" className="p-2 text-center text-xs font-semibold text-muted">Units on hand</th>
-                <th colSpan={2} aria-hidden />
+                <th colSpan={1} aria-hidden />
               </tr>}
               <tr className="border-b border-border bg-surface/50 text-left">
                 <th className="px-5 py-3 w-10">
                   <input type="checkbox" checked={bulk.allSelected} ref={(el) => { if (el) el.indeterminate = bulk.someSelected; }} onChange={bulk.toggleAll} className="w-4 h-4 rounded" disabled={products.length === 0} />
                 </th>
                 {heads.map((h, i) => (
-                  <th key={i} className={`p-4 text-xs font-semibold text-muted ${h.right ? "text-right" : h.label === "Status" ? "text-center" : ""}`}>
+                  <th key={i} className={`p-4 text-xs font-semibold text-muted ${h.right ? "text-right" : ""}`}>
                     {h.branchId ? <button type="button" className="font-semibold hover:text-accent hover:underline" title={`Show only ${h.label}`} onClick={() => openBranchPage(h.branchId!)}>{h.label}</button> : h.label}
                   </th>
                 ))}
@@ -537,7 +537,7 @@ function ProductsContent() {
             <tbody className="divide-y divide-border">
               {products.map((p) => (<Fragment key={p.id}>
                 <tr onClick={() => setSelectedId(selectedId === p.id ? null : p.id)} aria-selected={selectedId === p.id}
-                  className={`cursor-pointer transition-colors group ${selectedId === p.id ? "bg-accent/5" : "hover:bg-surface/40"}`}>
+                  className={`cursor-pointer transition-colors group ${selectedId === p.id ? "bg-primary/15 font-semibold shadow-[inset_4px_0_0_var(--primary)] hover:bg-primary/20" : "hover:bg-surface/40"}`}>
                   <td className="px-5 py-3.5" onClick={(e) => e.stopPropagation()}>
                     <input type="checkbox" checked={bulk.selected.has(p.id)} onChange={() => bulk.toggle(p.id)} className="w-4 h-4 rounded" />
                   </td>
@@ -545,8 +545,8 @@ function ProductsContent() {
                     <div className="flex items-center gap-3">
                       <ProductAvatar name={p.name} imageUrl={p.image_url ?? undefined} size={32} className="rounded-lg" />
                       <div>
-                        <button type="button" className="text-left text-sm font-semibold text-foreground hover:text-accent hover:underline focus-visible:outline-2 focus-visible:outline-accent" onClick={(e) => { e.stopPropagation(); setSelectedId(p.id); }}>{p.name}</button>
-                        <p className="text-xs text-muted font-mono">{p.sku}</p>
+                        <button type="button" className={`text-left text-sm font-semibold hover:text-accent hover:underline focus-visible:outline-2 focus-visible:outline-accent ${selectedId === p.id ? "text-accent" : "text-foreground"}`} onClick={(e) => { e.stopPropagation(); setSelectedId(p.id); }}>{p.name}</button>
+                        {!p.is_active && <span className="pesaa-badge pesaa-badge-neutral mt-0.5">Inactive</span>}
                         {p.has_variants && (p.variants?.length ?? 0) > 0 && (
                           <button onClick={(e) => { e.stopPropagation(); setVariantsTarget(p); }}
                             className="mt-0.5 inline-flex items-center gap-1 text-xs font-semibold hover:underline" style={{ color: INV_COLOR }}>
@@ -556,19 +556,11 @@ function ProductsContent() {
                       </div>
                     </div>
                   </td>
+                  <td className="px-5 py-3.5 text-sm text-muted font-mono">{p.sku || "—"}</td>
+                  <td className="px-5 py-3.5">{p.category?.name ? <span className="pesaa-badge pesaa-badge-neutral">{p.category.name}</span> : <span className="text-sm text-muted">—</span>}</td>
                   <td className="px-5 py-3.5 text-right text-sm text-muted tabular-nums">{fmt(p.cost)}</td>
                   <td className="px-5 py-3.5 text-right text-sm font-semibold text-foreground tabular-nums">{fmt(p.price)}</td>
-                  <td className="px-5 py-3.5"><VatBadge treatment={p.vat_treatment} rate={vatRate.data?.rate} /></td>
-                  <td className="px-5 py-3.5 text-right">
-                    <span className="text-sm font-bold text-emerald-600 tabular-nums">{margin(p)}%</span>
-                  </td>
                   {stockCells(p)}
-                  <td className="px-5 py-3.5 text-center">
-                    <span className={`inline-flex items-center gap-1 text-xs font-semibold px-2.5 py-1 rounded-full ${p.is_active ? "bg-emerald-50 text-emerald-700" : "bg-surface text-muted"}`}>
-                      <span className={`w-1.5 h-1.5 rounded-full ${p.is_active ? "bg-emerald-500" : "bg-muted"}`} />
-                      {p.is_active ? "Active" : "Inactive"}
-                    </span>
-                  </td>
                   <td className="px-5 py-3.5 relative" onClick={(e) => e.stopPropagation()}>
                     {hasRowActions && productActions(p)}
                   </td>
@@ -590,7 +582,7 @@ function ProductsContent() {
                 <td colSpan={6} className="px-5 py-3 text-sm font-semibold">Stock value at cost</td>
                 {branchRows.map((r) => <td key={r.branch_id} className="px-5 py-3 text-right text-sm font-semibold tabular-nums">{fmt(r.value_cost)}</td>)}
                 <td className="px-5 py-3 text-right text-sm font-bold tabular-nums">{fmt(branchRows.reduce((n, r) => n + r.value_cost, 0))}</td>
-                <td colSpan={2} />
+                <td colSpan={1} />
               </tr>
             </tfoot>}
           </table></TableScroll>

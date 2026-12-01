@@ -144,6 +144,9 @@ export const useUnitSuggestions = (opts?: QueryOpts) =>
 export const useSuppliers = (page = 1, pageSize = 200, search?: string, opts?: QueryOpts) =>
   useQ([...SUPPLIERS, page, pageSize, search ?? ""], () => inventoryApi.listSuppliers(page, pageSize, search), (r) => r.data, opts);
 
+/** Keyed by period; reset on a branch switch like every stock figure (the branch is the X-Branch-Id the server checks). */
+export const useInventoryOverview = (from: string, to: string) =>
+  useQ([...VALUATION, "overview", from, to], () => inventoryApi.overview(from, to), (r) => r.data);
 export const useValuationReport = (page = 1, status = "all", opts?: QueryOpts, search?: string, pageSize = 50) =>
   useQ([...VALUATION, page, status, search ?? "", pageSize], () => inventoryApi.valuationReport(page, status, search, pageSize), (r) => r.data, opts);
 

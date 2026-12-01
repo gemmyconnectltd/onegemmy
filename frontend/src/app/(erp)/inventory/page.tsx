@@ -1,110 +1,255 @@
 "use client";
 
-import { Suspense, useMemo, useState } from "react";
+import { Suspense, useMemo, useState, type ReactNode } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
-import { AlertTriangle, Package, PackageX, Plus, Wallet, Warehouse as WarehouseIcon } from "lucide-react";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
+import {
+  AlertTriangle, ArrowDownToLine, ArrowLeftRight, ArrowUpFromLine, Boxes, ClipboardCheck, ClipboardList, Package, PackageX, Plus, ReceiptText,
+  SlidersHorizontal, Truck, Wallet, Warehouse as WarehouseIcon,
+} from "lucide-react";
+import { DonutChart, PeriodTrendChart } from "@/components/charts/lazy";
+import { BranchesTable, ReceiveStock } from "@/components/inventory/BranchStock";
+import { DetailsLink } from "@/components/reports/parts";
+import { Button, buttonVariants } from "@/components/ui/Button";
+import { useConfirmDialog } from "@/components/ui/ConfirmDialog";
+import { Select } from "@/components/ui/Form";
+import { LoadError, Skeleton } from "@/components/ui/LoadState";
+import { PageLoader } from "@/components/ui/PageLoader";
+import { PeriodFilter } from "@/components/ui/PeriodFilter";
+import { StatCard } from "@/components/ui/StatCard";
+import { TableScroll } from "@/components/ui/TableScroll";
+import { MOVEMENT_LABEL } from "@/lib/api";
+import type { BranchStockRow } from "@/lib/api/branchStock";
+import { useBranchStockSummary, useInventoryOverview, useMyBranches, useSetupWarehouses, useWarehouses, useWorkspaceBranches } from "@/lib/api/hooks";
+import type { InventoryOverview } from "@/lib/api/inventory";
 import { useAppConfig } from "@/lib/appConfig";
-import { fmtMoney } from "@/lib/config";
 import { useAuth } from "@/lib/auth";
 import { useCan } from "@/lib/can";
-import { useBranchStockSummary, useMyBranches, useSetupWarehouses, useStockCounts, useTransfers, useUpdateTransfer, useValuationReport, useWarehouses } from "@/lib/api/hooks";
-import type { ApiStockTransfer } from "@/lib/api";
-import { useConfirmDialog } from "@/components/ui/ConfirmDialog";
-import { fmtDate } from "@/lib/date";
-import { type BranchStockRow } from "@/lib/api/branchStock";
-import { Button } from "@/components/ui/Button";
-import { PageLoader } from "@/components/ui/PageLoader";
-import { StatCard } from "@/components/ui/StatCard";
-import { TableState } from "@/components/ui/TableState";
-import { LoadError } from "@/components/ui/LoadState";
-import { BranchesTable, ReceiveStock } from "@/components/inventory/BranchStock";
+import { chartPalette, type ChartPalette } from "@/lib/chartColors";
+import { fmtDateTime } from "@/lib/date";
+import { formatMoney } from "@/lib/money";
+import { axisAmount } from "@/lib/overview";
+import { periodFromQuery, periodRange, toISODate, type PeriodValue } from "@/lib/period";
+import { confirmWorkspaceChange } from "@/lib/unsavedChanges";
+import { cn } from "@/lib/utils";
 
-const CARD = "min-w-0 overflow-hidden rounded-xl border border-border bg-card shadow-sm";
+/**
+ * Inventory Overview: how much stock there is and what it is worth, which branches hold it, what is running low, what is moving,
+ * which products hold the most value and what needs doing, for the branch in the top bar (or every branch this person may see).
+ * One request for the page (`/inventory/reports/overview`, the same valuation as Products and Valuation) plus the existing
+ * Stock by branch summary. Sections without data say so ("not tracked"), never zero.
+ */
 
-/** Inventory overview: the stock at a glance for the branch chosen in the top bar (or every branch the person may see); it never
- *  switches branches itself. Most important first: title and actions, four summary cards (Units, Low and Out open Products
- *  with that stock filter), counts to approve, "Stock by branch" with several branches, transfers (the ones on their way first),
- *  and the one-time setup last. Products, including those out of stock or low, are listed on Products. */
-function Overview() {
-  const { currencySymbol } = useAppConfig();
-  const fmt = (v: number) => fmtMoney(v, currencySymbol);
+const CARD = "min-w-0 rounded-xl border border-border bg-card";
+const SHORT = (iso: string, opts: Intl.DateTimeFormatOptions = { day: "numeric", month: "short" }) => new Date(`${iso}T00:00:00`).toLocaleDateString("en-GB", opts);
+
+function Card({ title, icon: Icon, action, children, className }: { title: string; icon?: typeof Boxes; action?: ReactNode; children: ReactNode; className?: string }) {
+  return (
+    <section aria-label={title} className={cn(CARD, "flex flex-col", className)}>
+      <header className="flex items-center justify-between gap-3 px-4 pt-4 md:px-5">
+        <h2 className="flex min-w-0 items-center gap-2 pesaa-card-title text-foreground">
+          {Icon && <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-accent"><Icon size={17} aria-hidden /></span>}
+          <span className="truncate">{title}</span>
+        </h2>
+        {action}
+      </header>
+      <div className="flex-1 px-4 pb-4 pt-3 md:px-5">{children}</div>
+    </section>
+  );
+}
+
+const NotTracked = ({ children }: { children: ReactNode }) => <p className="flex h-full min-h-32 items-center justify-center px-4 text-center text-sm text-muted">{children}</p>;
+
+/** The branch in view: the same choice as the top-bar switcher, so it stays while moving between pages. */
+function BranchPicker() {
+  const { user, activeBranchId, setActiveBranchId } = useAuth();
+  const branches = useWorkspaceBranches(1);
+  const items = branches.data?.items ?? [];
+  if (user?.branchId || items.length < 2) return null;
+  return (
+    <Select aria-label="Branch" value={activeBranchId ?? ""} className="w-auto! min-w-40"
+      onChange={(e) => { if (confirmWorkspaceChange()) setActiveBranchId(e.target.value || null); }}>
+      <option value="">All branches</option>
+      {items.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
+    </Select>
+  );
+}
+
+// ── Stock value trend ────────────────────────────────────────────────────────
+
+function Trend({ t, money, c }: { t: NonNullable<InventoryOverview["trend"]>; money: (n: number) => string; c: ChartPalette }) {
+  const [metric, setMetric] = useState<"value" | "units">("value");
+  const fmt = metric === "value" ? money : (n: number) => n.toLocaleString();
+  const label = (iso: string) => (t.grain === "month" ? SHORT(iso, { month: "short", year: "2-digit" }) : SHORT(iso));
+  const data = t.points.map((p) => ({ label: label(p.date), current: metric === "value" ? p.value : p.units, previous: metric === "value" ? p.previous_value : p.previous_units }));
+  const end = metric === "value" ? t.end.value : t.end.units;
+  return (
+    <Card title="Stock value trend" icon={Wallet} className="h-full"
+      action={<div role="group" aria-label="Show" className="inline-flex rounded-lg border border-border bg-surface p-0.5">
+        {(["value", "units"] as const).map((m) => <button key={m} type="button" aria-pressed={metric === m} onClick={() => setMetric(m)}
+          className={cn("h-7 rounded-md px-2.5 text-xs font-medium", metric === m ? "bg-card text-accent shadow-sm ring-1 ring-border" : "text-muted hover:text-foreground")}>{m === "value" ? "Value" : "Units"}</button>)}
+      </div>}>
+      <div className="mb-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted">
+        <span className="flex items-center gap-1.5"><span className="h-0.5 w-4 rounded bg-(--primary)" aria-hidden />This period</span>
+        <span className="flex items-center gap-1.5"><span className="h-0 w-4 border-t-2 border-dashed border-(--muted)" aria-hidden />{SHORT(t.previous_from)} – {SHORT(t.previous_to)}</span>
+      </div>
+      <div className="h-60" role="img" aria-label={`${metric === "value" ? "Stock value" : "Units on hand"} over the period, ending at ${fmt(end)}`}>
+        <PeriodTrendChart data={data} color={c.primary} lineColor={c.muted} gridColor={c.grid} tickColor={c.tick} tooltipStyle={c.tooltip} formatValue={fmt} formatAxis={axisAmount} />
+      </div>
+      <p className="mt-2 text-xs text-muted">Units from the stock ledger, valued at today&apos;s cost (past costs are not kept).</p>
+    </Card>
+  );
+}
+
+// ── Inventory health ─────────────────────────────────────────────────────────
+
+function Health({ h, c, branchQ }: { h: InventoryOverview["health"]; c: ChartPalette; branchQ: string }) {
+  const total = h.in + h.low + h.out;
+  const parts = [
+    { key: "in", label: "In stock", value: h.in, color: c.primary, href: `/inventory/products?stock=in${branchQ}` },
+    { key: "low", label: "Low stock", value: h.low, color: c.warning, href: `/inventory/products?stock=low${branchQ}` },
+    { key: "out", label: "Out of stock", value: h.out, color: c.expenses, href: `/inventory/products?stock=out${branchQ}` },
+  ];
+  const share = (v: number) => (total ? Math.round((v / total) * 100) : 0);
+  return (
+    <Card title="Inventory health" icon={Boxes} className="h-full">
+      {!total ? <NotTracked>No products to show yet.</NotTracked> : (
+        <div className="flex flex-col items-center gap-4 sm:flex-row lg:flex-col xl:flex-row">
+          <div className="relative size-36 shrink-0" role="img" aria-label={parts.map((p) => `${p.label} ${p.value}`).join(", ")}>
+            <DonutChart data={parts.map((p) => ({ name: p.label, value: p.value }))} colors={parts.map((p) => p.color)} innerRadius={46} outerRadius={68} tooltipStyle={c.tooltip} />
+            <span className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center"><span className="text-lg font-extrabold tabular-nums">{total.toLocaleString()}</span><span className="text-xs text-muted">items</span></span>
+          </div>
+          <ul className="w-full space-y-1">
+            {parts.map((p) => (
+              <li key={p.key}><Link href={p.href} className="flex min-h-11 items-center gap-2 rounded-lg px-2 text-sm hover:bg-surface md:min-h-9">
+                <span className="size-2.5 shrink-0 rounded-full" style={{ backgroundColor: p.color }} aria-hidden />
+                <span className="flex-1 text-foreground">{p.label}</span>
+                <span className="font-semibold tabular-nums">{p.value.toLocaleString()}</span><span className="w-10 text-right text-xs text-muted tabular-nums">{share(p.value)}%</span>
+              </Link></li>
+            ))}
+          </ul>
+        </div>
+      )}
+      {h.negative > 0 && <Link href={`/inventory/products?stock=negative${branchQ}`} className="mt-3 block rounded-lg bg-(--error)/10 px-3 py-2 text-xs font-medium text-(--error)">{h.negative} item{h.negative === 1 ? " is" : "s are"} below zero: check the stock</Link>}
+      <p className="mt-2 text-xs text-muted">Physical stock on hand. Stock is not reserved for orders, so all of it is available.</p>
+    </Card>
+  );
+}
+
+// ── Movements, alerts, top products, recent ──────────────────────────────────
+
+function Movements({ m, from, to }: { m: NonNullable<InventoryOverview["movements"]>; from: string; to: string }) {
+  const q = `from=${from}&to=${to}`;
+  const tiles = [
+    { key: "received", label: "Received", icon: ArrowDownToLine, units: m.received.units, hint: `${m.received.count} movement${m.received.count === 1 ? "" : "s"} in`, href: `/inventory/movements?type=receipt&${q}`, tone: "text-(--success)" },
+    { key: "issued", label: "Issued", icon: ArrowUpFromLine, units: m.issued.units, hint: "Sold, returned to suppliers, damaged", href: `/inventory/movements?type=sale&${q}`, tone: "text-(--error)" },
+    { key: "transferred", label: "Transferred", icon: ArrowLeftRight, units: m.transferred.units, hint: m.transferred.out ? `${m.transferred.in.toLocaleString()} in · ${m.transferred.out.toLocaleString()} out` : "Between branches, counted once", href: `/inventory/movements?type=transfer_in&${q}`, tone: "text-accent" },
+    { key: "adjusted", label: "Adjusted", icon: SlidersHorizontal, units: m.adjusted.units, hint: "Corrections and stock counts", href: `/inventory/movements?type=adjustment&${q}`, tone: "text-(--warning)" },
+  ];
+  return (
+    <Card title="Stock movements" icon={ArrowLeftRight} action={<DetailsLink href={`/inventory/movements?${q}`} label="View all" />}>
+      <div className="grid grid-cols-2 gap-3">
+        {tiles.map((t) => (
+          <Link key={t.key} href={t.href} className="rounded-lg border border-border p-3 hover:border-accent focus-visible:outline-2 focus-visible:outline-accent">
+            <span className="flex items-center gap-2 text-sm text-muted"><t.icon size={15} className={t.tone} aria-hidden />{t.label}</span>
+            <span className="mt-1 block text-lg font-extrabold tracking-tight tabular-nums text-foreground">{t.units.toLocaleString()} <span className="text-xs font-medium text-muted">units</span></span>
+            <span className="block truncate text-xs text-muted">{t.hint}</span>
+          </Link>
+        ))}
+      </div>
+    </Card>
+  );
+}
+
+const ALERT_ICON: Record<string, typeof Boxes> = { negative: AlertTriangle, out: PackageX, low: AlertTriangle, vat: ReceiptText, transfers: Truck, counts: ClipboardList };
+const ALERT_TONE: Record<string, string> = { error: "text-(--error) bg-(--error)/10", warning: "text-(--warning) bg-(--warning)/10", info: "text-accent bg-primary/10" };
+
+function Attention({ items }: { items: InventoryOverview["alerts"] }) {
+  return (
+    <Card title="Needs your attention" icon={AlertTriangle} className="h-full">
+      {!items.length ? <NotTracked>Nothing needs you right now.</NotTracked> : (
+        <ul className="-mx-4 divide-y divide-border md:-mx-5">
+          {items.map((a) => {
+            const Icon = ALERT_ICON[a.kind] ?? AlertTriangle;
+            return (
+              <li key={a.kind} className="flex items-center gap-3 px-4 py-3 md:px-5">
+                <span className={cn("flex size-8 shrink-0 items-center justify-center rounded-lg", ALERT_TONE[a.tone])}><Icon size={16} aria-hidden /></span>
+                <span className="min-w-0 flex-1"><span className="block text-sm font-semibold text-foreground">{a.title}</span><span className="block truncate text-xs text-muted">{a.detail}</span></span>
+                <Link href={a.href} className={cn(buttonVariants({ variant: "outline", size: "sm" }), "min-h-11 md:min-h-0")}>{a.action}</Link>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </Card>
+  );
+}
+
+const STATUS: Record<string, [string, string]> = { ok: ["In stock", "pesaa-badge-success"], low: ["Low stock", "pesaa-badge-warning"], out: ["Out of stock", "pesaa-badge-error"] };
+
+function TopProducts({ rows, money }: { rows: InventoryOverview["top"]; money: (n: number) => string }) {
+  return (
+    <Card title="Top 10 products by stock value" icon={Package} action={<DetailsLink href="/inventory/stock" label="View all" />}>
+      {!rows.length ? <NotTracked>No stock with a value yet. Add cost prices to products.</NotTracked> : (
+        <div className="-mx-4 md:-mx-5"><TableScroll label="Top products by stock value"><table className="w-full min-w-[560px] text-left">
+          <thead><tr><th scope="col" className="w-8">#</th><th scope="col">Product</th><th scope="col">SKU</th><th scope="col" className="text-right">Units</th><th scope="col" className="text-right">Value at cost</th><th scope="col">Status</th></tr></thead>
+          <tbody>{rows.map((p, i) => (
+            <tr key={`${p.product_id}-${i}`}>
+              <td className="text-muted">{i + 1}</td>
+              <td><Link href={`/inventory/products/${p.product_id}`} className="font-medium text-foreground hover:text-accent hover:underline">{p.name}</Link></td>
+              <td className="font-mono text-muted">{p.sku || "—"}</td>
+              <td className="text-right tabular-nums">{p.units.toLocaleString()}</td>
+              <td className="text-right font-semibold tabular-nums">{money(p.value)}</td>
+              <td><span className={cn("pesaa-badge", STATUS[p.status][1])}>{STATUS[p.status][0]}</span></td>
+            </tr>
+          ))}</tbody>
+        </table></TableScroll></div>
+      )}
+    </Card>
+  );
+}
+
+const MOVE_TONE = (type: string) => (type === "transfer_in" || type === "transfer_out" ? "pesaa-badge-neutral" : type === "adjustment" || type === "count" ? "pesaa-badge-warning"
+  : ["receipt", "opening", "customer_return", "production"].includes(type) ? "pesaa-badge-success" : "pesaa-badge-error");
+
+function Recent({ rows }: { rows: NonNullable<InventoryOverview["recent"]> }) {
+  return (
+    <Card title="Recent stock movements" icon={ArrowLeftRight} action={<DetailsLink href="/inventory/movements" label="View all" />}>
+      {!rows.length ? <NotTracked>No stock has moved yet.</NotTracked> : (
+        <div className="-mx-4 md:-mx-5"><TableScroll label="Recent stock movements"><table className="w-full min-w-[620px] text-left">
+          <thead><tr><th scope="col">Reference</th><th scope="col">Type</th><th scope="col">Product</th><th scope="col" className="text-right">Qty</th><th scope="col">Branch</th><th scope="col" className="text-right">When</th></tr></thead>
+          <tbody>{rows.map((r) => (
+            <tr key={r.id}>
+              <td className="font-mono text-muted">{r.reference ?? "—"}</td>
+              <td><span className={cn("pesaa-badge", MOVE_TONE(r.type))}>{MOVEMENT_LABEL[r.type] ?? r.type}</span></td>
+              <td><Link href={`/inventory/products/${r.product_id}`} className="font-medium text-foreground hover:text-accent hover:underline">{r.product ?? "—"}</Link></td>
+              <td className={cn("text-right font-semibold tabular-nums", r.quantity < 0 ? "text-(--error)" : "text-(--success)")}>{r.quantity > 0 ? "+" : ""}{r.quantity.toLocaleString()}</td>
+              <td className="text-muted">{r.branch ?? "—"}</td>
+              <td className="text-right text-muted">{fmtDateTime(r.created_at)}</td>
+            </tr>
+          ))}</tbody>
+        </table></TableScroll></div>
+      )}
+    </Card>
+  );
+}
+
+/** The four everyday stock jobs, each opening its existing workflow (permissions and approvals apply there). */
+function QuickActions({ receive }: { receive: ReactNode }) {
   const can = useCan();
-  const { activeBranchId, hasPermission } = useAuth();
-  const router = useRouter();
-  const warehouses = useWarehouses();
-  const usesWarehouses = !!warehouses.data?.enabled;
-  const summary = useBranchStockSummary(1, "name", false, { enabled: usesWarehouses }, 500);
-  const allRows = useMemo(() => summary.data?.items ?? [], [summary.data]);
-  const branchRows = useMemo(() => allRows.filter((r): r is BranchStockRow & { branch_id: string } => !!r.branch_id), [allRows]);
-  const several = branchRows.length > 1;
-  const open = activeBranchId ? branchRows.find((r) => r.branch_id === activeBranchId) ?? null : !several ? branchRows[0] ?? null : null;
-  const branchFailed = usesWarehouses && !!summary.error && !summary.data;
-  const view: "simple" | "all" | "branch" = !usesWarehouses || branchFailed ? "simple" : open ? "branch" : "all";
-
-  // The Low / Out / Units cards open Products with that stock filter (it lists every product with its stock).
-  const stockHref = (v: "in" | "low" | "out") => `/inventory/products?stock=${v}`;
-  const valuation = useValuationReport(1, "all", { enabled: warehouses.isSuccess && view === "simple" }, undefined, 1);
-  const transfers = useTransfers(1, 50, undefined, { enabled: warehouses.isSuccess });
-  const myBranches = useMyBranches({ enabled: warehouses.isSuccess && !usesWarehouses });
-  const counts = useStockCounts(1, "Submitted");
-
-  if (warehouses.isLoading || (usesWarehouses && summary.isLoading)) return <PageLoader variant="page" />;
-  if (warehouses.error) return <LoadError title="Could not load inventory" error={warehouses.error} onRetry={() => void warehouses.refetch()} />;
-
-  const totals = summary.data?.summary.totals;
-  const vs = valuation.data?.summary;
-  const named = view === "branch" && several ? open!.name : null;  // "in Kayonza" only says something when there are several
-  const row = view === "branch" ? open! : null;
-  const n = view === "simple"
-    ? { value: vs?.cost_value ?? 0, retail: vs?.retail_value ?? 0, units: Number(vs?.total_units ?? 0), products: vs?.product_count ?? 0, low: vs?.low_stock_count ?? 0, out: vs?.out_of_stock_count ?? 0 }
-    : { value: row?.value_cost ?? totals?.value_cost ?? 0, retail: row?.value_retail ?? totals?.value_retail ?? 0, units: row?.units ?? totals?.units ?? 0,
-        products: row?.products ?? totals?.products ?? 0, low: row?.low ?? totals?.low ?? 0, out: row?.out ?? totals?.out ?? 0 };
-  const statsLoading = view === "simple" && valuation.isLoading && !vs;
-  const moving = (transfers.data?.items ?? []).filter((t) => view !== "branch" || t.from_branch_id === open!.branch_id || t.to_branch_id === open!.branch_id);
-  const arriving = moving.filter((t) => t.status === "in_transit" && (view !== "branch" || t.to_branch_id === row?.branch_id));
-  const waitingCounts = can("stock", "approve") ? counts.data?.total ?? 0 : 0;
-  const canMove = can("stock", "create");
-  const where = named ? `in ${named}` : view === "all" ? "in all your branches" : "";
-
-  return <div className="space-y-5">
-    <div className="flex items-start justify-between gap-3 pesaa-responsive-toolbar">
-      <div className="min-w-0">
-        <h1 className="pesaa-page-title text-foreground">{named ? `Inventory · ${named}` : "Inventory"}</h1>
-        <p className="mt-0.5 text-sm text-muted">What is in stock {where ? `${where} ` : ""}right now, and what is running short.{several ? " The branch follows the selector in the top bar." : ""}</p>
-      </div>
-      <div className="flex flex-wrap items-center gap-2">
-        {can("items", "create") && <Link href="/inventory/products?create=1"><Button variant={usesWarehouses && canMove ? "secondary" : "default"}><Plus size={15} /> Add product</Button></Link>}
-        {usesWarehouses && canMove && <ReceiveStock warehouses={warehouses.data?.items ?? []} branchId={open?.branch_id ?? null} />}
-      </div>
-    </div>
-
-    {branchFailed && <div role="alert" className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-200">
-      <span>Stock by branch could not load, so these are the figures you may see across your branches.</span>
-      <Button variant="outline" size="sm" onClick={() => void summary.refetch()}>Try again</Button>
-    </div>}
-
-    <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-      <StatCard label="Stock value at cost" value={fmt(n.value)} hint={`Retail ${fmt(n.retail)}`} icon={Wallet} loading={statsLoading} />
-      <StatCard label="Units on hand" value={n.units.toLocaleString()} hint={view === "simple" ? `${n.products} products` : `${n.products.toLocaleString()} of ${(totals?.catalogue ?? n.products).toLocaleString()} products in stock`} icon={Package} href={stockHref("in")} loading={statsLoading} />
-      <StatCard label="Low stock" value={String(n.low)} hint={named ? `Below ${named}'s reorder level` : "Below the reorder level"} icon={AlertTriangle} tone={n.low ? "warning" : "default"} href={stockHref("low")} loading={statsLoading} />
-      <StatCard label="Out of stock" value={String(n.out)} hint="Had stock, none left now" icon={PackageX} tone={n.out ? "danger" : "default"} href={stockHref("out")} loading={statsLoading} />
-    </div>
-
-    {waitingCounts > 0 && <div role="status" className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-card px-4 py-3 text-sm">
-      <span>{waitingCounts} stock count{waitingCounts === 1 ? " is" : "s are"} waiting for your approval.</span>
-      <Link href="/inventory/counts"><Button variant="secondary" size="sm">Review</Button></Link>
-    </div>}
-
-    {/* Most important first: how the branches' stock compares, then transfers (the ones on their way first), then setup.
-        Products out of stock or low are on Products: the Low / Out cards open them there. */}
-    {allRows.length > 1 && <BranchesTable rows={allRows} fmt={fmt} activeId={row?.branch_id ?? null} onOpen={(id) => router.push(`/inventory/products?branch=${id}`)} openLabel="View products" />}
-
-    {(usesWarehouses || moving.length > 0) && <TransfersCard rows={byUrgency(moving, row?.branch_id ?? null).slice(0, 6)} named={named} branchId={row?.branch_id ?? null}
-      loading={transfers.isLoading} error={transfers.error} onRetry={() => void transfers.refetch()} canReceive={canMove} arriving={arriving.length} />}
-
-    {!usesWarehouses && (myBranches.data?.items.length ?? 0) > 1 && hasPermission("warehouses:create") && <SetupBranchStock branches={myBranches.data!.items.length} />}
-  </div>;
+  if (!can("stock", "create")) return null;
+  const links = [
+    { label: "Transfer stock", href: "/inventory/transfers?create=1", icon: ArrowLeftRight },
+    { label: "Adjust stock", href: "/inventory/products", icon: SlidersHorizontal, hint: "From a product's actions" },
+    { label: "Start stock count", href: "/inventory/counts?create=1", icon: ClipboardCheck },
+  ];
+  return (
+    <section aria-label="Quick actions" className={cn(CARD, "flex flex-wrap items-center gap-2 p-4 md:px-5")}>
+      <h2 className="mr-2 pesaa-card-title text-foreground">Quick actions</h2>
+      {receive}
+      {links.map((l) => <Link key={l.label} href={l.href} title={l.hint} className={cn(buttonVariants({ variant: "outline" }), "min-h-11 md:min-h-0")}><l.icon size={15} className="text-accent" aria-hidden />{l.label}</Link>)}
+    </section>
+  );
 }
 
 /** A business with several branches but one stock figure: what switching on stock by branch does, and the switch. */
@@ -117,8 +262,8 @@ function SetupBranchStock({ branches }: { branches: number }) {
     <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-accent/10 text-accent"><WarehouseIcon size={20} aria-hidden /></span>
     <div className="min-w-0 flex-1">
       <h2 id="setup-title" className="pesaa-card-title">Keep stock per branch</h2>
-      <p className="mt-0.5 text-sm text-muted">Your {branches} branches share one stock figure today. With stock by branch, each branch has its own stock and sells only what it holds.</p>
-      {problem && <p role="alert" className="mt-1 text-sm text-red-600">{problem}</p>}
+      <p className="mt-0.5 text-sm text-muted">Your {branches} branches share one stock figure today. With stock by branch, each branch has its own stock, its movements are recorded and this page shows the value trend and movements.</p>
+      {problem && <p role="alert" className="mt-1 text-sm text-(--error)">{problem}</p>}
     </div>
     <Button className="shrink-0" loading={setup.isPending} onClick={() => confirm({
       title: "Set up stock by branch?", confirmLabel: "Set up",
@@ -128,55 +273,100 @@ function SetupBranchStock({ branches }: { branches: number }) {
   </section>;
 }
 
-const TRANSFER_STATUS: Record<string, { label: string; cls: string }> = {
-  pending: { label: "Waiting", cls: "bg-amber-50 text-amber-700 dark:bg-amber-500/10 dark:text-amber-300" },
-  in_transit: { label: "On the way", cls: "bg-blue-50 text-blue-700 dark:bg-blue-500/10 dark:text-blue-300" },
-  completed: { label: "Received", cls: "bg-accent/10 text-accent" },
-  cancelled: { label: "Cancelled", cls: "bg-surface text-muted ring-1 ring-border" },
-};
+// ── Page ─────────────────────────────────────────────────────────────────────
 
-/** Transfers that need someone first (on their way to this branch, then waiting to be sent), then the latest; never reordered
- *  otherwise. */
-function byUrgency(rows: ApiStockTransfer[], branchId: string | null): ApiStockTransfer[] {
-  const rank = (t: ApiStockTransfer) => (t.status === "in_transit" && (!branchId || t.to_branch_id === branchId) ? 0 : t.status === "in_transit" ? 1 : t.status === "pending" ? 2 : 3);
-  return rows.map((t, i) => [t, i] as const).sort((a, b) => rank(a[0]) - rank(b[0]) || a[1] - b[1]).map(([t]) => t);
-}
+function Overview() {
+  const router = useRouter();
+  const pathname = usePathname();
+  const query = useSearchParams().toString();
+  const { theme } = useAppConfig();
+  const c = chartPalette(theme === "dark");
+  const can = useCan();
+  const { activeBranchId, hasPermission, user } = useAuth();
+  // Last 30 days unless the link says otherwise (?from=&to=), so a shared link opens the same dates.
+  const range = useMemo(() => {
+    const p = periodFromQuery(query);
+    if (p?.from && p.to) return { from: p.from, to: p.to };
+    const r = periodRange({ key: "last30" });
+    return { from: r.from ?? toISODate(new Date()), to: r.to ?? toISODate(new Date()) };
+  }, [query]);
+  const setPeriod = (v: PeriodValue) => {
+    const r = periodRange(v);
+    if (r.from && r.to) router.replace(`${pathname}?from=${r.from}&to=${r.to}`, { scroll: false });
+  };
+  const q = useInventoryOverview(range.from, range.to);
+  const warehouses = useWarehouses();
+  const usesWarehouses = !!warehouses.data?.enabled;
+  const summary = useBranchStockSummary(1, "name", false, { enabled: usesWarehouses }, 500);
+  const myBranches = useMyBranches({ enabled: warehouses.isSuccess && !usesWarehouses });
+  const rows = summary.data?.items ?? [];
+  const o = q.data;
+  const money = (n: number) => formatMoney(n, o?.currency ?? "RWF", { showCode: true });
+  const branch = activeBranchId || user?.branchId || null;
+  const branchQ = branch ? `&branch=${branch}` : "";
+  const t = o?.trend;
+  const change = (a?: number, b?: number, fmt: (n: number) => string = (n) => n.toLocaleString()) => (a == null || b == null || a === b ? null : `${b > a ? "+" : "−"}${fmt(Math.abs(b - a))} since ${SHORT(range.from)}`);
 
-/** Transfers in and out, as a compact list: what is on its way first, each with "Receive" where the
- *  stock arrives, then the latest ones. */
-function TransfersCard({ rows, named, branchId, loading, error, onRetry, canReceive, arriving }: {
-  rows: ApiStockTransfer[]; named: string | null; branchId: string | null; loading: boolean; error: unknown; onRetry: () => void; canReceive: boolean; arriving: number;
-}) {
-  const update = useUpdateTransfer();
-  const { confirm, dialog } = useConfirmDialog();
-  const [failed, setFailed] = useState("");
-  const receive = (t: ApiStockTransfer) => confirm({
-    title: `Receive ${t.transfer_number}?`, confirmLabel: "Receive",
-    message: `${t.items.map((it) => `${Number(it.quantity).toLocaleString()} × ${it.product_name}`).join(", ")} arrive in ${t.to_warehouse_name ?? t.to_branch_name ?? "the branch"}.`,
-    onConfirm: async () => { setFailed(""); try { await update.mutateAsync({ id: t.id, data: { status: "completed" } }); } catch (e) { setFailed((e as { detail?: string })?.detail ?? "Couldn't receive the transfer."); } },
-  });
-  return <section aria-labelledby="transfers-title" className={CARD}>
-    {dialog}
-    <div className="flex items-center justify-between gap-3 border-b border-border px-4 py-3">
-      <h2 id="transfers-title" className="pesaa-card-title">{named ? `Transfers · ${named}` : "Transfers"}{arriving > 0 && <span className="ml-2 rounded-full bg-blue-50 px-2 py-0.5 align-middle text-xs font-semibold text-blue-700 dark:bg-blue-500/10 dark:text-blue-300">{arriving} on the way</span>}</h2>
-      <Link href="/inventory/transfers" className="text-sm font-medium text-accent hover:underline">View all</Link>
+  return (
+    <div className="min-w-0 space-y-4 md:space-y-5">
+      <header className="flex flex-wrap items-start justify-between gap-3 pesaa-responsive-toolbar">
+        <div className="min-w-0">
+          <h1 className="pesaa-page-title text-foreground">Inventory Overview</h1>
+          <p className="mt-0.5 text-sm text-muted">Real-time stock, valuation and movements across your branches.</p>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <PeriodFilter value={{ key: "custom", from: range.from, to: range.to }} onChange={setPeriod} label="Dates" clearable={false} />
+          <BranchPicker />
+          {can("items", "create") && <Link href="/inventory/products?create=1" className={buttonVariants({ variant: "default" })}><Plus size={15} aria-hidden /> Add product</Link>}
+        </div>
+      </header>
+
+      {q.isError && !o && <LoadError title="Could not load the inventory overview" error={q.error} onRetry={() => void q.refetch()} />}
+
+      {/* Figures */}
+      {q.isLoading ? <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-5">{Array.from({ length: 5 }, (_, i) => <Skeleton key={i} className="h-28" label="Loading figure" />)}</div> : o && (
+        <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-5">
+          <StatCard label="Stock value (at cost)" value={money(o.kpis.value)} icon={Wallet} href="/inventory/stock" hint={change(t?.start.value, t?.end.value, money) ?? `Retail ${money(o.kpis.retail)}`} />
+          <StatCard label="Units on hand" value={o.kpis.units.toLocaleString()} icon={Package} href={`/inventory/products?stock=in${branchQ}`} hint={change(t?.start.units, t?.end.units) ?? "Physical stock"} />
+          <StatCard label="Products" value={o.kpis.products.toLocaleString()} icon={Boxes} href="/inventory/products" hint={o.kpis.new_products ? `${o.kpis.new_products} added in the period` : "Active in the catalogue"} />
+          <StatCard label="Low stock" value={o.kpis.low.toLocaleString()} icon={AlertTriangle} tone={o.kpis.low ? "warning" : "default"} href={`/inventory/products?stock=low${branchQ}`} hint="Below the reorder level" />
+          <StatCard label="Out of stock" value={o.kpis.out.toLocaleString()} icon={PackageX} tone={o.kpis.out ? "danger" : "default"} href={`/inventory/products?stock=out${branchQ}`} hint="None left" />
+        </div>
+      )}
+
+      {/* Trend and health */}
+      {o && (
+        <div className="grid gap-4 lg:grid-cols-3">
+          <div className="lg:col-span-2">{o.trend ? <Trend t={o.trend} money={money} c={c} />
+            : <Card title="Stock value trend" icon={Wallet} className="h-full"><NotTracked>Stock history is kept once stock is tracked per branch. Until then only today&apos;s value is known.</NotTracked></Card>}</div>
+          <Health h={o.health} c={c} branchQ={branchQ} />
+        </div>
+      )}
+
+      {/* Stock by branch (the existing branch summary: products, units, value, low, out) */}
+      {rows.length > 1 && <BranchesTable rows={rows as BranchStockRow[]} fmt={money} activeId={branch} onOpen={(id) => router.push(`/inventory/products?branch=${id}`)} openLabel="View products" />}
+
+      {/* Movements and attention */}
+      {o && (
+        <div className="grid gap-4 lg:grid-cols-2">
+          {o.movements ? <Movements m={o.movements} from={range.from} to={range.to} /> : <Card title="Stock movements" icon={ArrowLeftRight}><NotTracked>Movements are recorded once stock is tracked per branch.</NotTracked></Card>}
+          <Attention items={o.alerts} />
+        </div>
+      )}
+
+      {/* Top products and recent movements */}
+      {o && (
+        <div className="grid gap-4 xl:grid-cols-2">
+          <TopProducts rows={o.top} money={money} />
+          {o.recent ? <Recent rows={o.recent} /> : <Card title="Recent stock movements" icon={ArrowLeftRight}><NotTracked>Movements are recorded once stock is tracked per branch.</NotTracked></Card>}
+        </div>
+      )}
+
+      <QuickActions receive={usesWarehouses ? <ReceiveStock warehouses={warehouses.data?.items ?? []} branchId={branch} /> : null} />
+
+      {!usesWarehouses && warehouses.isSuccess && (myBranches.data?.items.length ?? 0) > 1 && hasPermission("warehouses:create") && <SetupBranchStock branches={myBranches.data!.items.length} />}
     </div>
-    {failed && <p role="alert" className="px-4 pt-2 text-sm text-red-600">{failed}</p>}
-    {loading || error || !rows.length ? <div className="p-4"><TableState loading={loading} error={error ?? undefined} onRetry={onRetry} empty={!rows.length} title="No transfers yet" hint="Stock moved between branches shows here." /></div> :
-      <ul className="divide-y divide-border">{rows.map((t) => {
-        const units = t.items.reduce((n, it) => n + Number(it.quantity), 0);
-        const st = TRANSFER_STATUS[t.status] ?? { label: t.status, cls: "bg-surface text-muted" };
-        const mine = !branchId || t.to_branch_id === branchId;
-        return <li key={t.id} className="flex items-center gap-3 px-4 py-3">
-          <span className="min-w-0 flex-1">
-            <span className="flex flex-wrap items-center gap-2"><Link href={`/inventory/transfers/${t.id}`} className="text-sm font-semibold text-accent hover:underline">{t.transfer_number}</Link><span className={`inline-flex rounded-full px-2 py-0.5 text-xs font-semibold ${st.cls}`}>{st.label}</span></span>
-            <span className="mt-0.5 block truncate text-sm">{t.from_branch_name ?? t.from_warehouse_name ?? "—"} <span className="text-muted">→</span> {t.to_branch_name ?? t.to_warehouse_name ?? "—"}</span>
-            <span className="block text-xs text-muted">{units.toLocaleString()} unit{units === 1 ? "" : "s"} · {t.items.length} product{t.items.length === 1 ? "" : "s"} · {fmtDate(t.dispatched_at ?? t.created_at)}</span>
-          </span>
-          {canReceive && mine && t.status === "in_transit" && <Button size="sm" className="shrink-0" disabled={update.isPending} onClick={() => receive(t)}>Receive</Button>}
-        </li>;
-      })}</ul>}
-  </section>;
+  );
 }
 
 export default function InventoryOverviewPage() {

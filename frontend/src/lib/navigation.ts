@@ -13,6 +13,8 @@ export interface NavConfigItem {
   href: string;
   icon: React.ElementType;
   exact?: boolean;
+  /** Sub-pages that belong to another tab (e.g. Products' settings have their own Settings tab). */
+  except?: string[];
   /** Extra paths that also light this item up (an item that fronts several sibling pages, e.g. tabbed Settings). */
   activeFor?: string[];
   /** Heading the item sits under in the second sidebar (long lists are grouped). */
@@ -94,17 +96,19 @@ export const MODULE_NAV: Record<ModuleKey, NavConfigItem[]> = {
   ],
   inventory: [
     { nameKey: "overview",  href: "/inventory",           icon: LayoutDashboard, exact: true },
-    { nameKey: "products",  href: "/inventory/products",   icon: Package,
-      activeFor: ["/inventory/products/settings", "/inventory/categories", "/inventory/brands", "/inventory/units", "/inventory/variants"] },
+    { nameKey: "products",  href: "/inventory/products",   icon: Package, except: ["/inventory/products/settings"] },
     { nameKey: "stock",     href: "/inventory/stock",      icon: Layers,
       activeFor: ["/inventory/serials", "/inventory/batches", "/inventory/warranty"] },
+    { nameKey: "stockMovements", label: "Movements", href: "/inventory/movements", icon: ArrowLeftRight },
     { nameKey: "transfers", href: "/inventory/transfers",  icon: Truck },
+    { nameKey: "stockCounts", label: "Stock counts", href: "/inventory/counts", icon: ClipboardCheck },
     { nameKey: "warehouses", label: "Warehouses", href: "/inventory/warehouses", icon: Warehouse },
     { nameKey: "stockByWarehouse", label: "Stock by warehouse", href: "/inventory/stock-by-warehouse", icon: Layers },
-    { nameKey: "stockMovements", label: "Stock movements", href: "/inventory/movements", icon: ArrowLeftRight },
-    { nameKey: "stockCounts", label: "Stock counts", href: "/inventory/counts", icon: ClipboardCheck },
     // Only for businesses Pesaa switched branch prices on for (entitlements feature "branch_pricing").
     { nameKey: "branchPrices", label: "Branch prices", href: "/inventory/branch-prices", icon: Tag, feature: "branch_pricing", requires: "branch_prices:manage" },
+    // Categories, brands, units and attributes: how the catalogue is set up.
+    { nameKey: "productSettings", label: "Settings", href: "/inventory/products/settings", icon: Settings,
+      activeFor: ["/inventory/categories", "/inventory/brands", "/inventory/units", "/inventory/variants"] },
   ],
   reports: [
     { nameKey: "overview",   label: "Overview",               href: "/reports",            icon: LayoutDashboard, exact: true, activeFor: ["/reports/branches"], requires: "reports:read" },
@@ -135,6 +139,7 @@ export const MODULE_NAV: Record<ModuleKey, NavConfigItem[]> = {
 };
 
 export function isModuleLinkActive(path: string, item: NavConfigItem) {
+  if (item.except?.some((prefix) => path === prefix || path.startsWith(prefix + "/"))) return false;
   return (item.exact ? path === item.href : path === item.href || path.startsWith(item.href + "/")) || !!item.activeFor?.some(prefix => path === prefix || path.startsWith(prefix + "/"));
 }
 
@@ -155,7 +160,7 @@ export type PrimaryNavGroup = { id?: string; label?: string; items: PrimaryNavIt
 
 /** The single source of truth for the main sidebar and the mobile menu: grouped by what people are doing, not by module. */
 export const PRIMARY_NAV_GROUPS: PrimaryNavGroup[] = [
-  { id: "workspace", label: "Workspace", items: [{ name: "Business Overview", href: "/dashboard", icon: LayoutDashboard, tour: "dashboard", ownerOnly: true }] },
+  { id: "workspace", label: "Workspace", items: [{ name: "Overview", href: "/dashboard", icon: LayoutDashboard, tour: "dashboard", ownerOnly: true }] },
   { id: "operations", label: "Operations", items: [
     { name: "Point of Sale", href: "/pos", icon: ScanLine, feature: "pos", access: "pos" },
     { name: "Sales", href: "/sales", icon: ShoppingCart, feature: "sales", module: "sales" },

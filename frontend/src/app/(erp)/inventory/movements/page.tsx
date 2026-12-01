@@ -1,6 +1,12 @@
 "use client";
 import { WarehousePlace, useWarehousePlaces } from "@/components/inventory/WarehousePlace";
-import { useState } from "react";
+import { Suspense, useState } from "react";
+import Link from "next/link";
+import { ArrowLeftRight } from "lucide-react";
+import { buttonVariants } from "@/components/ui/Button";
+import { useCan } from "@/lib/can";
+import { useSearchParams } from "next/navigation";
+import { PageLoader } from "@/components/ui/PageLoader";
 import { MOVEMENT_LABEL } from "@/lib/api";
 import { useStockMovements } from "@/lib/api/hooks";
 import { fmtDateTime } from "@/lib/date";
@@ -12,12 +18,16 @@ import { TableState } from "@/components/ui/TableState";
 import { warehousesApi } from "@/lib/api";
 import { fetchEvery } from "@/lib/exportTable";
 
-export default function StockMovementsPage() {
+/** Filters can come in the link (?type=&from=&to=), e.g. from the Inventory Overview's movement tiles. */
+function StockMovements() {
   const places = useWarehousePlaces();
+  const can = useCan();
+  const params = useSearchParams();
+  const date = (k: string) => (/^\d{4}-\d{2}-\d{2}$/.test(params.get(k) ?? "") ? params.get(k)! : "");
   const [warehouse, setWarehouse] = useState("");
-  const [type, setType] = useState("");
-  const [from, setFrom] = useState("");
-  const [to, setTo] = useState("");
+  const [type, setType] = useState(() => (params.get("type") && MOVEMENT_LABEL[params.get("type")!] ? params.get("type")! : ""));
+  const [from, setFrom] = useState(() => date("from"));
+  const [to, setTo] = useState(() => date("to"));
   const [page, setPage] = useState(1);
   const f = { warehouse_id: warehouse || undefined, movement_type: type || undefined, from_date: from || undefined, to_date: to || undefined };
   const q = useStockMovements(page, f);
@@ -28,10 +38,13 @@ export default function StockMovementsPage() {
     <div className="space-y-4">
       <header className="flex flex-wrap items-start justify-between gap-3">
         <div><h1 className="pesaa-page-title">Stock movements</h1><p className="text-sm text-muted">Every unit that came in or went out: the quantity before and after, who did it, when and why. History is never edited: a mistake is fixed by a new movement.</p></div>
+        <div className="flex flex-wrap items-center gap-2">
+        {can("stock", "create") && <Link href="/inventory/transfers?create=1" className={buttonVariants({ variant: "default" })}><ArrowLeftRight size={15} aria-hidden /> Move stock between branches</Link>}
         <ExportButton build={async () => {
           const all = await fetchEvery((p, s) => warehousesApi.movements(p, f, s), 200);
           return { filename: "stock-movements", headers: ["Date and time", "Product", "Branch · warehouse", "Type", "Before", "Change", "After", "Reference", "By", "Note"], rows: all.map((m) => [fmtDateTime(m.created_at), m.product ?? "", places.label(m.warehouse_id, m.warehouse), MOVEMENT_LABEL[m.movement_type] ?? m.movement_type, m.balance_before ?? "", m.quantity, m.balance_after ?? "", m.reference_number ?? "", m.user ?? "", m.note ?? ""]) };
         }} />
+        </div>
       </header>
       <div className="flex flex-wrap items-center gap-2">
         <Select aria-label="Warehouse" className="w-auto" value={warehouse} onChange={(e) => { setWarehouse(e.target.value); setPage(1); }}><option value="">All branches and warehouses</option>{places.options.map((o) => <option key={o.id} value={o.id}>{o.label}</option>)}</Select>
@@ -64,4 +77,8 @@ export default function StockMovementsPage() {
         )}
     </div>
   );
+}
+
+export default function StockMovementsPage() {
+  return <Suspense fallback={<PageLoader variant="page" />}><StockMovements /></Suspense>;
 }

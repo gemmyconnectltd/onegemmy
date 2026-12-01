@@ -10,6 +10,7 @@ Before creating or modifying UI in website/, frontend/ or super-admin/:
 3. Reuse existing Button, table boundary/DataTable, Input, Select, domain Badge, Drawer/ConfirmDialog and layout components; do not create competing implementations.
 4. Use the configured primary green (#16A34A) default, with existing tenant theme overrides. Preserve semantic colors and company branding.
 5. Do not introduce competing action colors, new fonts, arbitrary typography or silent token changes.
+   Every page uses the platform font (Geist; Geist Mono only for codes such as order numbers) inherited from the app shell: never set `font-family`, `font-[...]` or an inline `fontFamily` (charts included), and show figures in the shared stat style (`text-lg sm:text-xl font-extrabold tracking-tight`, as `StatCard`). The design check enforces the font rule.
 6. Preserve business logic, APIs, routes, module order, tenant isolation, permissions and validation.
 7. Run design-system checks/tests, relevant lint/type checks and production builds; verify responsive behavior and accessibility.
 

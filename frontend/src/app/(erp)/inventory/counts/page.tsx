@@ -1,6 +1,8 @@
 "use client";
 import { useWarehousePlaces } from "@/components/inventory/WarehousePlace";
-import { useState } from "react";
+import { Suspense, useState } from "react";
+import { useSearchParams } from "next/navigation";
+import { PageLoader } from "@/components/ui/PageLoader";
 import { ClipboardCheck, Plus } from "lucide-react";
 import { useAuth } from "@/lib/auth";
 import type { StockCountRead } from "@/lib/api";
@@ -17,11 +19,13 @@ import { NewCountDrawer } from "@/components/inventory/CountDrawers";
 const TABS = ["All", "Submitted", "Approved", "Rejected"] as const;
 const TONE: Record<string, string> = { Submitted: "bg-amber-100 text-amber-700", Approved: "bg-emerald-100 text-emerald-700", Rejected: "bg-red-100 text-red-700" };
 
-export default function StockCountsPage() {
+/** ?create=1 (Inventory Overview "Start stock count") opens the count form straight away. */
+function StockCounts() {
   const { hasPermission } = useAuth();
+  const params = useSearchParams();
   const [tab, setTab] = useState<(typeof TABS)[number]>("All");
   const [page, setPage] = useState(1);
-  const [creating, setCreating] = useState(false);
+  const [creating, setCreating] = useState(() => params.get("create") === "1");
   const [open, setOpen] = useState<string | null>(null);
   const [rejecting, setRejecting] = useState<StockCountRead | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
@@ -72,4 +76,8 @@ export default function StockCountsPage() {
         onConfirm={async (reason) => { if (rejecting) await decide.mutateAsync({ id: rejecting.id, approve: false, note: reason }); }} />
     </div>
   );
+}
+
+export default function StockCountsPage() {
+  return <Suspense fallback={<PageLoader variant="page" />}><StockCounts /></Suspense>;
 }

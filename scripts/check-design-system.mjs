@@ -14,6 +14,8 @@ export function violations(source, file) {
     // Comfortaa is the official brand display font, approved for the public website's headings only (Nov 2026).
     'font-family': file.startsWith('website/') ? /font-family:\s*["'](?!Twemoji Country Flags|Geist|Comfortaa)[^;]+/g : /font-family:\s*["'](?!Twemoji Country Flags|Geist)[^;]+/g,
     'local-primary-token': /--(?:primary|accent)(?:-hover|-active|-light|-border)?:\s*[^;}]+/g,
+    // One platform font: Geist (and Geist Mono for codes) comes from the app shell; a page or chart never sets its own.
+    'inline-font-family': /fontFamily\s*[:=]/g,
   };
   if (!file.endsWith('.css')) delete rules['table-style'];
   if (file.endsWith('/Button.tsx') && !/^(frontend|super-admin)\/src\/components\/ui\/Button.tsx$/.test(file)) return { 'duplicate-button': 1 };

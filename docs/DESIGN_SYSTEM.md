@@ -38,6 +38,9 @@ Retain **Geist**, already used by all three apps through Next font loading. It a
 | Body / button | 14px | 400 / 500 |
 | Form label | 13px | 500 |
 | Table header / helper | 12px | 600 / 400 |
+| Figure value (stat tiles, dashboard numbers) | 18px, 20px from `sm` | 800, tight tracking |
+
+**One platform font, everywhere (rule).** Every ERP and Super Admin page, card, table, chart and server PDF uses Geist from the app shell; Geist Mono only for codes and references (order numbers, SKUs). A page never sets its own font: no `font-family` in CSS, no `font-[...]` utilities and no inline `fontFamily` in a style object or chart prop. Charts (Recharts) inherit the page font, so their ticks and tooltips match. Figures on dashboards and stat tiles use the shared figure style (`text-lg sm:text-xl font-extrabold tracking-tight tabular-nums`, as in `StatCard`), never a larger page-specific size. `scripts/check-design-system.mjs` enforces the font part (`custom-font`, `font-family`, `inline-font-family`).
 
 Use `pesaa-page-title`, `pesaa-section-title`, `pesaa-card-title`. Operational shell h1 headings inherit the title contract. Marketing hero typography remains responsive and larger, with the same font and palette. Spacing: 4, 8, 12, 16, 24, 32px. Avoid arbitrary page-specific sizes in new work.
 

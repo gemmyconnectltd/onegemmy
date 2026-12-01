@@ -5,7 +5,7 @@ import { siteConfig } from "./config";
 export const APP_NAME = siteConfig.name;
 
 const ERP_PAGE_TITLES: Record<string, string> = {
-  "/dashboard": "Dashboard",
+  "/dashboard": "Business Overview",
   "/sales": "Sales Pipeline",
   "/sales/orders": "Sales History",
   "/sales/returns": "Sales Returns",

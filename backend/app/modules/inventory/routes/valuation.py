@@ -1,3 +1,4 @@
+from datetime import date
 from urllib.parse import quote
 
 from fastapi import APIRouter, Query, Response
@@ -54,3 +55,12 @@ async def export_inventory_valuation(db: DbSession, current_user: CurrentUser, a
         media_type=media_type,
         headers={"Content-Disposition": f"attachment; filename*=UTF-8''{quote(filename)}"},
     )
+
+
+@router.get("/inventory/reports/overview")
+async def inventory_overview_report(db: DbSession, current_user: CurrentUser, active_branch: ActiveBranchId, from_date: date, to_date: date):
+    """The Inventory Overview in one request: figures, value trend, health, movements, alerts, top products and recent movements
+    for the branch chosen in the top bar (or every branch this person may see). See inventory/service/overview.py."""
+    from app.modules.accounting.service.workspace import encoded
+    from app.modules.inventory.service.overview import inventory_overview
+    return success_response(data=encoded(await inventory_overview(db, current_user, from_date, to_date, active_branch)), message="Inventory overview retrieved")

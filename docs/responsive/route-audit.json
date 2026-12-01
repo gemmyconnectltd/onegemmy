@@ -592,12 +592,12 @@
     {
       "file": "frontend/src/app/(erp)/inventory/page.tsx",
       "route": "/inventory",
-      "tables": 0,
+      "tables": 2,
       "uncontainedTables": 0,
       "forms": 0,
       "redirect": false,
       "explicitCards": false,
-      "sharedTable": false,
+      "sharedTable": true,
       "sharedOverlay": true,
       "toolbar": true
     },

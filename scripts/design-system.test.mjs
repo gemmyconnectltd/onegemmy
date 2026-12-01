@@ -38,6 +38,10 @@ test('duplicate generic buttons and page-specific table CSS fail', () => {
   // The brand display font is approved for the public website only; the ERP and Super Admin keep Geist.
   assert.equal(violations('font-family: "Comfortaa";', 'website/src/app/page.css')['font-family'], undefined);
   assert.equal(violations('font-family: "Comfortaa";', 'frontend/src/app/page.css')['font-family'], 1);
+  // Pages, cards and charts inherit the platform font: no inline font family, in a style object or a chart prop.
+  assert.equal(violations('<p style={{ fontFamily: "Arial" }}>x</p>', 'frontend/src/components/dashboard/Overview.tsx')['inline-font-family'], 1);
+  assert.equal(violations('<XAxis tick={{ fontSize: 12 }} fontFamily="Inter" />', 'frontend/src/components/charts/lazy.tsx')['inline-font-family'], 1);
+  assert.equal(violations('<p className="text-sm font-semibold">x</p>', 'frontend/src/components/dashboard/Overview.tsx')['inline-font-family'], undefined);
 });
 
 test('sidebar contract is shared and solid without decorative effects', () => {
