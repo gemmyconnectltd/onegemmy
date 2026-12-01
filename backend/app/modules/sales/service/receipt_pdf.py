@@ -38,20 +38,25 @@ BLACK = colors.black
 
 def _styles(width: float) -> dict[str, ParagraphStyle]:
     size = 7.2 if width < 70 * mm else 8.2 if width < 100 * mm else 10
-    base = ParagraphStyle("r", fontName="Helvetica", fontSize=size, leading=size * 1.32, textColor=BLACK)
+    from app.modules.sales.service import (
+        invoice_pdf as fonts,  # Geist, the platform font, like every other document
+    )
+    fonts._register_fonts()
+    regular, bold = fonts.FONT, fonts.FONT_BOLD
+    base = ParagraphStyle("r", fontName=regular, fontSize=size, leading=size * 1.32, textColor=BLACK)
     return {
         "body": base,
         "center": ParagraphStyle("c", parent=base, alignment=TA_CENTER),
-        "thanks": ParagraphStyle("th", parent=base, fontName="Helvetica-Bold", fontSize=size + 1, leading=(size + 1) * 1.35, alignment=TA_CENTER),
+        "thanks": ParagraphStyle("th", parent=base, fontName=bold, fontSize=size + 1, leading=(size + 1) * 1.35, alignment=TA_CENTER),
         # Black only, like the rest of a till receipt, and smaller than the receipt text.
         "powered": ParagraphStyle("p", parent=base, fontSize=size - 1.2, leading=(size - 1.2) * 1.3, alignment=TA_CENTER),
-        "biz": ParagraphStyle("b", parent=base, fontName="Helvetica-Bold", fontSize=size + 3, leading=(size + 3) * 1.25, alignment=TA_CENTER),
-        "title": ParagraphStyle("t", parent=base, fontName="Helvetica-Bold", fontSize=size + 1.5, alignment=TA_CENTER, spaceBefore=4),
-        "bold": ParagraphStyle("bo", parent=base, fontName="Helvetica-Bold"),
+        "biz": ParagraphStyle("b", parent=base, fontName=bold, fontSize=size + 3, leading=(size + 3) * 1.25, alignment=TA_CENTER),
+        "title": ParagraphStyle("t", parent=base, fontName=bold, fontSize=size + 1.5, alignment=TA_CENTER, spaceBefore=4),
+        "bold": ParagraphStyle("bo", parent=base, fontName=bold),
         "right": ParagraphStyle("rt", parent=base, alignment=TA_RIGHT),
-        "rightbold": ParagraphStyle("rb", parent=base, fontName="Helvetica-Bold", alignment=TA_RIGHT),
-        "total": ParagraphStyle("to", parent=base, fontName="Helvetica-Bold", fontSize=size + 2.5, leading=(size + 2.5) * 1.3),
-        "totalright": ParagraphStyle("tr", parent=base, fontName="Helvetica-Bold", fontSize=size + 2.5, leading=(size + 2.5) * 1.3, alignment=TA_RIGHT),
+        "rightbold": ParagraphStyle("rb", parent=base, fontName=bold, alignment=TA_RIGHT),
+        "total": ParagraphStyle("to", parent=base, fontName=bold, fontSize=size + 2.5, leading=(size + 2.5) * 1.3),
+        "totalright": ParagraphStyle("tr", parent=base, fontName=bold, fontSize=size + 2.5, leading=(size + 2.5) * 1.3, alignment=TA_RIGHT),
         "left": ParagraphStyle("l", parent=base, alignment=TA_LEFT),
     }
 
