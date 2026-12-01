@@ -478,7 +478,7 @@ async def overview(db: AsyncSession, user: User, start: date, end: date, branch_
         "categories": None if categories is None else {"total": categories["totals"]["sales"],
                                                        "rows": [{"name": c["name"], "sales": c["sales"], "quantity": c["quantity"]} for c in categories["rows"][:5]]},
         "team": None if team is None else [{"name": p["salesperson"], "sales": p["sales"], "orders": p["orders"]}
-                                           for p in sorted(team["people"], key=lambda p: -p["sales"]) if p["sales"] > 0][:5],
+                                           for p in sorted(team["people"], key=lambda p: -p["sales"]) if p["sales"] > 0][:10],
         "payments": await _payment_mix(db, tenant, branches, s, e),
         "customers": people,
         "expenses": None if expenses is None else {"total": expenses["expenses_total"], "count": sum(c["count"] for c in expenses["by_category"]),

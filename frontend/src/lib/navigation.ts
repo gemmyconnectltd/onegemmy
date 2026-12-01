@@ -155,7 +155,7 @@ export type PrimaryNavGroup = { id?: string; label?: string; items: PrimaryNavIt
 
 /** The single source of truth for the main sidebar and the mobile menu: grouped by what people are doing, not by module. */
 export const PRIMARY_NAV_GROUPS: PrimaryNavGroup[] = [
-  { id: "workspace", label: "Workspace", items: [{ name: "Overview", href: "/dashboard", icon: LayoutDashboard, tour: "dashboard", ownerOnly: true }] },
+  { id: "workspace", label: "Workspace", items: [{ name: "Business Overview", href: "/dashboard", icon: LayoutDashboard, tour: "dashboard", ownerOnly: true }] },
   { id: "operations", label: "Operations", items: [
     { name: "Point of Sale", href: "/pos", icon: ScanLine, feature: "pos", access: "pos" },
     { name: "Sales", href: "/sales", icon: ShoppingCart, feature: "sales", module: "sales" },
