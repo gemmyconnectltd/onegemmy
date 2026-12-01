@@ -115,7 +115,15 @@ async def _cash(db: AsyncSession, user: User, tenant: Tenant, branch_id: uuid.UU
     for k in kinds.values():
         k["total"] = money(k["total"])
         k["accounts"].sort(key=lambda a: -a["balance"])
-    return {**kinds, "total": round(sum(k["total"] for k in kinds.values()), 2)}
+    # Other money the business owes (VAT, PAYE, loans…): liability accounts other than accounts payable (shown as "You owe
+    # suppliers" from Debts). Kept apart from cash; never added to it.
+    obligations = None
+    if can(user, "journal_entries:read"):
+        rows = [v for v in balances.values() if v["account"].type == "Liabilities" and not v["account"].code.startswith("2000") and v["balance"] != 0]
+        obligations = {"total": money(sum((v["balance"] for v in rows), Decimal(0))),
+                       "accounts": sorted(({"id": str(v["account"].id), "code": v["account"].code, "name": v["account"].name, "balance": money(v["balance"])} for v in rows),
+                                          key=lambda a: -a["balance"])}
+    return {**kinds, "total": round(sum(k["total"] for k in kinds.values()), 2), "obligations": obligations}
 
 
 async def _stock(db: AsyncSession, user: User, tenant: Tenant, branches: list[uuid.UUID] | None) -> dict | None:
@@ -317,6 +325,95 @@ async def _payment_mix(db: AsyncSession, tenant: Tenant, branches, s: datetime, 
     return {"sales": sales_count, "methods": [{"method": k, "amount": round(mix[k], 2)} for k in order if mix.get(k, 0) > 0]}
 
 
+async def _party_debts(db: AsyncSession, tenant: Tenant, kind: str, branch_id, today: date) -> dict:
+    """Per customer or supplier (party id): outstanding, overdue and paid, from the Debts projection."""
+    from app.modules.accounting.repository.debt import DebtRepository
+    from app.modules.currency.service import get_base_currency
+
+    rows = DebtRepository(db).projection(tenant.id, kind, await get_base_currency(db, tenant.id), branch_id, today).subquery()
+    data = (await db.execute(select(rows.c.party_id, func.coalesce(func.sum(rows.c.base_outstanding), 0),
+                                    func.coalesce(func.sum(rows.c.base_outstanding).filter(rows.c.is_overdue), 0),
+                                    func.coalesce(func.sum(rows.c.paid * rows.c.rate), 0))
+                             .where(rows.c.party_id.is_not(None)).group_by(rows.c.party_id))).all()
+    return {r[0]: {"owed": money(r[1]), "overdue": money(r[2]), "paid": money(r[3])} for r in data}
+
+
+async def _customer_relations(db: AsyncSession, user: User, tenant: Tenant, branch_id, branches, s: datetime, e: datetime, today: date, ops_customers: dict | None) -> dict | None:
+    """Customers: how many, new and returning in the period, who owes, and the ten who bought the most in the period with
+    what they owe now (Debts) and when they last bought. Purchases and debt are separate figures, never added together."""
+    if ops_customers is None or not _module_on(user, "sales", "customers"):
+        return None
+    total = int((await db.execute(select(func.count(Customer.id)).where(Customer.tenant_id == tenant.id))).scalar_one())
+    zone = ZoneInfo(tenant.timezone)
+    top = (await db.execute(_orders(select(Order.customer_id, Customer.name, func.coalesce(func.sum(SALES), 0), func.count(Order.id))
+                                    .join(Customer, Customer.id == Order.customer_id), tenant.id, branches, s, e)
+                            .group_by(Order.customer_id, Customer.name).order_by(func.sum(SALES).desc()).limit(10))).all()
+    ids = [r[0] for r in top]
+    last_stmt = select(Order.customer_id, func.max(Order.ordered_at)).where(Order.tenant_id == tenant.id, Order.status == "Completed", Order.customer_id.in_(ids)).group_by(Order.customer_id)
+    if branches is not None:
+        last_stmt = last_stmt.where(Order.branch_id.in_(branches))
+    last = dict((await db.execute(last_stmt)).all()) if ids else {}
+    debts = await _party_debts(db, tenant, "receivable", branch_id, today) if can(user, "accounts_receivable:read") and _module_on(user, "accounting", "debts") \
+        and await feature_enabled(db, tenant.id, "accounting") else None
+    return {
+        "total": total, "new": ops_customers["new_customers"], "bought": ops_customers["buying_customers"], "returning": ops_customers["returning"],
+        "with_balance": None if debts is None else sum(1 for d in debts.values() if d["owed"] > 0),
+        "receivables": None if debts is None else round(sum(d["owed"] for d in debts.values()), 2),
+        "top": [{"id": str(r[0]), "name": r[1], "purchases": money(r[2]), "orders": int(r[3]),
+                 "owed": None if debts is None else debts.get(r[0], {}).get("owed", 0.0),
+                 "overdue": None if debts is None else debts.get(r[0], {}).get("overdue", 0.0),
+                 "last_purchase": last[r[0]].astimezone(zone).date().isoformat() if last.get(r[0]) else None} for r in top],
+    }
+
+
+async def _supplier_relations(db: AsyncSession, user: User, tenant: Tenant, branch_id, branches, s: datetime, e: datetime, today: date) -> dict | None:
+    """Suppliers: how many, what was bought from them in the period (purchase orders, as Business Reports → Purchases), what is
+    owed, paid and overdue (Debts), and the ten bought from most."""
+    from app.modules.inventory.models.supplier import Supplier
+    from app.modules.procurement.models.purchase_order import PurchaseOrder
+
+    if not can(user, "purchase_orders:read") or not await feature_enabled(db, tenant.id, "procurement") or not _module_on(user, "procurement"):
+        return None
+    amount = func.coalesce(PurchaseOrder.base_total, PurchaseOrder.total * func.coalesce(PurchaseOrder.exchange_rate, 1))
+    scope = (PurchaseOrder.branch_id.in_(branches),) if branches is not None else ()
+    po = (PurchaseOrder.tenant_id == tenant.id, PurchaseOrder.created_at >= s, PurchaseOrder.created_at < e, PurchaseOrder.status != "Cancelled", *scope)
+    total_suppliers = int((await db.execute(select(func.count(Supplier.id)).where(Supplier.tenant_id == tenant.id))).scalar_one())
+    purchases = money((await db.execute(select(func.coalesce(func.sum(amount), 0)).where(*po))).scalar_one())
+    top = (await db.execute(select(PurchaseOrder.supplier_id, Supplier.name, func.coalesce(func.sum(amount), 0), func.count(PurchaseOrder.id))
+                            .join(Supplier, Supplier.id == PurchaseOrder.supplier_id).where(*po)
+                            .group_by(PurchaseOrder.supplier_id, Supplier.name).order_by(func.sum(amount).desc()).limit(10))).all()
+    ids = [r[0] for r in top]
+    last = dict((await db.execute(select(PurchaseOrder.supplier_id, func.max(PurchaseOrder.created_at))
+                                  .where(PurchaseOrder.tenant_id == tenant.id, PurchaseOrder.status != "Cancelled", PurchaseOrder.supplier_id.in_(ids), *scope)
+                                  .group_by(PurchaseOrder.supplier_id))).all()) if ids else {}
+    debts = await _party_debts(db, tenant, "payable", branch_id, today) if can(user, "accounts_payable:read") and _module_on(user, "accounting", "debts") \
+        and await feature_enabled(db, tenant.id, "accounting") else None
+    zone = ZoneInfo(tenant.timezone)
+    return {
+        "total": total_suppliers, "purchases": purchases,
+        "payables": None if debts is None else round(sum(d["owed"] for d in debts.values()), 2),
+        "overdue": None if debts is None else round(sum(d["overdue"] for d in debts.values()), 2),
+        "top": [{"id": str(r[0]), "name": r[1], "purchases": money(r[2]), "orders": int(r[3]),
+                 "owed": None if debts is None else debts.get(r[0], {}).get("owed", 0.0),
+                 "paid": None if debts is None else debts.get(r[0], {}).get("paid", 0.0),
+                 "overdue": None if debts is None else debts.get(r[0], {}).get("overdue", 0.0),
+                 "last_purchase": last[r[0]].astimezone(zone).date().isoformat() if last.get(r[0]) else None} for r in top],
+    }
+
+
+async def _profit(db: AsyncSession, user: User, tenant: Tenant, branch_id, start: date, end: date) -> dict | None:
+    """Profit and loss from posted accounting entries: the Income Statement itself, so it matches Accounting → Reports."""
+    from app.modules.accounting.service.statements import income_statement
+
+    if not can(user, "journal_entries:read") or not await feature_enabled(db, tenant.id, "accounting") or not _module_on(user, "accounting"):
+        return None
+    st = await income_statement(db, tenant.id, start, end, branch_id)
+    return {"revenue": money(st.total_revenue), "cogs": money(st.total_cogs), "gross_profit": money(st.gross_profit),
+            "operating_expenses": money(st.total_operating_expenses), "other_income": money(st.total_other_income),
+            "other_expenses": money(st.total_other_expenses), "net_profit": money(st.net_income),
+            "net_margin": float(st.net_margin_pct) if st.net_margin_pct is not None else None}
+
+
 async def overview(db: AsyncSession, user: User, start: date, end: date, branch_id: uuid.UUID | None) -> dict:
     """Everything on the Overview for the period except the money position: the headline figures (performance(), compared with
     the previous period), the Sales-by-day chart, Needs your attention, the six cards and the latest sales. One request."""
@@ -352,14 +449,15 @@ async def overview(db: AsyncSession, user: User, start: date, end: date, branch_
         people = {"bought": people["buying_customers"], "new": people["new_customers"], "came_back": people["returning"],
                   "walk_ins": int(walk_ins), "biggest": people["top"][0] if people["top"] else None}
 
+    from app.modules.tenants.models.branch import Branch
     latest_stmt = (select(Order.id, Order.order_number, Order.payment_method, Order.ordered_at, SALES, Customer.name,
-                          select(func.count(OrderItem.id)).where(OrderItem.order_id == Order.id).scalar_subquery())
-                   .outerjoin(Customer, Customer.id == Order.customer_id)
-                   .where(Order.tenant_id == tenant.id, Order.status == "Completed").order_by(Order.ordered_at.desc()).limit(5))
+                          select(func.count(OrderItem.id)).where(OrderItem.order_id == Order.id).scalar_subquery(), Branch.name)
+                   .outerjoin(Customer, Customer.id == Order.customer_id).outerjoin(Branch, Branch.id == Order.branch_id)
+                   .where(Order.tenant_id == tenant.id, Order.status == "Completed").order_by(Order.ordered_at.desc()).limit(8))
     if branches is not None:
         latest_stmt = latest_stmt.where(Order.branch_id.in_(branches))
     latest = [{"id": str(r[0]), "order_number": r[1], "paid_by": r[2], "ordered_at": r[3].astimezone(zone).isoformat() if r[3] else None,
-               "total": money(r[4]), "customer": r[5], "items": int(r[6] or 0)} for r in (await db.execute(latest_stmt)).all()]
+               "total": money(r[4]), "customer": r[5], "items": int(r[6] or 0), "branch": r[7]} for r in (await db.execute(latest_stmt)).all()]
 
     # The headline tiles are Business Reports' own figures and change against the previous period of the same length.
     from app.modules.reporting.service.performance import performance
@@ -373,7 +471,10 @@ async def overview(db: AsyncSession, user: User, start: date, end: date, branch_
         "last_sale_at": latest[0]["ordered_at"] if latest else None,
         "chart": await _chart(db, tenant, branches, start, end),
         "attention": await _attention(db, user, tenant, branch_id, branches, today, debts, stock),
-        "top_products": await report.top_products(start, end, limit=5),
+        "top_products": await report.top_products(start, end, limit=10),
+        "customer_relations": await _customer_relations(db, user, tenant, branch_id, branches, s, e, today, ops["customers"]),
+        "suppliers": await _supplier_relations(db, user, tenant, branch_id, branches, s, e, today),
+        "profit": await _profit(db, user, tenant, branch_id, start, end),
         "categories": None if categories is None else {"total": categories["totals"]["sales"],
                                                        "rows": [{"name": c["name"], "sales": c["sales"], "quantity": c["quantity"]} for c in categories["rows"][:5]]},
         "team": None if team is None else [{"name": p["salesperson"], "sales": p["sales"], "orders": p["orders"]}

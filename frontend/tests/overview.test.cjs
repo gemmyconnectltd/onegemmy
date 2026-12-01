@@ -9,14 +9,14 @@ const o = {};
 vm.runInNewContext(code, { exports: o, URLSearchParams, Date, Math, Number, String });
 
 test('the summary sentence says how the period went and what needs the owner', () => {
-  assert.equal(o.summarySentence({ name: 'November', previousName: 'October', salesPercent: 12.4, profitPercent: 21, hasPrevious: true, attention: 5 }),
-    'November: sales up 12% and profit up 21% on October. 5 things need you today.');
-  assert.equal(o.summarySentence({ name: 'This week', salesPercent: -8, profitPercent: null, hasPrevious: true, attention: 1 }),
-    'This week: sales down 8% on the previous period. 1 thing needs you today.');
+  assert.equal(o.summarySentence({ name: 'November', previousName: 'October', salesChange: 'up RWF 120,000', profitChange: 'up RWF 21,000', hasPrevious: true, attention: 5 }),
+    'November: sales up RWF 120,000 and profit up RWF 21,000 on October. 5 things need you today.');
+  assert.equal(o.summarySentence({ name: 'This week', salesChange: 'down RWF 80,000', profitChange: null, hasPrevious: true, attention: 1 }),
+    'This week: sales down RWF 80,000 on the previous period. 1 thing needs you today.');
 });
 
 test('with no previous period the comparison is left out', () => {
-  assert.equal(o.summarySentence({ name: 'November', previousName: 'October', salesPercent: null, profitPercent: null, hasPrevious: false, attention: 2 }),
+  assert.equal(o.summarySentence({ name: 'November', previousName: 'October', salesChange: null, profitChange: null, hasPrevious: false, attention: 2 }),
     'November. 2 things need you today.');
   assert.equal(o.summarySentence({ name: 'Today', hasPrevious: false, attention: 0 }), 'Today.');
 });

@@ -172,3 +172,33 @@ async def test_overview_needs_sales_access(db):
     tenant, *_ = await business(db)
     with pytest.raises(ForbiddenError):
         await overview(db, person(tenant, permissions=("items:read",)), TODAY, TODAY, None)
+
+
+async def test_top_customers_and_suppliers_keep_purchases_and_debt_apart(db):
+    from app.modules.inventory.models.supplier import Supplier
+    from app.modules.procurement.models.purchase_order import PurchaseOrder
+
+    tenant, main, _east, _a = await business(db)
+    alice, bob = Customer(tenant_id=tenant.id, name="Alice"), Customer(tenant_id=tenant.id, name="Bob")
+    acme = Supplier(tenant_id=tenant.id, name="Acme")
+    db.add_all([alice, bob, acme])
+    await db.flush()
+    now = datetime.now(UTC)
+    for customer, total, paid, due in ((alice, 3000, 1000, TODAY - timedelta(days=5)), (alice, 500, 500, None), (bob, 800, 800, None)):
+        db.add(Order(tenant_id=tenant.id, order_number=uuid.uuid4().hex[:8], status="Completed", subtotal=total, total=total, amount_paid=paid,
+                     customer_id=customer.id, branch_id=main.id, due_date=due, ordered_at=now))
+    db.add(PurchaseOrder(tenant_id=tenant.id, reference="PO-1", status="Received", total=4000, supplier_id=acme.id, branch_id=main.id, created_at=now))
+    db.add(ManualDebt(tenant_id=tenant.id, kind="payable", reference="B-1", supplier_id=acme.id, branch_id=main.id, amount=1500, amount_paid=500,
+                      issue_date=TODAY - timedelta(days=20), due_date=TODAY - timedelta(days=2)))
+    await db.flush()
+    o = await overview(db, person(tenant, permissions=(*OWNER, "purchase_orders:read")), TODAY.replace(day=1), TODAY, None)
+    c = o["customer_relations"]
+    assert c["total"] == 2 and c["with_balance"] == 1 and c["receivables"] == 2000
+    assert [(t["name"], t["purchases"], t["owed"], t["overdue"]) for t in c["top"]] == [("Alice", 3500, 2000, 2000), ("Bob", 800, 0, 0)]
+    s = o["suppliers"]
+    assert s["total"] == 1 and s["purchases"] == 4000 and s["payables"] == 1000 and s["overdue"] == 1000
+    assert s["top"][0] | {"last_purchase": None} == {"id": str(acme.id), "name": "Acme", "purchases": 4000, "orders": 1, "owed": 1000, "paid": 500,
+                                                    "overdue": 1000, "last_purchase": None}
+    assert o["profit"] is not None and "net_margin" in o["profit"]
+    narrow = await overview(db, person(tenant, permissions=("orders:read",)), TODAY.replace(day=1), TODAY, None)
+    assert narrow["customer_relations"] is None and narrow["suppliers"] is None and narrow["profit"] is None

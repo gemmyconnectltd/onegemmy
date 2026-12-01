@@ -2432,7 +2432,7 @@
       "explicitCards": false,
       "sharedTable": true,
       "sharedOverlay": false,
-      "toolbar": false
+      "toolbar": true
     },
     {
       "file": "frontend/src/components/dashboard/SecondSidebar.tsx",

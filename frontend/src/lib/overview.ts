@@ -1,6 +1,6 @@
 /** Overview (/dashboard) rules with no React in them, so they are unit-tested (tests/overview.test.cjs). */
 
-export type PresetKey = "today" | "week" | "month" | "last_month";
+export type PresetKey = "today" | "week" | "month" | "last_month" | "quarter" | "year";
 export interface OverviewPeriod { key: PresetKey | "custom"; from: string; to: string }
 
 const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
@@ -20,6 +20,8 @@ export function periodFromSearch(search: string, now: Date = new Date()): Overvi
     case "today": return { key, from: today, to: today };
     case "week": { const monday = new Date(now); monday.setDate(now.getDate() - ((now.getDay() + 6) % 7)); return { key, from: iso(monday), to: today }; }
     case "last_month": return { key, from: iso(new Date(now.getFullYear(), now.getMonth() - 1, 1)), to: iso(new Date(now.getFullYear(), now.getMonth(), 0)) };
+    case "quarter": return { key, from: iso(new Date(now.getFullYear(), Math.floor(now.getMonth() / 3) * 3, 1)), to: today };
+    case "year": return { key, from: `${now.getFullYear()}-01-01`, to: today };
     default: return { key: "month", from: iso(new Date(now.getFullYear(), now.getMonth(), 1)), to: today };
   }
 }
@@ -30,24 +32,24 @@ export function periodName(period: { key: string; from: string; to: string }): s
   if (fd === 1 && fy === ty && fm === tm) return MONTHS[fm - 1];
   if (period.key === "today") return "Today";
   if (period.key === "week") return "This week";
+  if (period.key === "quarter") return "This quarter";
+  if (period.key === "year") return "This year";
   return `${fd} ${MONTHS[fm - 1].slice(0, 3)} – ${period.to.split("-").map(Number)[2]} ${MONTHS[tm - 1].slice(0, 3)}`;
 }
 
-const ward = (p: number) => (p >= 0 ? "up" : "down");
-
 /**
  * The header's one sentence, from the figures with plain rules (no AI):
- * "November: sales up 12% and profit up 21% on October. 5 things need you today."
+ * "November: sales up RWF 120,000 and profit up RWF 21,000 on October. 5 things need you today."
  * The comparison is left out when there is no previous period to compare with; the count when nothing needs attention.
  */
 export function summarySentence(input: {
-  name: string; previousName?: string | null; salesPercent?: number | null; profitPercent?: number | null; hasPrevious: boolean; attention: number;
+  name: string; previousName?: string | null; salesChange?: string | null; profitChange?: string | null; hasPrevious: boolean; attention: number;
 }): string {
   const parts: string[] = [];
   if (input.hasPrevious) {
     const changes = [
-      input.salesPercent != null ? `sales ${ward(input.salesPercent)} ${Math.abs(Math.round(input.salesPercent))}%` : null,
-      input.profitPercent != null ? `profit ${ward(input.profitPercent)} ${Math.abs(Math.round(input.profitPercent))}%` : null,
+      input.salesChange ? `sales ${input.salesChange}` : null,
+      input.profitChange ? `profit ${input.profitChange}` : null,
     ].filter(Boolean);
     if (changes.length) parts.push(`${input.name}: ${changes.join(" and ")}${input.previousName ? ` on ${input.previousName}` : " on the previous period"}.`);
   }

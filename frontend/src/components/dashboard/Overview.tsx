@@ -1,64 +1,65 @@
 "use client";
 
 import Link from "next/link";
-import { useMemo, useState, type ReactNode } from "react";
+import { useMemo, type ReactNode } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { Banknote, Building2, Landmark, Package, Smartphone, Truck, UserRound } from "lucide-react";
-import { SalesComparisonChart, Sparkline } from "@/components/charts/lazy";
-import { Bars, ChangePill, DetailsLink } from "@/components/reports/parts";
+import {
+  Activity, AlertTriangle, BarChart3, Boxes, ChevronRight, Coins, HandCoins, Landmark, LineChart, Package, PackageX, ReceiptText, ShoppingCart,
+  Target, Trophy, Truck, Users, Wallet,
+} from "lucide-react";
+import { Area, AreaChart, Bar, BarChart, CartesianGrid, ResponsiveContainer, Sparkline, Tooltip, XAxis, YAxis } from "@/components/charts/lazy";
+import { DetailsLink } from "@/components/reports/parts";
 import { buttonVariants } from "@/components/ui/Button";
 import { Select } from "@/components/ui/Form";
 import { LoadError, Skeleton } from "@/components/ui/LoadState";
 import { PeriodFilter } from "@/components/ui/PeriodFilter";
-import { TableWrap } from "@/components/ui/Table";
+import { TableScroll } from "@/components/ui/TableScroll";
 import { useMoneyPosition, useOverview, useWorkspaceBranches } from "@/lib/api/hooks";
-import type { AttentionItem, CashKindTotal, MoneyPosition, OverviewData } from "@/lib/api/reports";
+import type { MoneyPosition, OverviewData } from "@/lib/api/reports";
 import { useAppConfig } from "@/lib/appConfig";
 import { useAuth } from "@/lib/auth";
-import { chartPalette, paymentColor, type ChartPalette } from "@/lib/chartColors";
+import { chartPalette, type ChartPalette } from "@/lib/chartColors";
 import { currencyDecimals, formatMoney } from "@/lib/money";
-import {
-  axisAmount, busiestLabel, compactMoney, periodFromSearch, periodName, previousName, saleTime, shares, summarySentence, visibleSections,
-  type OverviewPeriod, type SectionKey,
-} from "@/lib/overview";
+import { axisAmount, compactMoney, periodFromSearch, periodName, previousName, saleTime, type OverviewPeriod } from "@/lib/overview";
 import type { PeriodValue } from "@/lib/period";
 import { confirmWorkspaceChange } from "@/lib/unsavedChanges";
 import { cn } from "@/lib/utils";
 
 /**
- * Overview (/dashboard): how the period went, what needs the owner today and where their money is, in that order.
- * Two requests: the period (headline = Business Reports' own figures vs the previous period, chart, attention, cards, latest
- * sales) and today's money position. Each section loads and fails on its own; a section the person may not see, or whose module
- * is off, is left out (the server sends null), never shown as zeros. One branch picked = every number for that branch only.
+ * Overview (/dashboard), laid out like the approved reference: inventory beside six headline figures, revenue against expenses,
+ * the net profit trend and the profit & loss, the top customers, products and team, then quick actions and business health.
+ * Two requests (the period, and today's money position). Each part loads and fails on its own; a part the person may not see,
+ * or whose module is off, is left out (the server sends null), never shown as zeros. One branch picked = that branch only.
  */
 
 type Money = (n: number | string | null | undefined) => string;
 const PRESETS: { key: OverviewPeriod["key"]; label: string }[] = [
-  { key: "today", label: "Today" }, { key: "week", label: "This week" }, { key: "month", label: "This month" }, { key: "last_month", label: "Last month" },
+  { key: "today", label: "Today" }, { key: "week", label: "This week" }, { key: "month", label: "This month" },
+  { key: "quarter", label: "This quarter" }, { key: "year", label: "This year" },
 ];
-const METHOD_NAMES: Record<string, string> = { cash: "Cash", momo: "MoMo", bank: "Bank", card: "Card", credit: "Credit", other: "Other" };
-const MONTH = (iso: string, opts: Intl.DateTimeFormatOptions = { day: "numeric", month: "short" }) => new Date(`${iso}T00:00:00`).toLocaleDateString("en-GB", opts);
+const SHORT = (iso: string, opts: Intl.DateTimeFormatOptions = { day: "numeric", month: "short" }) => new Date(`${iso}T00:00:00`).toLocaleDateString("en-GB", opts);
+const axisLabel = (iso: string, grain: string) => (grain === "month" || grain === "year" ? SHORT(iso, { month: "short" }) : SHORT(iso));
 
 function greeting(now = new Date()) {
   const h = now.getHours();
   return h < 12 ? "Good morning" : h < 18 ? "Good afternoon" : "Good evening";
 }
 
-function Card({ title, sub, action, children, className, label }: { title?: string; sub?: string; action?: ReactNode; children: ReactNode; className?: string; label?: string }) {
+/** The page's card: title with an icon chip, an optional "View …" link, and a body that fills the card's height. */
+function Card({ title, icon: Icon, action, children, className }: { title: string; icon?: typeof Boxes; action?: ReactNode; children: ReactNode; className?: string }) {
   return (
-    <section aria-label={label ?? title} className={cn("min-w-0 rounded-xl border border-border bg-card", className)}>
-      {title && (
-        <header className="flex items-start justify-between gap-3 px-4 pt-4 md:px-6 md:pt-6">
-          <div className="min-w-0"><h3 className="pesaa-card-title text-foreground">{title}</h3>{sub && <p className="text-xs text-muted">{sub}</p>}</div>
-          {action}
-        </header>
-      )}
-      <div className={cn(title ? "px-4 pb-4 pt-3 md:px-6 md:pb-6" : "")}>{children}</div>
+    <section aria-label={title} className={cn("flex min-w-0 flex-col rounded-xl border border-border bg-card", className)}>
+      <header className="flex items-center justify-between gap-3 px-4 pt-4 md:px-5">
+        <h2 className="flex min-w-0 items-center gap-2 pesaa-card-title text-foreground">
+          {Icon && <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-accent"><Icon size={17} aria-hidden /></span>}
+          <span className="truncate">{title}</span>
+        </h2>
+        {action}
+      </header>
+      <div className="flex-1 px-4 pb-4 pt-3 md:px-5">{children}</div>
     </section>
   );
 }
-
-const Eyebrow = ({ children }: { children: ReactNode }) => <h2 className="text-xs font-semibold uppercase tracking-wide text-muted">{children}</h2>;
 
 /** Switch between the branches this person may see, or all of them; the same choice as the top-bar switcher. */
 function BranchPicker() {
@@ -75,182 +76,27 @@ function BranchPicker() {
   );
 }
 
-// ── 2. How the business did ──────────────────────────────────────────────────
+// ── Inventory card and the six headline figures ──────────────────────────────
 
-function Headline({ o, money, name, prevName, c }: { o: OverviewData; money: Money; name: string; prevName: string | null; c: ChartPalette }) {
-  const h = o.headline, cur = h.current, cmp = h.comparison?.has_data ? h.comparison : null, ch = cmp?.changes ?? {};
-  const label = prevName ?? "the previous period";
-  const spark = (key: "sales" | "gross_profit" | "expenses" | "profit", color: string) => {
-    const data = h.series.map((p) => ({ v: Number(p[key] ?? 0) }));
-    return data.length > 1 ? <Sparkline data={data} color={color} /> : null;
-  };
-  const prevMargin = cmp?.metrics?.gross_margin;
-  const tiles = [
-    { key: "sales", label: "Sales", value: money(cur.sales), percent: ch.sales?.percent, spark: spark("sales", c.primary),
-      note: `${cur.orders.toLocaleString()} sale${cur.orders === 1 ? "" : "s"}${cur.average_order != null ? ` · avg ${money(cur.average_order)}` : ""}` },
-    { key: "gross", label: "Gross profit", value: cur.gross_profit != null ? money(cur.gross_profit) : "—", percent: ch.gross_profit?.percent, spark: spark("gross_profit", c.primary),
-      note: cur.gross_margin != null ? `Margin ${cur.gross_margin}%${prevMargin != null ? ` (${prevName ? prevName.slice(0, 3) : "before"} ${prevMargin}%)` : ""}` : cur.orders ? "Needs cost prices" : "No sales" },
-    ...(h.can_see_expenses ? [{ key: "expenses", label: "Expenses", value: money(cur.expenses), percent: ch.expenses?.percent, inverse: true, spark: spark("expenses", c.expenses),
-      note: o.expenses ? `${o.expenses.count} approved` : "Approved" }] : []),
-    { key: "net", label: cur.net_profit != null && cur.net_profit < 0 ? "Net loss" : "Net profit", value: cur.net_profit != null ? money(cur.net_profit) : "—", percent: ch.net_profit?.percent,
-      spark: spark("profit", c.primary), note: cur.net_profit == null ? "Needs costs and expenses" : h.can_see_other_income ? `+ other income ${money(cur.other_income ?? 0)}` : "After costs and expenses" },
-  ];
+function InventoryCard({ s, money, currency }: { s: NonNullable<MoneyPosition["stock"]>; money: Money; currency: string }) {
   return (
-    <section aria-labelledby="how-h" className="space-y-3">
-      <Eyebrow><span id="how-h">How the business did · {name === MONTH(o.from_date, { month: "long" }) ? `${MONTH(o.from_date)}–${MONTH(o.to_date, { day: "numeric", month: "short", year: "numeric" })}` : name}{cmp ? ` vs ${prevName ?? "previous period"}` : ""}</span></Eyebrow>
-      <div className={cn("grid grid-cols-2 overflow-hidden rounded-xl border border-border bg-card", tiles.length === 4 ? "lg:grid-cols-4" : "lg:grid-cols-3")}>
-        {tiles.map((t, i) => (
-          <div key={t.key} className={cn("min-w-0 border-border p-4 md:p-6", i % 2 === 0 && "border-r", i < tiles.length - 2 && "border-b lg:border-b-0", "lg:border-r lg:last:border-r-0")}>
-            <div className="flex items-start justify-between gap-2">
-              <p className="pesaa-label text-muted">{t.label}</p>
-              {cmp && <ChangePill percent={t.percent} inverse={"inverse" in t && t.inverse} label={label} />}
-            </div>
-            <p className="mt-1 truncate text-2xl font-semibold tabular-nums text-foreground" title={t.value}>{t.value}</p>
-            <div className="mt-2 flex items-end justify-between gap-3">
-              <p className="min-w-0 text-xs text-muted">{t.note}</p>
-              {t.spark && <div className="hidden h-8 w-24 shrink-0 sm:block" aria-hidden>{t.spark}</div>}
-            </div>
-          </div>
-        ))}
-      </div>
-    </section>
-  );
-}
-
-// ── 3. Sales by day + Needs your attention ───────────────────────────────────
-
-function pointLabel(key: string, grain: OverviewData["chart"]["grain"]) {
-  if (grain === "hour") return key;
-  if (grain === "month") return MONTH(key, { month: "short" });
-  return MONTH(key);
-}
-
-function SalesChart({ o, money, name, prevName, c, reportHref }: { o: OverviewData; money: Money; name: string; prevName: string | null; c: ChartPalette; reportHref: string }) {
-  const ch = o.chart;
-  const unit = { hour: "hour", day: "day", week: "week", month: "month" }[ch.grain];
-  const data = ch.points.map((p) => ({ label: pointLabel(p.key, ch.grain), sales: p.sales, previous: p.previous }));
-  const best = ch.best ? `${ch.grain === "hour" ? ch.best.key : pointLabel(ch.best.key, ch.grain)} · ${money(ch.best.sales)}` : "—";
-  const busiest = busiestLabel(ch.busiest);
-  return (
-    <Card title={`Sales by ${unit}`} sub={`Bars: ${name} · dashed line: ${prevName ?? "previous period"}`} action={<DetailsLink href={reportHref} label="Sales report" />}>
-      <dl className="mb-4 flex flex-wrap gap-x-8 gap-y-2">
-        <div><dt className="text-xs text-muted">Best {unit}</dt><dd className="text-base font-semibold tabular-nums text-foreground">{best}</dd></div>
-        {ch.daily_average != null && ch.grain !== "hour" && <div><dt className="text-xs text-muted">Daily average</dt><dd className="text-base font-semibold tabular-nums text-foreground">{money(ch.daily_average)}</dd></div>}
-        {busiest && <div><dt className="text-xs text-muted">Busiest time</dt><dd className="text-base font-semibold text-foreground">{busiest}</dd></div>}
-      </dl>
-      <div className="h-64" role="img" aria-label={`Sales by ${unit} for ${name}. Best ${unit}: ${best}.${busiest ? ` Busiest time: ${busiest}.` : ""}`}>
-        <SalesComparisonChart data={data} barColor={c.primary} lineColor={c.muted} gridColor={c.grid} tickColor={c.tick} tooltipStyle={c.tooltip}
-          formatValue={(v) => money(v)} formatAxis={axisAmount} currentLabel={name} previousLabel={prevName ?? "Previous period"} />
-      </div>
-    </Card>
-  );
-}
-
-const TONE: Record<AttentionItem["tone"], string> = { error: "var(--error)", warning: "var(--warning)", info: "#2563EB" };
-
-function Attention({ items, money, loading }: { items: AttentionItem[] | undefined; money: Money; loading?: boolean }) {
-  const [all, setAll] = useState(false);
-  if (loading) return <Card title="Needs your attention"><Skeleton className="h-64" label="Loading what needs attention" /></Card>;
-  const list = items ?? [];
-  const title = (i: AttentionItem) => (i.amount != null ? `${money(i.amount)} ${i.title}` : i.title);
-  return (
-    <Card title="Needs your attention" sub={list.length ? "Sorted by money at stake" : undefined}
-      action={list.length > 0 ? <span className="pesaa-badge pesaa-badge-neutral md:hidden">{list.length}</span> : undefined}>
-      {!list.length ? <p className="py-8 text-center text-sm text-muted">Nothing needs you today.</p> : (
-        <>
-          <ul className="-mx-4 divide-y divide-border md:-mx-6">
-            {list.slice(0, 5).map((i, n) => (
-              <li key={i.kind} className={cn("flex items-center gap-3 px-4 py-3 md:px-6", n >= 4 && !all && "hidden md:flex")}>
-                <span className="size-2 shrink-0 rounded-full" style={{ backgroundColor: TONE[i.tone] }} aria-hidden />
-                <div className="min-w-0 flex-1">
-                  <p className="text-sm font-semibold text-foreground">{title(i)}</p>
-                  {i.detail && <p className="text-xs text-muted">{i.detail}</p>}
-                </div>
-                <Link href={i.href} className={cn(buttonVariants({ variant: "outline", size: "sm" }), "min-h-11 md:min-h-0")}>{i.action}</Link>
-              </li>
-            ))}
-          </ul>
-          {list.length > 4 && !all && (
-            <button type="button" onClick={() => setAll(true)} className="mt-2 min-h-11 text-sm font-medium text-accent md:hidden">See {Math.min(list.length, 5) - 4} more</button>
-          )}
-        </>
-      )}
-    </Card>
-  );
-}
-
-// ── 4. Where the money is · today ────────────────────────────────────────────
-
-function accountsLine(k: CashKindTotal, decimals: number) {
-  return k.accounts.filter((a) => a.balance !== 0).slice(0, 3).map((a) => `${a.name} ${a.balance.toLocaleString("en-US", { maximumFractionDigits: decimals })}`).join(" · ");
-}
-
-function MoneyTiles({ m, money, currency }: { m: MoneyPosition; money: Money; currency: string }) {
-  const decimals = currencyDecimals(currency);
-  const tiles: { key: string; icon: typeof Banknote; label: string; value: string; full: string; detail: ReactNode; href: string }[] = [];
-  if (m.cash) {
-    tiles.push(
-      { key: "cash", icon: Banknote, label: "Cash in hand", value: compactMoney(m.cash.cash_in_hand.total, currency, decimals), full: money(m.cash.cash_in_hand.total),
-        detail: `In the tills and safe · ${m.branches} branch${m.branches === 1 ? "" : "es"}`, href: "/accounting/cash-bank" },
-      { key: "momo", icon: Smartphone, label: "Mobile money (MoMo)", value: compactMoney(m.cash.mobile_money.total, currency, decimals), full: money(m.cash.mobile_money.total),
-        detail: accountsLine(m.cash.mobile_money, decimals) || "No mobile money accounts", href: "/accounting/cash-bank" },
-      { key: "bank", icon: Landmark, label: "Cash at bank", value: compactMoney(m.cash.bank.total, currency, decimals), full: money(m.cash.bank.total),
-        detail: accountsLine(m.cash.bank, decimals) || "No bank accounts", href: "/accounting/cash-bank" },
-    );
-  }
-  if (m.receivables) tiles.push({ key: "owed", icon: UserRound, label: "Customers owe you", value: compactMoney(m.receivables.total, currency, decimals), full: money(m.receivables.total),
-    detail: m.receivables.overdue > 0 ? <span className="text-(--error)">{money(m.receivables.overdue)} overdue</span> : "Nothing overdue", href: "/debts/receivables" });
-  if (m.payables) tiles.push({ key: "owe", icon: Truck, label: "You owe suppliers", value: compactMoney(m.payables.total, currency, decimals), full: money(m.payables.total),
-    detail: m.payables.due_7_days > 0 ? `${money(m.payables.due_7_days)} due this week` : "Nothing due this week", href: "/debts/payables" });
-  if (m.stock) tiles.push({ key: "stock", icon: Package, label: "Stock at cost", value: compactMoney(m.stock.value, currency, decimals), full: money(m.stock.value),
-    detail: `${m.stock.products.toLocaleString()} products · ${m.stock.out} out of stock`, href: "/inventory/stock" });
-  if (!tiles.length) return null;
-  return (
-    <section aria-labelledby="money-h" className="space-y-3">
-      <Eyebrow><span id="money-h">Where the money is · today</span></Eyebrow>
-      <div className="overflow-hidden rounded-xl border border-border bg-card">
-        {m.cash && (
-          <div className="flex flex-wrap items-baseline justify-between gap-2 border-b border-border px-4 py-3 md:px-6">
-            <p className="text-sm text-muted">Total cash available <span className="ml-2 text-base font-semibold tabular-nums text-foreground" title={money(m.cash.total)}>{compactMoney(m.cash.total, currency, decimals)}</span></p>
-            <p className="text-xs text-muted">= cash in hand + MoMo + bank, never mixed</p>
-          </div>
-        )}
-        <ul className="divide-y divide-border md:grid md:grid-cols-3 md:divide-y-0">
-          {tiles.map((t, i) => (
-            <li key={t.key} className={cn("md:border-border", i % 3 !== 2 && "md:border-r", i < tiles.length - (tiles.length % 3 || 3) && "md:border-b")}>
-              <Link href={t.href} className="flex min-h-11 items-center gap-3 px-4 py-3 hover:bg-surface focus-visible:outline-2 focus-visible:outline-accent md:block md:p-6">
-                <span className="flex items-center gap-2 md:mb-2">
-                  <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-surface text-muted"><t.icon size={16} aria-hidden /></span>
-                  <span className="text-sm text-foreground md:text-muted">{t.label}</span>
-                </span>
-                <span className="ml-auto text-right md:ml-0 md:block md:text-left">
-                  <span className="block text-base font-semibold tabular-nums text-foreground md:text-2xl" title={t.full}>{t.value}</span>
-                  <span className="block text-xs text-muted">{t.detail}</span>
-                </span>
-              </Link>
-            </li>
-          ))}
-        </ul>
-      </div>
-    </section>
-  );
-}
-
-// ── 5. What sold, who sold it, where money went ──────────────────────────────
-
-function PaymentMix({ p, c }: { p: OverviewData["payments"]; c: ChartPalette }) {
-  const pct = shares(p.methods.map((m) => m.amount));
-  const summary = p.methods.map((m, i) => `${METHOD_NAMES[m.method]} ${pct[i]}%`).join(", ");
-  return (
-    <Card title="How customers paid" sub={`${p.sales.toLocaleString()} sale${p.sales === 1 ? "" : "s"}`}>
-      <div className="flex h-3 overflow-hidden rounded-full bg-surface" role="img" aria-label={`How customers paid: ${summary}`}>
-        {p.methods.map((m) => <span key={m.method} style={{ flex: m.amount, backgroundColor: paymentColor(c, m.method) }} />)}
-      </div>
-      <ul className="mt-4 grid grid-cols-2 gap-x-6 gap-y-2">
-        {p.methods.map((m, i) => (
-          <li key={m.method} className="flex items-center gap-2 text-sm">
-            <span className="size-2.5 shrink-0 rounded-full" style={{ backgroundColor: paymentColor(c, m.method) }} aria-hidden />
-            <span className="flex-1 text-foreground">{METHOD_NAMES[m.method]}</span><span className="font-semibold tabular-nums">{pct[i]}%</span>
+    <Card title="Inventory" icon={Boxes} action={<DetailsLink href="/inventory/stock" label="View inventory" />} className="h-full">
+      <Link href="/inventory/stock" className="block rounded-lg focus-visible:outline-2 focus-visible:outline-accent">
+        <p className="text-sm font-medium text-muted">Stock value</p>
+        <p className="mt-1 text-2xl font-semibold tabular-nums text-foreground" title={money(s.value)}>{compactMoney(s.value, currency, currencyDecimals(currency))}</p>
+        <p className="text-sm text-muted">{s.products.toLocaleString()} products · at cost</p>
+      </Link>
+      <ul className="mt-4 divide-y divide-border border-t border-border">
+        {[
+          { key: "out", icon: PackageX, label: "Out of stock", value: s.out, href: "/inventory/stock?status=out", tone: s.out ? "text-(--error)" : "text-foreground", hint: s.out_names.length ? `Incl. ${s.out_names.join(", ")}` : "Everything is available" },
+          { key: "low", icon: AlertTriangle, label: "Running low", value: s.low, href: "/inventory/stock?status=low", tone: s.low ? "text-(--warning)" : "text-foreground", hint: s.low ? "Reorder soon" : "Nothing to reorder" },
+        ].map((r) => (
+          <li key={r.key}>
+            <Link href={r.href} className="flex min-h-11 items-center gap-3 py-3 hover:text-accent focus-visible:outline-2 focus-visible:outline-accent">
+              <r.icon size={17} className={r.tone} aria-hidden />
+              <span className="min-w-0 flex-1"><span className="block text-sm font-medium text-foreground">{r.label}</span><span className="block truncate text-xs text-muted">{r.hint}</span></span>
+              <span className={cn("text-xl font-semibold tabular-nums", r.tone)}>{r.value.toLocaleString()}</span>
+            </Link>
           </li>
         ))}
       </ul>
@@ -258,20 +104,218 @@ function PaymentMix({ p, c }: { p: OverviewData["payments"]; c: ChartPalette }) 
   );
 }
 
-function Customers({ p, money, name }: { p: NonNullable<OverviewData["customers"]>; money: Money; name: string }) {
-  const repeat = p.bought ? Math.round((p.came_back / p.bought) * 100) : null;
+/** A headline figure: icon, label, value, one detail line, a small trend line when there is a series, and it opens its report. */
+function Tile({ label, value, hint, icon: Icon, href, trend, color, tone }: {
+  label: string; value: string; hint?: ReactNode; icon: typeof Boxes; href: string; trend?: number[]; color: string; tone?: "error";
+}) {
   return (
-    <Card title="Customers" sub={`Who bought in ${name}`} action={<DetailsLink href="/customers" label="Customers" />}>
-      <dl className="grid grid-cols-3 gap-2">
-        {([["Bought", p.bought], ["New", p.new], ["Came back", p.came_back]] as const).map(([k, v]) => (
-          <div key={k}><dt className="text-xs text-muted">{k}</dt><dd className="text-2xl font-semibold tabular-nums text-foreground">{v.toLocaleString()}</dd></div>
-        ))}
-      </dl>
-      <div className="mt-4 space-y-2 border-t border-border pt-3 text-sm text-muted">
-        {(repeat != null || p.biggest) && <p>{repeat != null && `${repeat}% came back`}{repeat != null && p.biggest && " · "}{p.biggest && `biggest buyer ${p.biggest.name} (${money(p.biggest.sales)})`}</p>}
-        {p.walk_ins > 0 && <p>{p.walk_ins.toLocaleString()} sale{p.walk_ins === 1 ? " was a walk-in" : "s were walk-ins"} with no name</p>}
+    <Link href={href} className="group flex min-w-0 flex-col rounded-xl border border-border bg-card p-4 transition-colors hover:border-accent focus-visible:outline-2 focus-visible:outline-accent md:p-5">
+      <div className="flex items-start justify-between gap-2">
+        <span className="flex items-center gap-2">
+          <span className="flex size-9 shrink-0 items-center justify-center rounded-lg" style={{ backgroundColor: `color-mix(in srgb, ${color} 12%, transparent)`, color }}><Icon size={18} aria-hidden /></span>
+          <span className="text-sm font-medium text-muted">{label}</span>
+        </span>
+        <ChevronRight size={16} className="text-muted transition-transform group-hover:translate-x-0.5" aria-hidden />
+      </div>
+      <p className={cn("mt-3 truncate text-2xl font-semibold tabular-nums", tone === "error" ? "text-(--error)" : "text-foreground")} title={value}>{value}</p>
+      <div className="mt-1 flex items-end justify-between gap-3">
+        <p className="min-w-0 text-xs text-muted">{hint}</p>
+        {trend && trend.length > 1 && <div className="hidden h-9 w-24 shrink-0 sm:block" aria-hidden><Sparkline data={trend.map((v) => ({ v }))} color={color} /></div>}
+      </div>
+    </Link>
+  );
+}
+
+function Headline({ o, m, money, prevName, c, reportQuery }: { o: OverviewData; m?: MoneyPosition; money: Money; prevName: string | null; c: ChartPalette; reportQuery: string }) {
+  const h = o.headline, cur = h.current, cmp = h.comparison?.has_data ? h.comparison : null, ch = cmp?.changes ?? {};
+  const vs = (amount?: number | null) => (amount == null || amount === 0 ? null : `${amount > 0 ? "+" : "−"}${money(Math.abs(amount))} vs ${prevName ?? "previous period"}`);
+  const series = (k: "sales" | "expenses" | "profit") => h.series.map((p) => Number(p[k] ?? 0));
+  const net = o.profit ? o.profit.net_profit : cur.net_profit;
+  const margin = o.profit?.net_margin ?? (cur.net_profit != null && cur.net_sales ? Math.round((cur.net_profit / cur.net_sales) * 1000) / 10 : null);
+  const line = (...parts: (string | null | undefined | false)[]) => parts.filter(Boolean).join(" · ");
+  return (
+    <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3">
+      <Tile label="Sales" value={money(cur.sales)} icon={ShoppingCart} color={c.primary} href={`/reports/sales?${reportQuery}`} trend={series("sales")}
+        hint={line(`${cur.orders.toLocaleString()} sale${cur.orders === 1 ? "" : "s"}`, cur.average_order != null && `avg ${money(cur.average_order)}`, vs(ch.sales?.change))} />
+      <Tile label="Revenue" value={money(cur.net_sales)} icon={Coins} color={c.primary} href={`/reports/finance?${reportQuery}`} trend={series("sales")}
+        hint={line("Net of VAT", vs(ch.net_sales?.change))} />
+      {h.can_see_expenses && (
+        <Tile label="Expenses" value={money(cur.expenses)} icon={ReceiptText} color={c.expenses} href={`/expenses/list?from=${o.from_date}&to=${o.to_date}`} trend={series("expenses")}
+          hint={line(o.expenses ? `${o.expenses.count} approved` : "Approved", vs(ch.expenses?.change))} />
+      )}
+      {m?.receivables && (
+        <Tile label="Customers" value={money(m.receivables.total)} icon={Users} color={c.gold} href="/debts/receivables"
+          hint={m.receivables.overdue > 0 ? <span className="text-(--error)">{money(m.receivables.overdue)} overdue</span> : "Total receivables (owe us)"} />
+      )}
+      {m?.payables && (
+        <Tile label="Suppliers" value={money(m.payables.total)} icon={Truck} color={c.blue} href="/debts/payables"
+          hint={m.payables.due_7_days > 0 ? `${money(m.payables.due_7_days)} due this week` : "Total payables (we owe)"} />
+      )}
+      <Tile label={net != null && net < 0 ? "Net loss" : "Net profit"} value={net != null ? money(net) : "—"} icon={Wallet} color={c.primary} tone={net != null && net < 0 ? "error" : undefined}
+        href={`/accounting/reports?report=income-statement&from=${o.from_date}&to=${o.to_date}`} trend={series("profit")}
+        hint={net == null ? "Needs cost prices and expenses" : line(margin != null && `Margin ${margin}%`)} />
+    </div>
+  );
+}
+
+// ── Charts and profit & loss ─────────────────────────────────────────────────
+
+const Legend = ({ items }: { items: [string, string][] }) => (
+  <span className="hidden items-center gap-3 text-xs text-muted sm:flex">{items.map(([label, color]) => <span key={label} className="flex items-center gap-1.5"><span className="size-2 rounded-full" style={{ backgroundColor: color }} aria-hidden />{label}</span>)}</span>
+);
+
+function RevenueExpenses({ o, money, c }: { o: OverviewData; money: Money; c: ChartPalette }) {
+  const h = o.headline;
+  const data = h.series.map((p) => ({ label: axisLabel(p.date, h.grain), revenue: p.sales, expenses: p.expenses ?? 0 }));
+  return (
+    <Card title="Revenue vs expenses" icon={BarChart3} action={<Legend items={[["Revenue", c.primary], ...(h.can_see_expenses ? [["Expenses", c.warning] as [string, string]] : [])]} />} className="h-full">
+      <div className="h-60" role="img" aria-label={`Revenue ${money(h.current.sales)}${h.can_see_expenses ? ` against expenses ${money(h.current.expenses)}` : ""} for the period`}>
+        <ResponsiveContainer width="100%" height="100%">
+          <BarChart data={data} barGap={3}>
+            <CartesianGrid strokeDasharray="3 3" stroke={c.grid} vertical={false} />
+            <XAxis dataKey="label" tick={{ fontSize: 12, fill: c.tick }} axisLine={false} tickLine={false} interval="preserveStartEnd" minTickGap={16} />
+            <YAxis tick={{ fontSize: 12, fill: c.tick }} axisLine={false} tickLine={false} width={44} tickFormatter={axisAmount} />
+            <Tooltip contentStyle={c.tooltip} cursor={{ fill: "color-mix(in srgb, var(--primary) 6%, transparent)" }} formatter={(v, n) => [money(Number(v)), n === "revenue" ? "Revenue" : "Expenses"]} />
+            <Bar dataKey="revenue" fill={c.primary} radius={[4, 4, 0, 0]} maxBarSize={20} />
+            {h.can_see_expenses && <Bar dataKey="expenses" fill={c.warning} radius={[4, 4, 0, 0]} maxBarSize={20} />}
+          </BarChart>
+        </ResponsiveContainer>
       </div>
     </Card>
+  );
+}
+
+function ProfitTrend({ o, money, c }: { o: OverviewData; money: Money; c: ChartPalette }) {
+  const h = o.headline;
+  const known = h.series.some((p) => p.profit != null);
+  const data = h.series.map((p) => ({ label: axisLabel(p.date, h.grain), profit: p.profit ?? 0 }));
+  return (
+    <Card title="Net profit trend" icon={LineChart} action={known ? <span className="pesaa-badge pesaa-badge-success tabular-nums">{money(h.current.net_profit)}</span> : undefined} className="h-full">
+      {!known ? <p className="flex h-60 items-center justify-center text-center text-sm text-muted">Add cost prices to products to see profit over time.</p> : (
+        <div className="h-60" role="img" aria-label={`Net profit for the period: ${money(h.current.net_profit)}`}>
+          <ResponsiveContainer width="100%" height="100%">
+            <AreaChart data={data}>
+              <CartesianGrid strokeDasharray="3 3" stroke={c.grid} vertical={false} />
+              <XAxis dataKey="label" tick={{ fontSize: 12, fill: c.tick }} axisLine={false} tickLine={false} interval="preserveStartEnd" minTickGap={16} />
+              <YAxis tick={{ fontSize: 12, fill: c.tick }} axisLine={false} tickLine={false} width={44} tickFormatter={axisAmount} />
+              <Tooltip contentStyle={c.tooltip} formatter={(v) => [money(Number(v)), "Net profit"]} />
+              <Area dataKey="profit" type="monotone" stroke={c.primary} fill={c.primary} fillOpacity={0.14} strokeWidth={2.5} dot={data.length <= 31 ? { r: 3, fill: c.primary } : false} />
+            </AreaChart>
+          </ResponsiveContainer>
+        </div>
+      )}
+    </Card>
+  );
+}
+
+/** Profit & loss from posted accounting entries (the Income Statement), so it matches Accounting → Reports. */
+function ProfitLoss({ p, money, href, name }: { p: NonNullable<OverviewData["profit"]>; money: Money; href: string; name: string }) {
+  const lines: [string, string, boolean?][] = [
+    ["Revenue", money(p.revenue)], ["Cost of goods sold", `− ${money(p.cogs)}`], ["Gross profit", money(p.gross_profit), true],
+    ["Operating expenses", `− ${money(p.operating_expenses)}`], ["Other income", money(p.other_income)], ["Other expenses", `− ${money(p.other_expenses)}`],
+  ];
+  const loss = p.net_profit < 0;
+  return (
+    <Card title={`Profit & loss (${name})`} icon={Activity} action={<DetailsLink href={href} label="View report" />} className="h-full">
+      <dl className="space-y-1 text-sm">
+        {lines.map(([k, v, bold]) => (
+          <div key={k} className={cn("flex justify-between gap-3 rounded-lg px-2 py-1.5", bold && "bg-primary/10 font-semibold")}>
+            <dt className={bold ? "text-foreground" : "text-muted"}>{k}</dt><dd className="tabular-nums text-foreground">{v}</dd>
+          </div>
+        ))}
+        <div className={cn("mt-2 flex items-center justify-between gap-3 rounded-lg px-3 py-2.5 font-semibold", loss ? "bg-(--error)/10 text-(--error)" : "bg-primary text-primary-foreground")}>
+          <dt>{loss ? "Net loss" : "Net profit"}{p.net_margin != null && <span className="ml-2 text-xs font-normal opacity-90">{p.net_margin}% margin</span>}</dt>
+          <dd className="tabular-nums">{money(p.net_profit)}</dd>
+        </div>
+      </dl>
+    </Card>
+  );
+}
+
+// ── Top 10 tables ────────────────────────────────────────────────────────────
+
+function Ranked({ head, rows, total, empty, label }: { head: { label: string; right?: boolean }[]; rows: ReactNode[][]; total?: ReactNode[]; empty: string; label: string }) {
+  if (!rows.length) return <p className="flex h-full min-h-32 items-center justify-center text-center text-sm text-muted">{empty}</p>;
+  return (
+    <div className="-mx-4 md:-mx-5">
+      <TableScroll label={label}>
+        <table className="w-full min-w-[360px] text-left">
+          <thead><tr>{head.map((h) => <th key={h.label} scope="col" className={h.right ? "text-right" : undefined}>{h.label}</th>)}</tr></thead>
+          <tbody>{rows.map((r, i) => <tr key={i}>{r.map((cell, j) => <td key={j} className={cn(j === 0 && "w-8 text-muted", head[j].right && "text-right tabular-nums")}>{cell}</td>)}</tr>)}</tbody>
+          {total && <tfoot><tr className="bg-primary/10 font-semibold">{total.map((cell, j) => <td key={j} className={cn("px-4 py-3", head[j].right && "text-right tabular-nums")}>{cell}</td>)}</tr></tfoot>}
+        </table>
+      </TableScroll>
+    </div>
+  );
+}
+
+function TopCustomers({ r, money }: { r: NonNullable<OverviewData["customer_relations"]>; money: Money }) {
+  const sum = r.top.reduce((a, t) => a + t.purchases, 0);
+  return (
+    <Card title="Top 10 customers" icon={Users} action={<DetailsLink href="/customers" label="View all" />} className="h-full">
+      <Ranked label="Top customers" empty="No named customers bought in this period."
+        head={[{ label: "#" }, { label: "Customer" }, { label: "Orders", right: true }, { label: "Sales", right: true }]}
+        rows={r.top.map((t, i) => [i + 1,
+          <Link key="n" href={`/customers/${t.id}`} className="font-medium text-foreground hover:text-accent hover:underline" title={t.overdue ? `${money(t.overdue)} overdue` : undefined}>
+            {t.name}{t.overdue ? <span className="ml-1.5 pesaa-badge pesaa-badge-error">Overdue</span> : null}
+          </Link>, t.orders.toLocaleString(), money(t.purchases)])}
+        total={["", "Total", r.top.reduce((a, t) => a + t.orders, 0).toLocaleString(), money(sum)]} />
+    </Card>
+  );
+}
+
+function TopProducts({ rows, money, reportQuery }: { rows: OverviewData["top_products"]; money: Money; reportQuery: string }) {
+  return (
+    <Card title="Top 10 products" icon={Package} action={<DetailsLink href={`/reports/sales?${reportQuery}`} label="View all" />} className="h-full">
+      <Ranked label="Top products" empty="No products sold in this period." head={[{ label: "#" }, { label: "Product" }, { label: "Qty", right: true }, { label: "Revenue", right: true }]}
+        rows={rows.map((p, i) => [i + 1, <span key="n" className="font-medium text-foreground">{p.name}</span>, p.quantity.toLocaleString(), money(p.revenue)])} />
+    </Card>
+  );
+}
+
+function Team({ rows, money, reportQuery }: { rows: NonNullable<OverviewData["team"]>; money: Money; reportQuery: string }) {
+  return (
+    <Card title="Team performance" icon={Trophy} action={<DetailsLink href={`/reports/salespeople?${reportQuery}`} label="View details" />} className="h-full">
+      <Ranked label="Team performance" empty="No sales by staff in this period." head={[{ label: "#" }, { label: "Staff" }, { label: "Sales", right: true }, { label: "Orders", right: true }]}
+        rows={rows.map((p, i) => [i + 1, <span key="n" className="font-medium text-foreground">{p.name}</span>, money(p.sales), p.orders.toLocaleString()])} />
+    </Card>
+  );
+}
+
+// ── Quick actions and business health ────────────────────────────────────────
+
+const QUICK = [
+  { label: "Record expense", href: "/expenses/list", icon: ReceiptText, need: "expenses:create" },
+  { label: "Record deposit", href: "/accounting/cash-bank", icon: Landmark, need: "banking:create" },
+  { label: "Record stock", href: "/inventory/stock", icon: Package, need: "items:update" },
+  { label: "Set sales target", href: "/sales/targets", icon: Target, need: "orders:read" },
+  { label: "Follow up debts", href: "/debts/receivables", icon: HandCoins, need: "accounts_receivable:read" },
+];
+
+/** Quick actions and the business health pill: "Healthy" when nothing needs attention, otherwise what does, with a link. */
+function ActionsBar({ o, money }: { o?: OverviewData; money: Money }) {
+  const { hasPermission } = useAuth();
+  const items = QUICK.filter((q) => hasPermission(q.need));
+  const first = o?.attention[0];
+  const healthy = !!o && o.attention.filter((a) => a.tone !== "info").length === 0;
+  return (
+    <section aria-label="Quick actions and business health" className="flex flex-wrap items-center gap-3 rounded-xl border border-border bg-card p-4 md:px-5">
+      {items.length > 0 && <h2 className="pesaa-card-title text-foreground">Quick actions</h2>}
+      <div className="flex flex-1 flex-wrap gap-2">
+        {items.map((q) => <Link key={q.label} href={q.href} className={cn(buttonVariants({ variant: "outline" }), "min-h-11 md:min-h-0")}><q.icon size={15} className="text-accent" aria-hidden />{q.label}</Link>)}
+      </div>
+      {o && (
+        <Link href={healthy || !first ? "/reports" : first.href} title={first ? (first.amount != null ? `${money(first.amount)} ${first.title}` : first.title) : undefined}
+          className={cn(buttonVariants({ variant: "outline" }), "min-h-11 gap-2 md:min-h-0")}>
+          <Activity size={15} className={healthy ? "text-(--success)" : "text-(--warning)"} aria-hidden />
+          <span className="text-muted">Business health</span>
+          <span className={cn("font-semibold", healthy ? "text-(--success)" : "text-(--warning)")}>
+            {healthy ? "Healthy" : `${o.attention.length} thing${o.attention.length === 1 ? "" : "s"} to check`}
+          </span>
+          <ChevronRight size={14} aria-hidden />
+        </Link>
+      )}
+    </section>
   );
 }
 
@@ -294,150 +338,81 @@ export function Overview() {
   const money: Money = (n) => (n === null || n === undefined ? "—" : formatMoney(Number(n), currency, { showCode: true }));
   const name = periodName(period);
   const prevName = previousName(period);
+  const reportQuery = `period=custom&from=${period.from}&to=${period.to}${branch ? `&branch=${branch}` : ""}`;
 
   const go = (next: Record<string, string>) => router.replace(`${pathname}?${new URLSearchParams(next).toString()}`, { scroll: false });
-  const pickPreset = (key: OverviewPeriod["key"]) => go({ period: key });
   const pickCustom = (v: PeriodValue) => {
     if (v.key === "custom" && v.from && v.to) go({ period: "custom", from: v.from, to: v.to });
     else if (PRESETS.some((p) => p.key === v.key)) go({ period: v.key });
   };
-
-  const sections = o ? visibleSections({
-    sales: o.headline.current.sales, hasMoney: !!mq.data && !!(mq.data.cash || mq.data.receivables || mq.data.payables || mq.data.stock),
-    topProducts: o.top_products, categories: o.categories, team: o.team, payments: o.payments, customers: o.customers, expenses: o.expenses,
-    attention: o.attention.length, latest: o.latest.length,
-  }) : null;
-  const show = (k: SectionKey) => !!sections?.show.includes(k);
-  const cmp = o?.headline.comparison?.has_data ? o.headline.comparison : null;
-  const sentence = o ? summarySentence({ name, previousName: prevName, hasPrevious: !!cmp, salesPercent: cmp?.changes.sales?.percent, profitPercent: cmp?.changes.net_profit?.percent ?? cmp?.changes.gross_profit?.percent, attention: o.attention.length }) : "";
-  const reportQuery = `period=custom&from=${period.from}&to=${period.to}${branch ? `&branch=${branch}` : ""}`;
-
-  const secondary = o && sections && (
-    <>
-      {show("categories") && o.categories && (
-        <Card title="Sales by category" sub={`Share of ${money(o.categories.total)}`} action={<DetailsLink href={`/reports/sales?${reportQuery}`} />}>
-          <Bars money={money} color={c.blue} empty="No sales in this period." rows={o.categories.rows.map((x, i, all) => ({ key: x.name, label: x.name, value: x.sales,
-            aside: `${shares(all.map((r) => r.sales).concat(Math.max(0, o.categories!.total - all.reduce((a, r) => a + r.sales, 0))))[i]}%` }))} />
-        </Card>
-      )}
-      {show("team") && o.team && (
-        <Card title="Sales team" sub="Who sold the most" action={<DetailsLink href={`/reports/salespeople?${reportQuery}`} label="Team performance" />}>
-          <Bars money={money} color={c.muted} empty="No sales by staff in this period." rows={o.team.map((p) => ({ key: p.name, label: p.name, value: p.sales, aside: `${p.orders} sale${p.orders === 1 ? "" : "s"}` }))} />
-        </Card>
-      )}
-      {show("customers") && o.customers && <Customers p={o.customers} money={money} name={name} />}
-      {show("expenses") && o.expenses && (
-        <Card title="Where the money went" sub={`Expenses ${money(o.expenses.total)}`} action={<DetailsLink href={`/expenses/list?from=${period.from}&to=${period.to}`} label="Expenses" />}>
-          <Bars money={money} color={c.expenses} empty="No approved expenses in this period." rows={o.expenses.rows.map((x, i, all) => ({ key: x.name, label: x.name, value: x.amount,
-            aside: `${shares(all.map((r) => r.amount).concat(Math.max(0, o.expenses!.total - all.reduce((a, r) => a + r.amount, 0))))[i]}%` }))} />
-        </Card>
-      )}
-    </>
-  );
+  const today = new Date().toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
+  const scope = branch ? "your branch is" : "your business is";
+  const when = period.key === "today" ? "today" : period.key === "custom" ? `from ${SHORT(period.from)} to ${SHORT(period.to)}` : name.toLowerCase().startsWith("this") ? name.toLowerCase() : `in ${name}`;
+  const empty = !!o && o.headline.current.sales === 0 && !(o.expenses?.rows.length);
 
   return (
-    <div className="min-w-0 space-y-6 md:space-y-8">
-      {/* 1. Header */}
-      <header className="flex flex-wrap items-start justify-between gap-4">
+    <div className="min-w-0 space-y-4 md:space-y-5">
+      {/* Header: welcome, how the period reads, period and branch */}
+      <header className="flex flex-wrap items-start justify-between gap-3 pesaa-responsive-toolbar">
         <div className="min-w-0">
           <h1 className="pesaa-page-title text-foreground">{greeting()}{user?.tenantName ? <span className="hidden sm:inline">, {user.tenantName}</span> : null}</h1>
-          <p className="mt-1 text-sm text-muted" aria-live="polite">{q.isLoading ? " " : sentence}</p>
+          <p className="mt-1 text-sm text-muted">Here&apos;s how {scope} performing {when}, {today}.</p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <div role="group" aria-label="Period" className="hidden rounded-lg border border-border bg-card p-1 md:inline-flex">
+          <div role="group" aria-label="Period" className="hidden rounded-lg border border-border bg-card p-1 lg:inline-flex">
             {PRESETS.map((p) => (
-              <button key={p.key} type="button" aria-pressed={period.key === p.key} onClick={() => pickPreset(p.key)}
+              <button key={p.key} type="button" aria-pressed={period.key === p.key} onClick={() => go({ period: p.key })}
                 className={cn("h-8 rounded-md px-3 text-sm font-medium transition-colors focus-visible:outline-2 focus-visible:outline-accent",
                   period.key === p.key ? "bg-primary text-primary-foreground" : "text-foreground hover:bg-surface")}>{p.label}</button>
             ))}
           </div>
-          <PeriodFilter value={{ key: period.key === "custom" ? "custom" : period.key, from: period.from, to: period.to }} onChange={pickCustom}
-            label="Period" clearable={false} className={cn(period.key !== "custom" && "md:[&>button]:text-muted")} />
+          <PeriodFilter value={{ key: period.key === "custom" ? "custom" : period.key, from: period.from, to: period.to }} onChange={pickCustom} label="Period" clearable={false} />
           <BranchPicker />
         </div>
       </header>
 
       {q.isError && !o && <LoadError title="Could not load this period" error={q.error} onRetry={() => void q.refetch()} />}
 
-      {/* 2. How the business did */}
-      {q.isLoading ? <Skeleton className="h-36" label="Loading how the business did" /> : o && <Headline o={o} money={money} name={name} prevName={prevName} c={c} />}
-
-      {/* One friendly empty state when nothing happened in the period */}
-      {o && sections?.empty && (
-        <Card label="Nothing in this period">
-          <div className="flex flex-col items-center gap-3 px-4 py-10 text-center">
-            <Building2 size={24} className="text-muted" aria-hidden />
-            <p className="pesaa-card-title text-foreground">No sales or expenses in {name.toLowerCase().startsWith("this") || name === "Today" ? name.toLowerCase() : name} yet</p>
-            <p className="text-sm text-muted">{o.last_sale_at ? `The last sale was on ${saleTime(o.last_sale_at, o.timezone)}.` : "Sales will show here as soon as you make the first one."}</p>
-            {o.last_sale_at
-              ? <button type="button" onClick={() => go({ period: "custom", from: o.chart.previous_from, to: o.chart.previous_to })} className={buttonVariants({ variant: "outline" })}>See {prevName ?? "the previous period"}</button>
-              : <Link href="/pos" className={buttonVariants({ variant: "default" })}>Open POS</Link>}
-          </div>
-        </Card>
+      {/* Inventory beside the six headline figures */}
+      {q.isLoading ? (
+        <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,3fr)]"><Skeleton className="h-72" label="Loading inventory" /><Skeleton className="h-72" label="Loading the business figures" /></div>
+      ) : o && (
+        <div className={cn("grid gap-4", mq.data?.stock && "lg:grid-cols-[minmax(0,1fr)_minmax(0,3fr)]")}>
+          {mq.data?.stock && <InventoryCard s={mq.data.stock} money={money} currency={currency} />}
+          <Headline o={o} m={mq.data} money={money} prevName={prevName} c={c} reportQuery={reportQuery} />
+        </div>
       )}
 
-      {/* 3. Sales by day + Needs your attention */}
-      <div className={cn("grid gap-4 md:gap-6", show("chart") && "lg:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]")}>
-        {q.isLoading ? <Skeleton className="h-96" label="Loading sales chart" /> : o && show("chart") && (
-          <div className="order-2 lg:order-1"><SalesChart o={o} money={money} name={name} prevName={prevName} c={c} reportHref={`/reports/sales?${reportQuery}`} /></div>
-        )}
-        <div className="order-1 lg:order-2"><Attention items={o?.attention} money={money} loading={q.isLoading} /></div>
-      </div>
-
-      {/* 4. Where the money is · today */}
-      {mq.isLoading ? <Skeleton className="h-64" label="Loading where the money is" />
-        : mq.isError ? <LoadError title="Could not load where the money is" error={mq.error} onRetry={() => void mq.refetch()} />
-        : mq.data && <MoneyTiles m={mq.data} money={money} currency={currency} />}
-
-      {/* 5. What sold, who sold it, where money went */}
-      {o && sections && !sections.empty && (show("topProducts") || show("payments") || secondary) && (
-        <section aria-labelledby="sold-h" className="space-y-3">
-          <Eyebrow><span id="sold-h">What sold, who sold it, where money went</span></Eyebrow>
-          <div className="grid gap-4 md:grid-cols-2 md:gap-6 xl:grid-cols-3">
-            {show("topProducts") && (
-              <Card title="Top products" sub="By revenue" action={<DetailsLink href={`/reports/sales?${reportQuery}`} label="All products" />}>
-                <Bars money={money} empty="No products sold in this period." rows={o.top_products.map((p) => ({ key: p.name, label: p.name, value: p.revenue, aside: `${p.quantity.toLocaleString()} sold` }))} />
-              </Card>
-            )}
-            {show("payments") && <PaymentMix p={o.payments} c={c} />}
-            <div className="contents max-md:hidden">{secondary}</div>
-          </div>
-          {/* On a phone the other cards fold away below the two that matter most. */}
-          <details className="group rounded-xl border border-border bg-card md:hidden">
-            <summary className="flex min-h-11 cursor-pointer items-center justify-between px-4 text-sm font-medium text-foreground">More: categories, team, customers, expenses</summary>
-            <div className="space-y-4 p-4 pt-0">{secondary}</div>
-          </details>
+      {/* Nothing in the period: one friendly note instead of empty charts and tables */}
+      {o && empty && (
+        <section aria-label="Nothing in this period" className="flex flex-col items-center gap-3 rounded-xl border border-dashed border-border bg-card px-4 py-10 text-center">
+          <p className="pesaa-card-title text-foreground">No sales or expenses {when} yet</p>
+          <p className="text-sm text-muted">{o.last_sale_at ? `The last sale was on ${saleTime(o.last_sale_at, o.timezone)}.` : "Sales will show here as soon as you make the first one."}</p>
+          {o.last_sale_at
+            ? <button type="button" onClick={() => go({ period: "custom", from: o.chart.previous_from, to: o.chart.previous_to })} className={buttonVariants({ variant: "outline" })}>See {prevName ?? "the previous period"}</button>
+            : <Link href="/pos" className={buttonVariants({ variant: "default" })}>Open POS</Link>}
         </section>
       )}
-      {o && sections?.empty && show("expenses") && <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">{secondary}</div>}
 
-      {/* 6. Latest sales */}
-      {o && show("latest") && (
-        <Card title="Latest sales" sub={`Last ${o.latest.length} ${branch ? "in this branch" : "across all branches"}`} action={<DetailsLink href="/sales/orders" label="All sales" />}>
-          <div className="-mx-4 md:-mx-6">
-            <TableWrap>
-              <table className="w-full min-w-[640px] text-left">
-                <thead><tr>
-                  <th scope="col">Customer</th><th scope="col">Order</th><th scope="col">Paid by</th>
-                  <th scope="col" className="text-right">Items</th><th scope="col" className="text-right">Total</th><th scope="col" className="text-right">When</th>
-                </tr></thead>
-                <tbody>
-                  {o.latest.map((s) => (
-                    <tr key={s.id}>
-                      <td className="font-medium text-foreground">{s.customer ?? "Walk-in"}</td>
-                      <td><Link href={`/sales/orders/${s.id}`} className="font-mono text-accent hover:underline">{s.order_number}</Link></td>
-                      <td className="text-muted">{s.paid_by ? s.paid_by.replace(/_/g, " ").replace(/^\w/, (x) => x.toUpperCase()) : "—"}</td>
-                      <td className="text-right tabular-nums">{s.items}</td>
-                      <td className="text-right font-semibold tabular-nums">{money(s.total)}</td>
-                      <td className="text-right text-muted">{saleTime(s.ordered_at, o.timezone)}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </TableWrap>
-          </div>
-        </Card>
+      {/* Revenue vs expenses · net profit trend · profit & loss */}
+      {q.isLoading ? <Skeleton className="h-80" label="Loading charts" /> : o && !empty && (
+        <div className={cn("grid gap-4 lg:grid-cols-2", o.profit && "xl:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)_minmax(0,1fr)]")}>
+          <RevenueExpenses o={o} money={money} c={c} />
+          <ProfitTrend o={o} money={money} c={c} />
+          {o.profit && <ProfitLoss p={o.profit} money={money} name={name} href={`/accounting/reports?report=income-statement&from=${period.from}&to=${period.to}`} />}
+        </div>
       )}
+
+      {/* Top 10 customers · products · team */}
+      {o && !empty && (
+        <div className="grid gap-4 lg:grid-cols-2 xl:grid-cols-3">
+          {o.customer_relations && <TopCustomers r={o.customer_relations} money={money} />}
+          <TopProducts rows={o.top_products} money={money} reportQuery={reportQuery} />
+          {o.team && <Team rows={o.team} money={money} reportQuery={reportQuery} />}
+        </div>
+      )}
+
+      <ActionsBar o={o} money={money} />
     </div>
   );
 }

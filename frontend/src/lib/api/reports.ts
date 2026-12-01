@@ -117,7 +117,7 @@ export interface DebtTotals { outstanding: Money; overdue: Money; count: number;
 export interface CashKindTotal { total: number; accounts: { id: string; code: string; name: string; balance: number }[] }
 export interface MoneyPosition {
   as_of: string; currency: string; branch_id: string | null; branches: number;
-  cash: null | { cash_in_hand: CashKindTotal; mobile_money: CashKindTotal; bank: CashKindTotal; total: number };
+  cash: null | { cash_in_hand: CashKindTotal; mobile_money: CashKindTotal; bank: CashKindTotal; total: number; obligations: CashKindTotal | null };
   receivables: null | { total: number; overdue: number; overdue_parties: number; oldest_overdue_days: number | null };
   payables: null | { total: number; overdue: number; overdue_parties: number; oldest_overdue_days: number | null; due_7_days: number; due_7_days_count: number };
   stock: null | { value: number; products: number; out: number; low: number; out_names: string[] };
@@ -139,5 +139,10 @@ export interface OverviewData {
   payments: { sales: number; methods: { method: "cash" | "momo" | "bank" | "card" | "credit" | "other"; amount: number }[] };
   customers: null | { bought: number; new: number; came_back: number; walk_ins: number; biggest: { name: string; orders: number; sales: number } | null };
   expenses: null | { total: number; count: number; rows: { name: string; amount: number }[] };
-  latest: { id: string; order_number: string; paid_by: string | null; ordered_at: string | null; total: number; customer: string | null; items: number }[];
+  latest: { id: string; order_number: string; paid_by: string | null; ordered_at: string | null; total: number; customer: string | null; items: number; branch: string | null }[];
+  customer_relations: null | { total: number; new: number; bought: number; returning: number; with_balance: number | null; receivables: number | null;
+    top: { id: string; name: string; purchases: number; orders: number; owed: number | null; overdue: number | null; last_purchase: string | null }[] };
+  suppliers: null | { total: number; purchases: number; payables: number | null; overdue: number | null;
+    top: { id: string; name: string; purchases: number; orders: number; owed: number | null; paid: number | null; overdue: number | null; last_purchase: string | null }[] };
+  profit: null | { revenue: number; cogs: number; gross_profit: number; operating_expenses: number; other_income: number; other_expenses: number; net_profit: number; net_margin: number | null };
 }
