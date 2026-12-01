@@ -41,7 +41,7 @@ export function BranchProfitability({ section, loading, money, pnlHref, note }: 
         <StatCard label="Total costs" icon={Receipt} color="#d97706" value={money(costs)} hint="Goods sold + expenses" />
         <StatCard label={net < 0 ? "Net loss" : "Net profit"} icon={net < 0 ? TrendingDown : TrendingUp} tone={net < 0 ? "danger" : "default"} value={money(p.net_profit)}
           hint={`Previous period ${money(prev)}`} />
-        <StatCard label="Net margin" icon={TrendingUp} value={p.net_margin_pct != null ? `${p.net_margin_pct}%` : "—"} hint={p.net_margin_pct == null ? "No revenue in this period" : "Net profit ÷ revenue"} />
+        <StatCard label="Gross profit" icon={TrendingUp} color="#0f766e" value={money(p.gross_profit)} hint="Revenue − cost of goods sold" />
       </div>
       <div className="rounded-xl border border-border bg-card">
         <div className="flex items-center justify-between gap-2 border-b border-border px-4 py-3">

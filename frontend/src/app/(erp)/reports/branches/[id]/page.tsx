@@ -11,6 +11,7 @@ import { Button } from "@/components/ui/Button";
 import type { BranchDashboard } from "@/lib/api/reports";
 import { confirmWorkspaceChange } from "@/lib/unsavedChanges";
 import { BranchProfitability } from "@/components/reports/BranchProfitability";
+import { BusinessHighlights } from "@/components/reports/BusinessHighlights";
 import { ReportExport } from "@/components/reports/ReportExport";
 import { PeriodFilter } from "@/components/ui/PeriodFilter";
 import { Pagination } from "@/components/ui/Pagination";
@@ -142,7 +143,7 @@ export default function ReportBranchPage({ params }: { params: Promise<{ id: str
   }
 
   const data = report.data;
-  const money = (v: string | number) => formatMoney(Number(v), data?.currency ?? "RWF");
+  const money = (v: string | number | null | undefined) => (v === null || v === undefined ? "—" : formatMoney(Number(v), data?.currency ?? "RWF"));
   const t = data?.totals;
   const loading = report.isLoading;
   type Ok<K extends "cash" | "debts"> = Extract<BranchDashboard[K], { status: "ok" }>;
@@ -185,9 +186,13 @@ export default function ReportBranchPage({ params }: { params: Promise<{ id: str
 
       {report.error && <p role="alert" className="rounded-lg border border-red-500/30 bg-red-500/10 px-3 py-2 text-sm text-red-700 dark:text-red-400">{(report.error as Error).message || "Report unavailable. Check your permissions and branch access."}</p>}
 
+      {/* The numbers an owner looks at first, the same as Business reports for this branch, with charts of the period */}
+      <BusinessHighlights branchId={id} from={range.from} to={range.to} money={money} cash={cash ? cash.total : null} receivable={debts?.receivable ?? null} positionLoading={profit.isLoading} />
+
       {/* Summary in business terms: the period's revenue and receipts, its expenses and credit, and the branch's position today */}
       {(loading || t) && (
         <section className="space-y-5">
+          <h2 className="text-sm font-bold text-foreground">Money in and out</h2>
           <div className="grid gap-5 lg:grid-cols-2">
             <Group title="Revenue & receipts · this period">
               <StatCard label="Sales revenue" icon={ShoppingCart} loading={loading} value={t ? money(t.sales) : "—"} hint="VAT included" />

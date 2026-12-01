@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import {
-  AlertTriangle, ArrowDownRight, ArrowUpRight, Banknote, BarChart3, Boxes, Building2, ChevronRight, Coins, FileText, HandCoins, Landmark,
+  AlertTriangle, Banknote, BarChart3, Boxes, Building2, ChevronRight, Coins, FileText, HandCoins, Landmark,
   MapPin, Package, PiggyBank, Receipt, RefreshCw, ShoppingCart, Smartphone, TrendingUp, Truck, Wallet,
 } from "lucide-react";
 import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from "@/components/charts/lazy";
@@ -34,12 +34,6 @@ const n = (v: string | number | null | undefined) => Number(v ?? 0);
 function why(d: Data | undefined, k: keyof Data): string | undefined {
   const s = d ? (d[k] as { status: string }).status : undefined;
   return s === "no_access" ? "Not available for your account" : s === "off" ? "Module is turned off" : s === "error" ? "Couldn't load. Refresh to retry" : s === "unavailable" ? "Not available for this branch" : undefined;
-}
-
-function Change({ percent }: { percent: number | null | undefined }) {
-  if (percent == null) return null;
-  const up = percent >= 0;
-  return <span className={`inline-flex items-center gap-0.5 font-semibold ${up ? "text-emerald-600 dark:text-emerald-400" : "text-red-600 dark:text-red-400"}`}>{up ? <ArrowUpRight size={11} /> : <ArrowDownRight size={11} />}{Math.abs(percent)}%</span>;
 }
 
 function Section({ title, sub, children }: { title: string; sub?: string; children: React.ReactNode }) {
@@ -164,16 +158,8 @@ export function BranchDashboard({ branchId }: { branchId: string }) {
             hint={expenses ? (expenses.categories[0] ? `Most: ${expenses.categories[0].name}` : "None recorded") : why(d, "expenses")} />
           <StatCard label={net != null && net < 0 ? "Loss" : "Net profit"} icon={TrendingUp} loading={loading} tone={net != null && net < 0 ? "danger" : "default"}
             value={profit ? money(profit.net_profit) : "—"} href={profit ? `/accounting/reports?report=income-statement&${period}` : undefined}
-            hint={profit ? (profit.net_margin_pct != null ? `${profit.net_margin_pct}% margin` : "From posted journals") : why(d, "profit")} />
+            hint={profit ? "From posted journals" : why(d, "profit")} />
         </div>
-        {sales && Object.keys(sales.previous).length > 0 && (
-          <p className="flex flex-wrap items-center gap-x-3 gap-y-1 px-1 text-[11.5px] text-muted">
-            <span>Compared with the previous {range.label.toLowerCase().includes("month") ? "period" : "period of the same length"}:</span>
-            <span>Sales <Change percent={sales.previous.sales?.percent} /></span>
-            <span>Number of sales <Change percent={sales.previous.orders?.percent} /></span>
-            <span>Average sale <Change percent={sales.previous.average_order?.percent} /></span>
-          </p>
-        )}
       </Section>
 
       {/* 2. Assets and cash position (today) */}
