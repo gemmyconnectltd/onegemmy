@@ -166,7 +166,8 @@ export const useCreateProduct = mutation((d: object) => inventoryApi.createProdu
 export const useBulkCreateProducts = mutation((items: object[]) => inventoryApi.bulkCreateProducts(items), [[...PRODUCTS], [...VALUATION], ["accounting", "reports"]]);
 export const useUpdateProduct = mutation(({ id, data }: { id: string; data: object }) => inventoryApi.updateProduct(id, data), [[...PRODUCTS], [...VALUATION], ["accounting", "reports"], ["accounting", "transactions"]]);
 export const useDeleteProduct = mutation((id: string) => inventoryApi.deleteProduct(id), [[...PRODUCTS], [...VALUATION], ["accounting", "reports"]]);
-export const useRestockProduct = mutation(({ id, data }: { id: string; data: { qty: number; mode: string; reason?: string; notes?: string } }) => inventoryApi.restockProduct(id, data), [[...PRODUCTS], [...VALUATION], ["accounting", "reports"], ["accounting", "transactions"]]);
+export const useRestockProduct = mutation(({ id, data }: { id: string; data: { qty: number; mode: string; reason?: string; notes?: string; warehouse_id?: string } }) => inventoryApi.restockProduct(id, data),
+  [[...PRODUCTS], [...VALUATION], ["accounting", "reports"], ["accounting", "transactions"], ["inventory", "warehouses"], ["inventory", "stock-by-warehouse"], ["inventory", "branches"]]);
 // Branch prices (only businesses Pesaa switched it on for; everyone else gets 403 and never sees the screens).
 const BRANCH_PRICES = ["inventory", "branch-prices"] as const;
 export const useProductBranches = (id: string | undefined, opts?: QueryOpts) =>
@@ -189,7 +190,8 @@ export const useUploadProductImage = mutation(({ id, file }: { id: string; file:
 
 export const useCreateVariant = mutation(({ productId, data }: { productId: string; data: object }) => inventoryApi.createVariant(productId, data), [[...PRODUCTS], [...VARIANTS], [...VALUATION]]);
 export const useUpdateVariant = mutation(({ productId, id, data }: { productId: string; id: string; data: object }) => inventoryApi.updateVariant(productId, id, data), [[...PRODUCTS], [...VARIANTS], [...VALUATION]]);
-export const useRestockVariant = mutation(({ productId, id, data }: { productId: string; id: string; data: { qty: number; mode: string } }) => inventoryApi.restockVariant(productId, id, data), [[...PRODUCTS], [...VARIANTS], [...VALUATION]]);
+export const useRestockVariant = mutation(({ productId, id, data }: { productId: string; id: string; data: { qty: number; mode: string; warehouse_id?: string } }) => inventoryApi.restockVariant(productId, id, data),
+  [[...PRODUCTS], [...VARIANTS], [...VALUATION], ["inventory", "warehouses"], ["inventory", "stock-by-warehouse"], ["inventory", "branches"]]);
 export const useDeleteVariant = mutation(({ productId, id }: { productId: string; id: string }) => inventoryApi.deleteVariant(productId, id), [[...PRODUCTS], [...VARIANTS], [...VALUATION]]);
 
 export const useCreateCategory = mutation((d: object) => inventoryApi.createCategory(d), [[...CATEGORIES], [...VALUATION]]);

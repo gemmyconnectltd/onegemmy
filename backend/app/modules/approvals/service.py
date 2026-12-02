@@ -221,14 +221,29 @@ async def _apply(db: AsyncSession, request: ApprovalRequest) -> None:
             variant_id=str(variant.id) if variant else None, approval_id=str(request.id),
             actor_id=request.decided_by, actor_name=request.decided_by_name)
     elif request.kind == "stock_adjustment":
+        from app.modules.inventory.service.product import (
+            _where,
+            record_product_change,
+            stock_target,
+        )
+        from app.modules.inventory.service.stock_ledger import has_warehouses
         target = variant if variant is not None else product
-        old_values = {"stock": target.stock}
-        set_reason("adjustment", reference_type="approval", reference_id=request.id, note="Approved stock adjustment")
-        target.stock = Decimal(str(payload["new_stock"]))
-        from app.modules.inventory.service.product import record_product_change
-        await record_product_change(db, product, "product.adjusted", old_values, {"stock": target.stock},
+        old_values, where = {"stock": target.stock}, {}
+        place = None
+        if request.branch_id is not None and await has_warehouses(db, request.tenant_id):
+            # The count was for one branch: only that branch's stock becomes the new figure, never the company total.
+            wid = uuid.UUID(str(payload["warehouse_id"])) if payload.get("warehouse_id") else None
+            held, after, total, place = await stock_target(db, request.tenant_id, request.branch_id, (product.id, variant.id if variant else None),
+                                                           "adjust", float(payload["new_stock"]), target.stock, wid)
+            old_values, new_values, where = {"stock": held}, {"stock": after}, await _where(db, place)
+        else:
+            total = Decimal(str(payload["new_stock"]))
+            new_values = {"stock": total}
+        set_reason("adjustment", reference_type="approval", reference_id=request.id, note="Approved stock adjustment", warehouse_id=place)
+        target.stock = total
+        await record_product_change(db, product, "product.adjusted", old_values, new_values,
             variant_id=str(variant.id) if variant else None, approval_id=str(request.id),
-            actor_id=request.decided_by, actor_name=request.decided_by_name)
+            actor_id=request.decided_by, actor_name=request.decided_by_name, **where)
     await db.flush()
 
 

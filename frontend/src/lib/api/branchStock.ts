@@ -30,7 +30,7 @@ export interface BranchColumns { branches: { id: string | null; name: string }[]
 export type ProductsPerBranch = PaginatedResponse<ProductWithBranches>["data"] & { summary?: { branches: BranchColumns | null } };
 
 export interface ProductBranchStock {
-  branch_id: string | null; name: string; shared: boolean; warehouses: { id: string; name: string }[];
+  branch_id: string | null; name: string; shared: boolean; warehouses: { id: string; name: string; on_hand?: number; active?: boolean }[];
   on_hand: number; reorder_level: number; own_reorder_level: boolean; status: "ok" | "low" | "out";
   value_cost: number; value_retail: number | null; in_transit: number; last_movement: string | null; is_sold: boolean; editable: boolean;
 }

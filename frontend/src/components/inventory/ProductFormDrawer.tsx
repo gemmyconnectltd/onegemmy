@@ -58,6 +58,10 @@ interface ProductFormDrawerProps {
   /** Formats an amount in the business currency, for the import confirmation. */
   money?: (value: number) => string;
   color?: string;
+  /** Editing: stock is shown, not changed here. Quantities change with Adjust stock, for one branch and warehouse. */
+  stockNote?: string;
+  /** A branch user's minimum is their own branch's reorder level. */
+  minStockLabel?: string;
 }
 
 function toForm(initial?: ProductFormValues | null) {
@@ -112,7 +116,7 @@ function parseForm(f: Record<string, string>): ProductFormValues {
 
 // ── Single form ──────────────────────────────────────────────────────────────
 
-function SingleForm({ initial, onClose, onSubmit, color }: { initial?: ProductFormValues | null; onClose: () => void; onSubmit: (v: ProductFormValues, imageFile?: File) => Promise<void>; color?: string }) {
+function SingleForm({ initial, onClose, onSubmit, color, stockNote, minStockLabel }: { initial?: ProductFormValues | null; onClose: () => void; onSubmit: (v: ProductFormValues, imageFile?: File) => Promise<void>; color?: string; stockNote?: string; minStockLabel?: string }) {
   const vatSummary = useProductVatSummary();
   const canClassify = vatSummary.data?.can_classify ?? false;
   const [form, setForm] = useState(() => toForm(initial));
@@ -279,10 +283,10 @@ function SingleForm({ initial, onClose, onSubmit, color }: { initial?: ProductFo
           </Field>
         </div>
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-          <Field label="Stock" required>
-            <Input type="number" min="0" value={form.stock} onChange={(e) => set("stock", e.target.value)} placeholder="0" />
+          <Field label="Stock" required={!stockNote} hint={stockNote}>
+            <Input type="number" min="0" value={form.stock} onChange={(e) => set("stock", e.target.value)} placeholder="0" readOnly={!!stockNote} aria-readonly={!!stockNote} className={stockNote ? "bg-surface text-muted" : undefined} />
           </Field>
-          <Field label="Min stock" required>
+          <Field label={minStockLabel ?? "Min stock"} required>
             <Input type="number" min="0" value={form.minStock} onChange={(e) => set("minStock", e.target.value)} placeholder="0" />
           </Field>
         </div>
@@ -401,8 +405,8 @@ function BulkImport({ onClose, onBulkSubmit, money, color }: { onClose: () => vo
 
 // ── Public component ─────────────────────────────────────────────────────────
 
-export function ProductFormDrawer({ open, mode = "single", onClose, initial, onSubmit, onBulkSubmit, money = (v) => v.toLocaleString(), color }: ProductFormDrawerProps) {
+export function ProductFormDrawer({ open, mode = "single", onClose, initial, onSubmit, onBulkSubmit, money = (v) => v.toLocaleString(), color, stockNote, minStockLabel }: ProductFormDrawerProps) {
   if (!open) return null;
   if (mode === "bulk") return <BulkImport onClose={onClose} onBulkSubmit={onBulkSubmit ?? (() => {})} money={money} color={color} />;
-  return <SingleForm initial={initial} onClose={onClose} onSubmit={onSubmit} color={color} />;
+  return <SingleForm initial={initial} onClose={onClose} onSubmit={onSubmit} color={color} stockNote={stockNote} minStockLabel={minStockLabel} />;
 }

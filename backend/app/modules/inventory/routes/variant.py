@@ -61,7 +61,7 @@ async def update_variant(product_id: uuid.UUID, id: uuid.UUID, data: VariantUpda
 async def restock_variant(product_id: uuid.UUID, id: uuid.UUID, data: RestockRequest, db: DbSession, current_user: CurrentUser, active_branch: ActiveBranchId):
     _require_tenant(current_user.tenant_id)
     obj = await service.restock_variant(db, current_user.tenant_id, product_id, id, data.qty, data.mode, actor=current_user, reason=data.reason, notes=data.notes,
-                                        branch_id=active_branch)
+                                        branch_id=active_branch, warehouse_id=data.warehouse_id)
     return success_response(data=obj.model_dump(), message="Variant stock updated")
 
 

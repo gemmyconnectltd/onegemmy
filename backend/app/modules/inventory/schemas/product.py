@@ -183,6 +183,7 @@ class ProductUpdate(BaseModel):
 class RestockRequest(BaseModel):
     qty: float = Field(ge=0, allow_inf_nan=False)
     mode: Literal["restock", "adjust"] = "restock"  # "restock" | "adjust"
+    warehouse_id: uuid.UUID | None = None  # with warehouses: which of the branch's warehouses the count or delivery is for
     reason: str | None = None
     notes: str | None = None
 

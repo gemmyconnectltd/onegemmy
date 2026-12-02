@@ -3,10 +3,11 @@
 import { useState } from "react";
 import { PackagePlus, SlidersHorizontal, XCircle } from "lucide-react";
 import { Drawer } from "@/components/ui/Drawer";
-import { Field, Input, Textarea, FormFooter } from "@/components/ui/Form";
+import { Field, Input, Select, Textarea, FormFooter } from "@/components/ui/Form";
 import { Button } from "@/components/ui/Button";
 import { SelectWithOther } from "@/components/ui/SelectWithOther";
 import { useAuth } from "@/lib/auth";
+import { useProductStockByBranch } from "@/lib/api/hooks";
 
 export type RestockMode = "restock" | "adjust";
 
@@ -16,10 +17,30 @@ export interface RestockValues {
   reason: string;
   notes: string;
   newStock?: number;
+  /** With warehouses: the branch warehouse the count or delivery is for. */
+  warehouseId?: string;
+}
+
+export interface StockPlace { id: string; label: string; onHand?: number }
+
+/** Where a stock change may go. Branches are isolated: in a branch, only that branch's own warehouses (a branch user can only ever
+ *  select their own); on "All branches", every branch's, labelled with the branch. `uses` is false for a business without
+ *  warehouses, which keeps one company-wide figure. */
+export function useStockPlaces(productId: string | undefined, enabled: boolean) {
+  const { activeBranchId } = useAuth();
+  const q = useProductStockByBranch(productId, { enabled: enabled && !!productId });
+  const uses = !!q.data?.uses_warehouses;
+  const places: StockPlace[] = uses ? (q.data?.items ?? [])
+    .filter((row) => !row.shared && row.editable && (!activeBranchId || row.branch_id === activeBranchId))
+    .flatMap((row) => row.warehouses.filter((w) => w.active !== false)
+      .map((w) => ({ id: w.id, label: activeBranchId ? w.name : `${row.name} · ${w.name}`, onHand: w.on_hand }))) : [];
+  return { loading: !!productId && q.isLoading, uses, places };
 }
 
 interface RestockDrawerProps {
   open: boolean;
+  /** Lets the form offer the branch's warehouses and show what each holds. */
+  productId?: string;
   onClose: () => void;
   productName: string;
   currentStock: number;
@@ -31,21 +52,25 @@ interface RestockDrawerProps {
 const RESTOCK_REASONS = ["Purchase from supplier", "Return from customer", "Found in warehouse", "Other"];
 const ADJUST_REASONS  = ["Damaged goods", "Theft / loss", "Miscounted", "Expired", "Other"];
 
-export function RestockDrawer({ open, onClose, productName, currentStock, onSubmit, color, initialMode = "restock" }: RestockDrawerProps) {
+export function RestockDrawer({ open, onClose, productId, productName, currentStock, onSubmit, color, initialMode = "restock" }: RestockDrawerProps) {
   const [mode, setMode]         = useState<RestockMode>(initialMode);
   const [qty, setQty]           = useState("");
   const [reason, setReason]     = useState(initialMode === "adjust" ? ADJUST_REASONS[0] : RESTOCK_REASONS[0]);
   const [notes, setNotes]       = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [error, setError]       = useState<string | null>(null);
-  // The change applies to the branch picked in the switcher (its own warehouse), or to the company total on "All branches".
-  const { activeBranchId } = useAuth();
-  const scope = activeBranchId ? "in this branch" : "in all branches";
+  const { uses, places, loading } = useStockPlaces(productId, open);
+  const [placeId, setPlaceId] = useState("");
+  const chosen = placeId || (places.length === 1 ? places[0].id : "");
+  const place = places.find((p) => p.id === chosen);
+  // With warehouses the count is for one warehouse of the branch; without, the business keeps one company-wide figure.
+  const current = uses ? (place?.onHand ?? 0) : currentStock;
+  const scope = uses ? (place ? `in ${place.label}` : "") : "";
 
   const qtyNum   = Number(qty);
-  const newStock = mode === "restock" ? currentStock + qtyNum : qtyNum;
-  const diff     = newStock - currentStock;
-  const valid    = qty.trim() !== "" && qtyNum >= 0 && (mode === "restock" ? qtyNum > 0 : true);
+  const newStock = mode === "restock" ? current + qtyNum : qtyNum;
+  const diff     = newStock - current;
+  const valid    = qty.trim() !== "" && qtyNum >= 0 && (mode === "restock" ? qtyNum > 0 : true) && (!uses || !!place);
 
   const reset = () => {
     setQty(""); setNotes(""); setError(null);
@@ -60,7 +85,7 @@ export function RestockDrawer({ open, onClose, productName, currentStock, onSubm
     setError(null);
     setSubmitting(true);
     try {
-      await onSubmit({ mode, qty: qtyNum, reason, notes, newStock });
+      await onSubmit({ mode, qty: qtyNum, reason, notes, newStock, warehouseId: uses ? place?.id : undefined });
       reset();
       onClose();
     } catch (err: unknown) {
@@ -128,10 +153,23 @@ export function RestockDrawer({ open, onClose, productName, currentStock, onSubm
           ))}
         </div>
 
+        {/* Which warehouse of the branch: asked only when the branch has more than one */}
+        {uses && places.length > 1 && (
+          <Field label="Warehouse" required>
+            <Select value={chosen} onChange={(e) => { setPlaceId(e.target.value); setError(null); }}>
+              <option value="">Choose a warehouse…</option>
+              {places.map((p) => <option key={p.id} value={p.id}>{p.label}{p.onHand != null ? ` (${p.onHand} in stock)` : ""}</option>)}
+            </Select>
+          </Field>
+        )}
+        {uses && !loading && places.length === 0 && (
+          <p role="alert" className="rounded-lg border border-(--warning)/30 bg-(--warning)/10 px-3 py-2 text-sm text-foreground">This branch has no warehouse of its own yet. Add one under Inventory › Warehouses first.</p>
+        )}
+
         {/* Current stock info */}
-        <div className="bg-surface rounded-lg px-4 py-3 flex items-center justify-between">
+        <div className="bg-surface rounded-lg px-4 py-3 flex items-center justify-between gap-3">
           <span className="text-xs text-muted font-medium">Current stock {scope}</span>
-          <span className="text-sm font-bold text-foreground tabular-nums">{currentStock} units</span>
+          <span className="text-sm font-bold text-foreground tabular-nums">{uses && !place ? "—" : `${current} units`}</span>
         </div>
 
         {/* Qty input */}
@@ -151,7 +189,7 @@ export function RestockDrawer({ open, onClose, productName, currentStock, onSubm
             min={mode === "restock" ? "1" : "0"}
             value={qty}
             onChange={(e) => { setQty(e.target.value); setError(null); }}
-            placeholder={mode === "restock" ? "e.g. 50" : `e.g. ${currentStock}`}
+            placeholder={mode === "restock" ? "e.g. 50" : `e.g. ${current}`}
             autoFocus
             className="font-mono"
           />

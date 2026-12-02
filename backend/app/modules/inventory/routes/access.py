@@ -27,7 +27,10 @@ async def inventory_access(request: Request, user: CurrentUser) -> None:
     action = {"GET": "read", "POST": "create", "PATCH": "update", "PUT": "update",
               "DELETE": "delete"}.get(request.method, "read")
     stock_operation = any(part in path for part in ("/restock", "/transfers", "/reports/valuation", "/low-stock"))
-    if stock_operation and request.method != "GET" and has_branch_restriction(user) and not starts_transfer and not receives_transfer:
+    # They may also count or restock their OWN branch: the service only lets them pick one of their branch's warehouses, and refuses
+    # when the business has no warehouses (then stock is one company-wide figure).
+    own_branch_stock = request.method == "POST" and path.rstrip("/").endswith("/restock")
+    if stock_operation and request.method != "GET" and has_branch_restriction(user) and not starts_transfer and not receives_transfer and not own_branch_stock:
         raise ForbiddenError("Direct stock corrections use company-wide balances. Ask an owner with company-wide access to make this correction.")
     resource = "stock" if stock_operation else "items"
     await require_permission(f"{resource}:{action}")(user)

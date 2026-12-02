@@ -216,7 +216,7 @@ export const inventoryApi = {
     request<SingleResponse<{ changed: number }>>(`${BASE}/branch-prices`, { method: "PUT", body: JSON.stringify({ changes }) }),
   deleteProduct: (id: string) =>
     request<SingleResponse<null>>(`${BASE}/products/${id}`, { method: "DELETE" }),
-  restockProduct: (id: string, data: { qty: number; mode: string; reason?: string; notes?: string }) =>
+  restockProduct: (id: string, data: { qty: number; mode: string; reason?: string; notes?: string; warehouse_id?: string }) =>
     request<SingleResponse<ApiProduct>>(`${BASE}/products/${id}/restock`, { method: "POST", body: JSON.stringify(data) }),
   uploadProductImage: (id: string, file: File) => {
     const form = new FormData();
@@ -251,7 +251,7 @@ export const inventoryApi = {
     request<SingleResponse<ApiVariant>>(`${BASE}/products/${productId}/variants`, { method: "POST", body: JSON.stringify(data) }),
   updateVariant: (productId: string, id: string, data: object) =>
     request<SingleResponse<ApiVariant>>(`${BASE}/products/${productId}/variants/${id}`, { method: "PATCH", body: JSON.stringify(data) }),
-  restockVariant: (productId: string, id: string, data: { qty: number; mode: string }) =>
+  restockVariant: (productId: string, id: string, data: { qty: number; mode: string; warehouse_id?: string }) =>
     request<SingleResponse<ApiVariant>>(`${BASE}/products/${productId}/variants/${id}/restock`, { method: "POST", body: JSON.stringify(data) }),
   deleteVariant: (productId: string, id: string) =>
     request<SingleResponse<null>>(`${BASE}/products/${productId}/variants/${id}`, { method: "DELETE" }),

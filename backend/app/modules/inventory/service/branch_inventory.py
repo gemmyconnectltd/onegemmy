@@ -279,6 +279,7 @@ async def product_branches(db: AsyncSession, user: Any, product_id: uuid.UUID) -
         select(StockMovement.warehouse_id, func.max(StockMovement.created_at)).where(StockMovement.tenant_id == tenant_id, StockMovement.product_id == product_id)
         .group_by(StockMovement.warehouse_id))).all())
     names = {b.id: b.name for b in lay.branches}
+    active = set((await db.execute(select(Warehouse.id).where(Warehouse.tenant_id == tenant_id, Warehouse.is_active.is_(True)))).scalars().all())
     mine = restricted_branches(user)
     variants = [v for v in product.variants if v.is_active] if product.has_variants else []
     out = []
@@ -293,7 +294,9 @@ async def product_branches(db: AsyncSession, user: Any, product_id: uuid.UUID) -
         moved = [last[w] for w in warehouses if w in last]
         out.append({
             "branch_id": None if row == SHARED else row, "name": "Shared warehouses" if row == SHARED else names[row], "shared": row == SHARED,
-            "warehouses": [{"id": w, "name": lay.names[w]} for w in sorted(warehouses, key=lambda w: lay.names[w])],
+            "warehouses": [{"id": w, "name": lay.names[w], "on_hand": _f(sum((q for (wh, _p, _v), q in on_hand.items() if wh == w), ZERO)),
+                            "active": w in active}
+                           for w in sorted(warehouses, key=lambda w: lay.names[w])],
             "on_hand": _f(qty), "reorder_level": _f(level if level is not None else default_level), "own_reorder_level": level is not None,
             "status": status(qty, level if level is not None else default_level), "value_cost": _f(value), "value_retail": _f(price * qty) if not variants else None,
             "in_transit": _f(sum((coming.get(w, ZERO) for w in warehouses), ZERO)), "last_movement": max(moved) if moved else None,

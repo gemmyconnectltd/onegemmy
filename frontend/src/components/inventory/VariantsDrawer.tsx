@@ -1,5 +1,6 @@
 "use client";
-import { Input } from "@/components/ui/Form";
+import { Input, Select } from "@/components/ui/Form";
+import { useStockPlaces } from "./RestockDrawer";
 
 import { useState } from "react";
 import { Plus, Trash2, Edit2, PackagePlus, ChevronDown, ChevronUp } from "lucide-react";
@@ -52,11 +53,13 @@ function AttributeEditor({ attrs, onChange }: { attrs: Record<string, string>; o
   );
 }
 
-function VariantForm({ initial, onSave, onCancel, color }: {
+function VariantForm({ initial, onSave, onCancel, color, stockLocked = false }: {
   initial: FormState;
   onSave: (f: FormState) => Promise<void>;
   onCancel: () => void;
   color: string;
+  /** Editing: stock changes with Adjust, for one branch and warehouse, never by saving this form. */
+  stockLocked?: boolean;
 }) {
   const [form, setForm] = useState<FormState>(initial);
   const [saving, setSaving] = useState(false);
@@ -76,7 +79,7 @@ function VariantForm({ initial, onSave, onCancel, color }: {
         </div>
         <div>
           <label className="text-xs font-semibold text-muted">Stock</label>
-          <Input type="number" value={form.stock} onChange={(e) => set("stock", +e.target.value)} className="w-full" />
+          <Input type="number" value={form.stock} onChange={(e) => set("stock", +e.target.value)} readOnly={stockLocked} aria-readonly={stockLocked} title={stockLocked ? "Change it with Adjust" : undefined} className={`w-full ${stockLocked ? "bg-surface text-muted" : ""}`} />
         </div>
         <div>
           <label className="text-xs font-semibold text-muted">Price</label>
@@ -116,6 +119,10 @@ export function VariantsDrawer({ open, onClose, productId, productName, variants
   const createVariant = useCreateVariant();
   const updateVariant = useUpdateVariant();
   const restockVariant = useRestockVariant();
+  const { uses, places } = useStockPlaces(productId, !!restocking);
+  const [restockPlace, setRestockPlace] = useState("");
+  const place = places.find((p) => p.id === (restockPlace || (places.length === 1 ? places[0].id : "")));
+  const [restockError, setRestockError] = useState<string | null>(null);
   const deleteVariant = useDeleteVariant();
   const liveVariants = data ?? variants ?? [];
 
@@ -126,13 +133,20 @@ export function VariantsDrawer({ open, onClose, productId, productName, variants
 
   const handleUpdate = async (form: FormState) => {
     if (!editing) return;
-    await updateVariant.mutateAsync({ productId, id: editing.id, data: { ...form, sku: form.sku || null } });
+    // stock is left out: it changes with Adjust, for one branch and warehouse
+    await updateVariant.mutateAsync({ productId, id: editing.id, data: { ...form, stock: undefined, sku: form.sku || null } });
     setEditing(null);
   };
 
   const handleRestock = async () => {
     if (!restocking) return;
-    await restockVariant.mutateAsync({ productId, id: restocking.id, data: { qty: restockQty, mode: restockMode } });
+    setRestockError(null);
+    try {
+      await restockVariant.mutateAsync({ productId, id: restocking.id, data: { qty: restockQty, mode: restockMode, warehouse_id: uses ? place?.id : undefined } });
+    } catch (e) {
+      setRestockError((e as { detail?: string })?.detail ?? "That didn't work. Please try again.");
+      return;
+    }
     setRestocking(null);
     setRestockQty(0);
   };
@@ -177,7 +191,7 @@ export function VariantsDrawer({ open, onClose, productId, productName, variants
                     className="w-7 h-7 flex items-center justify-center text-muted hover:text-foreground hover:bg-surface rounded-lg transition-colors">
                     <Edit2 size={13} />
                   </button>
-                  <button onClick={() => { setRestocking(v); setRestockQty(0); setRestockMode("restock"); }}
+                  <button aria-label={`Adjust or restock ${v.sku ?? "variant"}`} onClick={() => { setRestocking(v); setRestockQty(0); setRestockMode("restock"); setRestockError(null); }}
                     className="w-7 h-7 flex items-center justify-center text-muted hover:text-foreground hover:bg-surface rounded-lg transition-colors">
                     <PackagePlus size={13} />
                   </button>
@@ -194,6 +208,7 @@ export function VariantsDrawer({ open, onClose, productId, productName, variants
                     initial={{ sku: v.sku ?? "", price: v.price, cost: v.cost, stock: v.stock, min_stock: v.min_stock, is_active: v.is_active, attributes: v.attributes }}
                     onSave={handleUpdate}
                     onCancel={() => setEditing(null)}
+                    stockLocked
                     color={color}
                   />
                 </div>
@@ -210,10 +225,18 @@ export function VariantsDrawer({ open, onClose, productId, productName, variants
                       </button>
                     ))}
                   </div>
+                  {uses && places.length > 1 && (
+                    <Select aria-label="Warehouse" value={place?.id ?? ""} onChange={(e) => setRestockPlace(e.target.value)}>
+                      <option value="">Choose a warehouse…</option>
+                      {places.map((p) => <option key={p.id} value={p.id}>{p.label}</option>)}
+                    </Select>
+                  )}
+                  {uses && place && <p className="text-xs text-muted">For {place.label}</p>}
                   <Input type="number" value={restockQty} onChange={(e) => setRestockQty(+e.target.value)} placeholder={restockMode === "adjust" ? "Set stock to…" : "Add qty…"} className="w-full" />
+                  {restockError && <p role="alert" className="text-xs text-(--error)">{restockError}</p>}
                   <div className="flex gap-2">
                     <Button variant="secondary" onClick={() => setRestocking(null)} className="flex-1 rounded-lg text-sm">Cancel</Button>
-                    <Button onClick={handleRestock} style={{ backgroundColor: color }} className="flex-1 rounded-lg text-sm text-white">Update Stock</Button>
+                    <Button onClick={handleRestock} disabled={uses && !place} style={{ backgroundColor: color }} className="flex-1 rounded-lg text-sm text-white">Update Stock</Button>
                   </div>
                 </div>
               )}

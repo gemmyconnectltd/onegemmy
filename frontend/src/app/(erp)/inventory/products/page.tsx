@@ -34,7 +34,7 @@ import { type ApiProduct, type ProductMoreFilters } from "@/lib/api";
 import type { ImportOutcome, ImportRowMeta } from "@/components/ui/CsvImportDrawer";
 import { importsApi } from "@/lib/api/imports";
 import { ImportPicturesDrawer } from "@/components/inventory/ImportPicturesDrawer";
-import { useBranchStockSummary, useBrands, useCategories, useSuppliers, useUnits, useWarehouses, useProducts, useCreateProduct, useUpdateProduct, useDeleteProduct, useRestockProduct, useBulkCreateProducts, useUploadProductImage, useValuationReport, useProductVatSummary, useVatRate, useBranchPricingStatus, useMyEntitlements } from "@/lib/api/hooks";
+import { useBranchStockSummary, useBrands, useCategories, useSuppliers, useUnits, useWarehouses, useProducts, useCreateProduct, useUpdateProduct, useDeleteProduct, useRestockProduct, useBulkCreateProducts, useUploadProductImage, useValuationReport, useProductVatSummary, useVatRate, useBranchPricingStatus, useMyEntitlements, useProductStockByBranch, useSetProductBranchStock } from "@/lib/api/hooks";
 import { BulkActionBar } from "@/components/ui/BulkActionBar";
 import { BranchPicker } from "@/components/inventory/BranchPicker";
 import { StockPill } from "@/components/inventory/BranchStock";
@@ -176,7 +176,12 @@ function ProductsContent() {
   const restricted = user?.branchIds != null || user?.branchId != null;
   const [statusError, setStatusError] = useState("");
   const [statusPending, setStatusPending] = useState(false);
-  const canEdit = can("items", "update"), canDelete = can("items", "delete"), canRestock = can("stock", "create") && !restricted, canAdd = can("items", "create");
+  // Stock by branch: one catalogue, every branch keeps its own stock in its own warehouses.
+  const warehousesQ = useWarehouses();
+  const usesWarehouses = !!warehousesQ.data?.enabled;
+  // Branches are isolated: with warehouses a branch user counts and restocks their own branch's warehouses. Without them the
+  // business keeps one company-wide figure, which only company-wide people change.
+  const canEdit = can("items", "update"), canDelete = can("items", "delete"), canRestock = can("stock", "create") && (!restricted || usesWarehouses), canAdd = can("items", "create");
   const canAskPrice = !canEdit && can("pricing", "create"), canAskStock = !canEdit && can("stock", "create");
   const hasRowActions = canEdit || canDelete || canRestock || canAskPrice || canAskStock || can("items", "read");
   const [variantsTarget, setVariantsTarget] = useState<ApiProduct | null>(null);
@@ -184,8 +189,6 @@ function ProductsContent() {
   const isActive = statusFilter === "all" ? undefined : statusFilter === "active";
   // Stock by branch: one catalogue, every branch keeps its own stock. Up to five branches show side by side; more become a
   // total, "N of M branches" and an expandable row; with one branch picked, a single "In <branch>" column.
-  const warehousesQ = useWarehouses();
-  const usesWarehouses = !!warehousesQ.data?.enabled;
   const branchSummary = useBranchStockSummary(1, "name", false, { enabled: usesWarehouses }, 500);
   const branchRows = (branchSummary.data?.items ?? []).filter((r): r is BranchStockRow & { branch_id: string } => !!r.branch_id);
   const severalBranches = usesWarehouses && branchRows.length > 1;
@@ -203,6 +206,11 @@ function ProductsContent() {
   const updateProduct = useUpdateProduct();
   const deleteProduct = useDeleteProduct();
   const restockProduct = useRestockProduct();
+  const setBranchStock = useSetProductBranchStock();
+  // A branch user's minimum is their own branch's reorder level; the product's minimum is every branch's.
+  const ownBranch = restricted ? activeBranchId ?? user?.branchId ?? null : null;
+  const branchLevels = useProductStockByBranch(editing?.id, { enabled: !!editing && !!ownBranch && usesWarehouses });
+  const ownLevel = branchLevels.data?.items.find((r) => r.branch_id === ownBranch)?.reorder_level;
   const bulkCreateProducts = useBulkCreateProducts();
   const uploadProductImage = useUploadProductImage();
   const products = data?.items ?? [];
@@ -234,12 +242,15 @@ function ProductsContent() {
       category_id: v.category_id && !v.category_id.startsWith("__fb") ? v.category_id : null,
       brand_id: v.brand_id && !v.brand_id.startsWith("__fb") ? v.brand_id : null,
       unit_id: v.unit_id && !v.unit_id.startsWith("__fb") ? v.unit_id : null,
-      price: v.price, cost: v.cost, ...(!restricted && can("stock","update") ? {stock:v.stock} : {}), min_stock: v.minStock,
+      // Editing never sends stock: quantities change with Adjust stock, for one branch and warehouse. Opening stock is set on create.
+      price: v.price, cost: v.cost, ...(!editing && !restricted && can("stock","update") ? {stock:v.stock} : {}),
+      ...(editing && ownBranch && usesWarehouses ? {} : { min_stock: v.minStock }),
       // VAT fields are only sent once a treatment is chosen; the server ignores them when nothing changed.
       ...(v.vatTreatment ? { vat_treatment: v.vatTreatment, tax_code: v.taxCode || null, vat_reason: v.vatReason || null } : {}),
     };
     if (editing) {
       await updateProduct.mutateAsync({ id: editing.id, data: payload });
+      if (ownBranch && usesWarehouses && v.minStock !== ownLevel) await setBranchStock.mutateAsync({ id: editing.id, branchId: ownBranch, data: { reorder_level: v.minStock } });
       if (imageFile) await uploadProductImage.mutateAsync({ id: editing.id, file: imageFile });
       setEditing(null);
     } else {
@@ -305,7 +316,7 @@ function ProductsContent() {
 
   const handleRestock = async (v: RestockValues) => {
     if (!restockTarget) return;
-    await restockProduct.mutateAsync({ id: restockTarget.id, data: { qty: v.qty, mode: v.mode, reason: v.reason, notes: v.notes } });
+    await restockProduct.mutateAsync({ id: restockTarget.id, data: { qty: v.qty, mode: v.mode, reason: v.reason, notes: v.notes, warehouse_id: v.warehouseId } });
     setRestockTarget(null);
   };
 
@@ -603,11 +614,13 @@ function ProductsContent() {
 
       {picturesOpen && <ImportPicturesDrawer onClose={() => setPicturesOpen(false)} />}
       <ProductFormDrawer
-        key={formKey}
+        key={`${formKey}:${ownLevel ?? ""}`}
         open={showForm}
         mode={formMode}
         onClose={() => { setShowForm(false); setEditing(null); }}
-        initial={editing ? toFormValues(editing) : null}
+        initial={editing ? { ...toFormValues(editing), ...(ownBranch && usesWarehouses && ownLevel != null ? { minStock: ownLevel } : {}) } : null}
+        stockNote={editing ? (usesWarehouses ? "Stock is kept per branch and warehouse. Change it with Adjust stock." : "Change it with Adjust stock.") : undefined}
+        minStockLabel={editing && ownBranch && usesWarehouses ? "Reorder level in your branch" : undefined}
         onSubmit={handleSubmit}
         onBulkSubmit={handleBulkSubmit}
         money={fmt}
@@ -620,6 +633,7 @@ function ProductsContent() {
         initialMode={stockMode}
         open={!!restockTarget}
         onClose={() => setRestockTarget(null)}
+        productId={restockTarget?.id}
         productName={restockTarget?.name ?? ""}
         currentStock={restockTarget?.stock ?? 0}
         onSubmit={handleRestock}

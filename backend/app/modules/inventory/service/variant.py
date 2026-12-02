@@ -81,6 +81,8 @@ async def update_variant(db: AsyncSession, tenant_id: uuid.UUID, product_id: uui
     if obj is None:
         raise NotFoundError("Variant not found")
     updates = data.model_dump(exclude_unset=True)
+    from app.modules.inventory.service.product import _guard_branch_fields
+    await _guard_branch_fields(db, tenant_id, obj, updates, actor)  # the variant form never moves stock between branches either
     if "vat_treatment" in updates and updates["vat_treatment"] != obj.vat_treatment:
         from app.core.exceptions import ForbiddenError
         from app.modules.inventory.service.product import may_classify_vat
@@ -102,7 +104,7 @@ async def update_variant(db: AsyncSession, tenant_id: uuid.UUID, product_id: uui
 
 
 async def restock_variant(db: AsyncSession, tenant_id: uuid.UUID, product_id: uuid.UUID, id: uuid.UUID, qty: float, mode: str, actor: User | None = None, reason: str | None = None, notes: str | None = None,
-                          branch_id: uuid.UUID | None = None) -> VariantRead:
+                          branch_id: uuid.UUID | None = None, warehouse_id: uuid.UUID | None = None) -> VariantRead:
     await ProductRepository(db).lock_stock(tenant_id, {product_id}, {id})
     product = await _get_product_or_404(db, tenant_id, product_id)
     repo = VariantRepository(db)
@@ -110,17 +112,18 @@ async def restock_variant(db: AsyncSession, tenant_id: uuid.UUID, product_id: uu
     if obj is None:
         raise NotFoundError("Variant not found")
     from app.modules.inventory.service.product import (
+        _where,
         post_stock_value_change,
         record_product_change,
         stock_target,
     )
-    held, after, total, place = await stock_target(db, tenant_id, branch_id, (product_id, obj.id), mode, qty, obj.stock)
+    held, after, total, place = await stock_target(db, tenant_id, branch_id, (product_id, obj.id), mode, qty, obj.stock, warehouse_id, actor)
     set_reason("adjustment" if mode == "adjust" else "receipt", reference_type="variant", reference_id=obj.id, warehouse_id=place)
     obj.stock = total
     await repo.save(obj)
     await post_stock_value_change(db, tenant_id, actor, f"{product.name} variant", after - held, obj.cost or product.cost, reason)
     await record_product_change(db, product, "product.adjusted" if mode == "adjust" else "product.restocked", {"stock": held}, {"stock": after}, actor, variant_id=str(id),
-                                reason=reason, notes=notes, **({"branch_id": str(branch_id)} if place and branch_id else {}))
+                                reason=reason, notes=notes, **(await _where(db, place)))
     await db.commit()
     obj = await repo.get_by_id_for_product(product_id, id)
     return VariantRead.model_validate(obj)

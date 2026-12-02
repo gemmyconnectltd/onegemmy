@@ -41,13 +41,53 @@ async def test_adjusting_in_a_branch_changes_only_that_branch(db, monkeypatch):
         app.dependency_overrides.clear()
 
 
-async def test_on_all_branches_adjusting_sets_the_company_total(db, monkeypatch):
+async def test_on_all_branches_a_warehouse_must_be_chosen(db, monkeypatch):
     s = await _books(db, monkeypatch)
     w = s["widget"].id
     try:
         async with s["client"](s["owner"]) as c:
             r = await c.post(f"{INV}/products/{w}/restock", json={"qty": 20, "mode": "adjust", "reason": "Year-end count"})
-            assert r.status_code == 200 and r.json()["data"]["stock"] == 20
-        assert await _held(db, s["wh"]["kigali"], w) + await _held(db, s["wh"]["kayonza"], w) == 20
+            assert r.status_code == 422 and "branch" in r.json()["message"]
+            r = await c.post(f"{INV}/products/{w}/restock", json={"qty": 20, "mode": "adjust", "reason": "Count", "warehouse_id": s["wh"]["kayonza"]})
+            assert r.status_code == 200 and r.json()["data"]["stock"] == 42  # the company total: Kigali 22 + Kayonza 20
+        assert (await _held(db, s["wh"]["kigali"], w), await _held(db, s["wh"]["kayonza"], w)) == (22, 20)
+    finally:
+        app.dependency_overrides.clear()
+
+
+async def test_a_branch_user_adjusts_only_their_own_branch(db, monkeypatch):
+    s = await _books(db, monkeypatch)
+    w = s["widget"].id
+    try:
+        async with s["client"](s["keeper"]) as c:  # limited to Kayonza
+            r = await c.post(f"{INV}/products/{w}/restock", json={"qty": 9, "mode": "adjust", "reason": "Recount"})
+            assert r.status_code == 200, r.text
+            assert r.json()["data"]["stock"] == 9
+            r = await c.post(f"{INV}/products/{w}/restock", json={"qty": 1, "mode": "restock", "reason": "Delivery", "warehouse_id": s["wh"]["kayonza"]})
+            assert r.status_code == 200 and r.json()["data"]["stock"] == 10
+            stolen = await c.post(f"{INV}/products/{w}/restock", json={"qty": 0, "mode": "adjust", "reason": "Recount", "warehouse_id": s["wh"]["kigali"]})
+            assert stolen.status_code == 403
+            # the shared product's minimum is every branch's: a branch user sets their own branch's reorder level instead
+            assert (await c.patch(f"{INV}/products/{w}", json={"min_stock": 2})).status_code == 403
+            assert (await c.put(f"{INV}/products/{w}/stock-by-branch/{s['kayonza'].id}", json={"reorder_level": 2})).status_code == 200
+            mine = (await c.get(f"{INV}/products/{w}/stock-by-branch")).json()["data"]["items"]
+        assert (await _held(db, s["wh"]["kayonza"], w), await _held(db, s["wh"]["kigali"], w)) == (10, 22)
+        assert [(r["name"], r["on_hand"], r["reorder_level"], [x["on_hand"] for x in r["warehouses"]]) for r in mine] == [("Kayonza", 10, 2, [10])]
+    finally:
+        app.dependency_overrides.clear()
+
+
+async def test_saving_the_product_form_never_changes_stock(db, monkeypatch):
+    s = await _books(db, monkeypatch)
+    w = s["widget"].id
+    try:
+        async with s["client"](s["owner"], s["kayonza"]) as c:
+            # the form shows Kayonza's 3: sending that back must not make 3 the company total
+            r = await c.patch(f"{INV}/products/{w}", json={"price": 120, "stock": 3})
+            assert r.status_code == 422 and "Adjust stock" in r.json()["message"]
+            assert (await c.patch(f"{INV}/products/{w}", json={"price": 120})).status_code == 200
+        async with s["client"](s["owner"]) as c:
+            assert (await c.patch(f"{INV}/products/{w}", json={"price": 130, "stock": 25})).status_code == 200  # unchanged total: ignored
+        assert (await _held(db, s["wh"]["kigali"], w), await _held(db, s["wh"]["kayonza"], w)) == (22, 3)
     finally:
         app.dependency_overrides.clear()

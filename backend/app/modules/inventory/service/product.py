@@ -188,6 +188,7 @@ async def update_product(db: AsyncSession, tenant_id: uuid.UUID, id: uuid.UUID, 
     if obj is None:
         raise NotFoundError("Product not found")
     updates = data.model_dump(exclude_unset=True)
+    await _guard_branch_fields(db, tenant_id, obj, updates, actor)
     from app.modules.approvals.service import exempt_fields, guard_direct_change
     guard_direct_change({"price": obj.price, "promo_price": obj.promo_price, "stock": obj.stock}, updates, can_approve,
                         {"price": "the selling price", "promo_price": "the promotional price", "stock": "the stock quantity"},
@@ -260,27 +261,74 @@ async def post_stock_value_change(
 
 
 async def stock_target(db: AsyncSession, tenant_id: uuid.UUID, branch_id: uuid.UUID | None, key: tuple[uuid.UUID, uuid.UUID | None],
-                       mode: str, qty: float, total) -> tuple[Decimal, Decimal, Decimal, uuid.UUID | None]:
-    """Adjust and restock act on the stock the person is looking at: (before, after, new company total, warehouse to book into).
+                       mode: str, qty: float, total, warehouse_id: uuid.UUID | None = None, actor: User | None = None,
+                       ) -> tuple[Decimal, Decimal, Decimal, uuid.UUID | None]:
+    """Adjust and restock act on one branch's own stock: (before, after, new company total, warehouse to book into).
 
-    Working in one branch of a business with warehouses, that is the branch's own stock: "adjust to 5" leaves the branch holding 5,
-    the change lands in the branch's own warehouse, and the company total moves by the same amount. Other branches never change.
-    On "All branches", or without warehouses, it is the company total, as before."""
+    Branches are isolated. With warehouses, a quantity always lives in a warehouse of a branch: the change lands in the warehouse
+    chosen (one of the branch's own), or in the branch's main one, and only that branch's figure changes; the company total moves by
+    the same amount. On "All branches" a warehouse must be chosen. Without warehouses the business keeps one company-wide figure,
+    which only people with company-wide access may change."""
+    from app.core.branches import has_branch_restriction
+    from app.core.exceptions import ForbiddenError
+    from app.modules.inventory.models.warehouse import Warehouse
+    from app.modules.inventory.service.branch_stock import (
+        restricted_branches,
+        selling_warehouse,
+        stock_in,
+        warehouses_for_branches,
+    )
+    from app.modules.inventory.service.stock_ledger import has_warehouses
     qty, total = Decimal(str(qty)), Decimal(str(total or 0))
-    if branch_id is not None:
-        from app.modules.inventory.service.branch_stock import (
-            selling_warehouse,
-            stock_in,
-            warehouses_for_branches,
-        )
-        places = await warehouses_for_branches(db, tenant_id, [branch_id])
-        if places is not None:
-            place = await selling_warehouse(db, tenant_id, branch_id)
-            before = (await stock_in(db, tenant_id, places)).get(key, Decimal(0))
-            after = qty if mode == "adjust" else before + qty
-            return before, after, total + after - before, place
-    after = qty if mode == "adjust" else total + qty
-    return total, after, after, None
+    if not await has_warehouses(db, tenant_id):
+        if actor is not None and has_branch_restriction(actor):
+            raise ForbiddenError("This business keeps one company-wide stock figure, so only someone with company-wide access can change it. "
+                                 "Switch on warehouses to give every branch its own stock.")
+        after = qty if mode == "adjust" else total + qty
+        return total, after, after, None
+    if warehouse_id is not None:
+        place = (await db.execute(select(Warehouse).where(Warehouse.id == warehouse_id, Warehouse.tenant_id == tenant_id))).unique().scalar_one_or_none()
+        if place is None or not place.is_active:
+            raise ValidationError("Choose an active warehouse")
+        mine = restricted_branches(actor) if actor is not None else None
+        if (branch_id is not None and place.branch_id != branch_id) or (mine is not None and place.branch_id not in set(mine)):
+            raise ForbiddenError("That warehouse belongs to another branch. You can only change your own branch's stock.")
+        before = (await stock_in(db, tenant_id, {place.id})).get(key, Decimal(0))
+        after = qty if mode == "adjust" else before + qty
+        return before, after, total + after - before, place.id
+    if branch_id is None:
+        raise ValidationError("Stock is kept per branch. Choose the branch and warehouse to change.")
+    places = await warehouses_for_branches(db, tenant_id, [branch_id]) or set()
+    place = await selling_warehouse(db, tenant_id, branch_id)
+    before = (await stock_in(db, tenant_id, places)).get(key, Decimal(0))
+    after = qty if mode == "adjust" else before + qty
+    return before, after, total + after - before, place
+
+
+async def _where(db: AsyncSession, warehouse_id: uuid.UUID | None) -> dict:
+    """The warehouse and branch a stock change was made in, for the audit trail and the branch's own product history."""
+    if warehouse_id is None:
+        return {}
+    from app.modules.inventory.models.warehouse import Warehouse
+    branch = (await db.execute(select(Warehouse.branch_id).where(Warehouse.id == warehouse_id))).scalar_one_or_none()
+    return {"warehouse_id": str(warehouse_id), **({"branch_id": str(branch)} if branch else {})}
+
+
+async def _guard_branch_fields(db: AsyncSession, tenant_id: uuid.UUID, obj, updates: dict, actor: User | None) -> None:
+    """Saving the product form never moves stock between branches. With warehouses each branch holds its own quantity, so the
+    form's stock is not a company figure: changing it goes through Adjust stock, for one branch. People limited to some branches
+    set their own branch's reorder level, not the minimum every branch uses."""
+    from app.core.branches import has_branch_restriction
+    from app.core.exceptions import ForbiddenError
+    from app.modules.inventory.service.stock_ledger import has_warehouses
+    if "stock" in updates and await has_warehouses(db, tenant_id):
+        if updates["stock"] is not None and Decimal(str(updates["stock"])) != Decimal(str(obj.stock or 0)):
+            raise ValidationError("Stock is kept per branch and warehouse. Use Adjust stock to change a branch's quantity.")
+        updates.pop("stock")
+    if actor is not None and has_branch_restriction(actor) and "min_stock" in updates:
+        if updates["min_stock"] is not None and Decimal(str(updates["min_stock"])) != Decimal(str(obj.min_stock or 0)):
+            raise ForbiddenError("The minimum here applies to every branch. Set your own branch's reorder level instead.")
+        updates.pop("min_stock")
 
 
 async def restock_product(db: AsyncSession, tenant_id: uuid.UUID, id: uuid.UUID, data: RestockRequest, actor: User | None = None,
@@ -289,13 +337,13 @@ async def restock_product(db: AsyncSession, tenant_id: uuid.UUID, id: uuid.UUID,
     obj = await ProductRepository(db).get_by_id_for_tenant(tenant_id, id)
     if obj is None:
         raise NotFoundError("Product not found")
-    held, after, total, place = await stock_target(db, tenant_id, branch_id, (obj.id, None), data.mode, data.qty, obj.stock)
+    held, after, total, place = await stock_target(db, tenant_id, branch_id, (obj.id, None), data.mode, data.qty, obj.stock, data.warehouse_id, actor)
     set_reason("adjustment" if data.mode == "adjust" else "receipt", reference_type="product", reference_id=obj.id, warehouse_id=place)
     obj.stock = total
     obj = await ProductRepository(db).save(obj)
     await post_stock_value_change(db, tenant_id, actor, obj.name, after - held, obj.cost, data.reason)
     await record_product_change(db, obj, "product.adjusted" if data.mode == "adjust" else "product.restocked", {"stock": held}, {"stock": after}, actor,
-                                reason=data.reason, notes=data.notes, **({"branch_id": str(branch_id)} if place and branch_id else {}))
+                                reason=data.reason, notes=data.notes, **(await _where(db, place)))
     await db.commit()
     obj = await ProductRepository(db).get_by_id_for_tenant(tenant_id, id)
     return ProductRead.model_validate(obj)
