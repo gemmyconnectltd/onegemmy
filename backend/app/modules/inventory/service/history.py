@@ -85,16 +85,24 @@ async def product_details(
         stmt = repo.filtered(events, branches, DatePeriod(), None, None, branch_id)
         sold = await repo.sold(stmt)
     data = ProductRead.model_validate(product).model_dump()
-    # A global balance must never masquerade as stock at an employee's branch.
+    # A global balance must never masquerade as stock at an employee's branch. With warehouses each branch keeps its own
+    # stock, so the branch picked (or the branches this person may see) shows exactly what it holds.
+    from app.modules.inventory.service.branch_stock import product_quantities
+    own = await product_quantities(db, user, branch_id)
     stock = sum((v.stock for v in product.variants), 0) if product.has_variants else product.stock
+    if own is not None:
+        current, scope = float(own.get(product.id, 0)), "branch"
+    else:
+        current, scope = (stock if branches is None and branch_id is None else None), "business"
     return {
         "product": data,
-        "current_stock": stock if branches is None and branch_id is None else None,
-        "stock_scope": "business",
+        "current_stock": current,
+        "stock_scope": scope,
         "total_sold": sold,
         "modules": sorted(modules),
         "limitations": [
-            "Stock is maintained business-wide; branch balances and reservations are not recorded.",
+            ("Stock shown is what the selected branch holds; reservations are not recorded." if scope == "branch"
+             else "Stock is maintained business-wide; branch balances and reservations are not recorded."),
             "Legacy transactions do not record previous/resulting stock or all posting timestamps. Unknown values remain blank.",
             "Total sold is completed sales less approved customer returns in the authorized scope.",
         ],

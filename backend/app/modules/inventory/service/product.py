@@ -294,7 +294,8 @@ async def restock_product(db: AsyncSession, tenant_id: uuid.UUID, id: uuid.UUID,
     obj.stock = total
     obj = await ProductRepository(db).save(obj)
     await post_stock_value_change(db, tenant_id, actor, obj.name, after - held, obj.cost, data.reason)
-    await record_product_change(db, obj, "product.adjusted" if data.mode == "adjust" else "product.restocked", {"stock": held}, {"stock": after}, actor, reason=data.reason, notes=data.notes)
+    await record_product_change(db, obj, "product.adjusted" if data.mode == "adjust" else "product.restocked", {"stock": held}, {"stock": after}, actor,
+                                reason=data.reason, notes=data.notes, **({"branch_id": str(branch_id)} if place and branch_id else {}))
     await db.commit()
     obj = await ProductRepository(db).get_by_id_for_tenant(tenant_id, id)
     return ProductRead.model_validate(obj)

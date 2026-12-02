@@ -105,6 +105,8 @@ class ProductHistoryRepository:
             literal(None, String),
             AuditLog.entity_id,
             "product",
+            # a stock adjustment made in one branch names that branch, so the branch's own history shows it
+            branch=cast(AuditLog.changes["branch_id"].astext, Branch.id.type),
             actor=AuditLog.actor_user_id,
             change=cast(AuditLog.changes["after"]["stock"].astext, Numeric)
             - cast(AuditLog.changes["before"]["stock"].astext, Numeric),

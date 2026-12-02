@@ -119,7 +119,8 @@ async def restock_variant(db: AsyncSession, tenant_id: uuid.UUID, product_id: uu
     obj.stock = total
     await repo.save(obj)
     await post_stock_value_change(db, tenant_id, actor, f"{product.name} variant", after - held, obj.cost or product.cost, reason)
-    await record_product_change(db, product, "product.adjusted" if mode == "adjust" else "product.restocked", {"stock": held}, {"stock": after}, actor, variant_id=str(id), reason=reason, notes=notes)
+    await record_product_change(db, product, "product.adjusted" if mode == "adjust" else "product.restocked", {"stock": held}, {"stock": after}, actor, variant_id=str(id),
+                                reason=reason, notes=notes, **({"branch_id": str(branch_id)} if place and branch_id else {}))
     await db.commit()
     obj = await repo.get_by_id_for_product(product_id, id)
     return VariantRead.model_validate(obj)
