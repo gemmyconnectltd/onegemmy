@@ -149,7 +149,7 @@ export function VariantsDrawer({ open, onClose, productId, productName, variants
   };
 
   return (
-    <Drawer open={open} onClose={onClose} title={`Variants — ${productName}`} side="right" size="md">
+    <Drawer open={open} onClose={onClose} title={`Variants — ${productName}`} side="center" size="md">
       <div className="p-5 space-y-4">
         <div className="flex items-center justify-between">
           <p className="text-sm text-muted">{liveVariants.length} variant{liveVariants.length !== 1 ? "s" : ""}</p>

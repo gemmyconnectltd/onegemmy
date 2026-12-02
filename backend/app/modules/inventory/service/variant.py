@@ -1,6 +1,5 @@
 import itertools
 import uuid
-from decimal import Decimal
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -102,20 +101,25 @@ async def update_variant(db: AsyncSession, tenant_id: uuid.UUID, product_id: uui
     return VariantRead.model_validate(obj)
 
 
-async def restock_variant(db: AsyncSession, tenant_id: uuid.UUID, product_id: uuid.UUID, id: uuid.UUID, qty: float, mode: str, actor: User | None = None, reason: str | None = None, notes: str | None = None) -> VariantRead:
+async def restock_variant(db: AsyncSession, tenant_id: uuid.UUID, product_id: uuid.UUID, id: uuid.UUID, qty: float, mode: str, actor: User | None = None, reason: str | None = None, notes: str | None = None,
+                          branch_id: uuid.UUID | None = None) -> VariantRead:
     await ProductRepository(db).lock_stock(tenant_id, {product_id}, {id})
     product = await _get_product_or_404(db, tenant_id, product_id)
     repo = VariantRepository(db)
     obj = await repo.get_by_id_for_product(product_id, id)
     if obj is None:
         raise NotFoundError("Variant not found")
-    before = {"stock": obj.stock}
-    set_reason("adjustment" if mode == "adjust" else "receipt", reference_type="variant", reference_id=obj.id)
-    obj.stock = Decimal(str(qty)) if mode == "adjust" else Decimal(str(obj.stock)) + Decimal(str(qty))
+    from app.modules.inventory.service.product import (
+        post_stock_value_change,
+        record_product_change,
+        stock_target,
+    )
+    held, after, total, place = await stock_target(db, tenant_id, branch_id, (product_id, obj.id), mode, qty, obj.stock)
+    set_reason("adjustment" if mode == "adjust" else "receipt", reference_type="variant", reference_id=obj.id, warehouse_id=place)
+    obj.stock = total
     await repo.save(obj)
-    from app.modules.inventory.service.product import post_stock_value_change, record_product_change
-    await post_stock_value_change(db, tenant_id, actor, f"{product.name} variant", Decimal(str(obj.stock)) - Decimal(str(before["stock"])), obj.cost or product.cost, reason)
-    await record_product_change(db, product, "product.adjusted" if mode == "adjust" else "product.restocked", before, {"stock": obj.stock}, actor, variant_id=str(id), reason=reason, notes=notes)
+    await post_stock_value_change(db, tenant_id, actor, f"{product.name} variant", after - held, obj.cost or product.cost, reason)
+    await record_product_change(db, product, "product.adjusted" if mode == "adjust" else "product.restocked", {"stock": held}, {"stock": after}, actor, variant_id=str(id), reason=reason, notes=notes)
     await db.commit()
     obj = await repo.get_by_id_for_product(product_id, id)
     return VariantRead.model_validate(obj)

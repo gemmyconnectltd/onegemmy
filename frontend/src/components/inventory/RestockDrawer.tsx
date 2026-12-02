@@ -6,6 +6,7 @@ import { Drawer } from "@/components/ui/Drawer";
 import { Field, Input, Textarea, FormFooter } from "@/components/ui/Form";
 import { Button } from "@/components/ui/Button";
 import { SelectWithOther } from "@/components/ui/SelectWithOther";
+import { useAuth } from "@/lib/auth";
 
 export type RestockMode = "restock" | "adjust";
 
@@ -37,6 +38,9 @@ export function RestockDrawer({ open, onClose, productName, currentStock, onSubm
   const [notes, setNotes]       = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [error, setError]       = useState<string | null>(null);
+  // The change applies to the branch picked in the switcher (its own warehouse), or to the company total on "All branches".
+  const { activeBranchId } = useAuth();
+  const scope = activeBranchId ? "in this branch" : "in all branches";
 
   const qtyNum   = Number(qty);
   const newStock = mode === "restock" ? currentStock + qtyNum : qtyNum;
@@ -77,6 +81,7 @@ export function RestockDrawer({ open, onClose, productName, currentStock, onSubm
       onClose={handleClose}
       title={mode === "restock" ? "Restock Product" : "Adjust Stock"}
       description={productName}
+      side="center"
       size="md"
       footer={
         <form onSubmit={handleSubmit}>
@@ -125,13 +130,13 @@ export function RestockDrawer({ open, onClose, productName, currentStock, onSubm
 
         {/* Current stock info */}
         <div className="bg-surface rounded-lg px-4 py-3 flex items-center justify-between">
-          <span className="text-xs text-muted font-medium">Current stock</span>
+          <span className="text-xs text-muted font-medium">Current stock {scope}</span>
           <span className="text-sm font-bold text-foreground tabular-nums">{currentStock} units</span>
         </div>
 
         {/* Qty input */}
         <Field
-          label={mode === "restock" ? "Quantity to add" : "New stock count"}
+          label={mode === "restock" ? "Quantity to add" : `New stock count ${scope}`}
           required
           hint={
             mode === "restock"

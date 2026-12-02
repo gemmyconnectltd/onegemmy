@@ -285,9 +285,10 @@ async def make_main_product_image(id: uuid.UUID, image_id: uuid.UUID, db: DbSess
 
 
 @router.post("/inventory/products/{id}/restock")
-async def restock_product(id: uuid.UUID, data: RestockRequest, db: DbSession, current_user: CurrentUser):
+async def restock_product(id: uuid.UUID, data: RestockRequest, db: DbSession, current_user: CurrentUser, active_branch: ActiveBranchId):
     _require_tenant(current_user.tenant_id)
-    obj = await service.restock_product(db, current_user.tenant_id, id, data, actor=current_user)
+    obj = await service.restock_product(db, current_user.tenant_id, id, data, actor=current_user, branch_id=active_branch)
+    await _scope_one(db, current_user, obj, active_branch)  # answer with the branch's stock, as the screen shows it
     return success_response(data=obj.model_dump(), message="Stock updated successfully")
 
 

@@ -259,20 +259,42 @@ async def post_stock_value_change(
         f"stk:{uuid.uuid4().hex}")
 
 
-async def restock_product(db: AsyncSession, tenant_id: uuid.UUID, id: uuid.UUID, data: RestockRequest, actor: User | None = None) -> ProductRead:
+async def stock_target(db: AsyncSession, tenant_id: uuid.UUID, branch_id: uuid.UUID | None, key: tuple[uuid.UUID, uuid.UUID | None],
+                       mode: str, qty: float, total) -> tuple[Decimal, Decimal, Decimal, uuid.UUID | None]:
+    """Adjust and restock act on the stock the person is looking at: (before, after, new company total, warehouse to book into).
+
+    Working in one branch of a business with warehouses, that is the branch's own stock: "adjust to 5" leaves the branch holding 5,
+    the change lands in the branch's own warehouse, and the company total moves by the same amount. Other branches never change.
+    On "All branches", or without warehouses, it is the company total, as before."""
+    qty, total = Decimal(str(qty)), Decimal(str(total or 0))
+    if branch_id is not None:
+        from app.modules.inventory.service.branch_stock import (
+            selling_warehouse,
+            stock_in,
+            warehouses_for_branches,
+        )
+        places = await warehouses_for_branches(db, tenant_id, [branch_id])
+        if places is not None:
+            place = await selling_warehouse(db, tenant_id, branch_id)
+            before = (await stock_in(db, tenant_id, places)).get(key, Decimal(0))
+            after = qty if mode == "adjust" else before + qty
+            return before, after, total + after - before, place
+    after = qty if mode == "adjust" else total + qty
+    return total, after, after, None
+
+
+async def restock_product(db: AsyncSession, tenant_id: uuid.UUID, id: uuid.UUID, data: RestockRequest, actor: User | None = None,
+                          branch_id: uuid.UUID | None = None) -> ProductRead:
     await ProductRepository(db).lock_stock(tenant_id, {id}, set())
     obj = await ProductRepository(db).get_by_id_for_tenant(tenant_id, id)
     if obj is None:
         raise NotFoundError("Product not found")
-    before = {"stock": obj.stock}
-    set_reason("adjustment" if data.mode == "adjust" else "receipt", reference_type="product", reference_id=obj.id)
-    if data.mode == "adjust":
-        obj.stock = Decimal(str(data.qty))
-    else:
-        obj.stock = Decimal(str(obj.stock)) + Decimal(str(data.qty))
+    held, after, total, place = await stock_target(db, tenant_id, branch_id, (obj.id, None), data.mode, data.qty, obj.stock)
+    set_reason("adjustment" if data.mode == "adjust" else "receipt", reference_type="product", reference_id=obj.id, warehouse_id=place)
+    obj.stock = total
     obj = await ProductRepository(db).save(obj)
-    await post_stock_value_change(db, tenant_id, actor, obj.name, Decimal(str(obj.stock)) - Decimal(str(before["stock"])), obj.cost, data.reason)
-    await record_product_change(db, obj, "product.adjusted" if data.mode == "adjust" else "product.restocked", before, {"stock": obj.stock}, actor, reason=data.reason, notes=data.notes)
+    await post_stock_value_change(db, tenant_id, actor, obj.name, after - held, obj.cost, data.reason)
+    await record_product_change(db, obj, "product.adjusted" if data.mode == "adjust" else "product.restocked", {"stock": held}, {"stock": after}, actor, reason=data.reason, notes=data.notes)
     await db.commit()
     obj = await ProductRepository(db).get_by_id_for_tenant(tenant_id, id)
     return ProductRead.model_validate(obj)
