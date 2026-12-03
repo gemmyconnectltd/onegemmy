@@ -9,6 +9,11 @@ import { checkProductRow } from "@/lib/importValues";
 import { useCategories, useBrands, useUnits, useProductVatSummary } from "@/lib/api/hooks";
 import { PRODUCT_VAT_OPTIONS, type ProductVatTreatment } from "@/lib/api/inventory";
 import { resolveUploadUrl } from "@/lib/api/client";
+import { useStockPlaces, applyStockChange, type StockPlace } from "./RestockDrawer";
+
+/** Neighbouring branches alternate tints so each branch's warehouses read as one group. Only brand and neutral tints:
+ *  amber and red mean warning and error in the design system. */
+const BRANCH_TINTS = ["border-accent/30 bg-accent/5", "border-border bg-surface"];
 
 export interface ProductFormValues {
   name: string;
@@ -30,6 +35,18 @@ export interface ProductFormValues {
   vatTreatment?: ProductVatTreatment | "";
   taxCode?: string;
   vatReason?: string;
+  /** Editing with stock open, without warehouses: the company figure before, so a change becomes an adjustment. */
+  stockBefore?: number;
+  /** Editing with warehouses: the warehouses whose count was changed in the form. */
+  stockCounts?: { warehouseId: string; label: string; qty: number }[];
+}
+
+/** After the product is saved: a changed Stock figure becomes a stock adjustment (audited, per warehouse, approval rules apply). */
+export async function saveFormStock(run: Parameters<typeof applyStockChange>[0], v: ProductFormValues) {
+  const reason = "Corrected in product form";
+  if (v.stockCounts?.length) return applyStockChange(run, { mode: "adjust", qty: 0, reason, notes: "", counts: v.stockCounts });
+  if (v.stockBefore == null || v.stock === v.stockBefore) return;
+  await applyStockChange(run, { mode: "adjust", qty: v.stock, reason, notes: "" });
 }
 
 const FALLBACK_CATEGORIES = ["Accessories", "Cables", "Audio", "Chargers", "Storage", "Networking"];
@@ -62,6 +79,9 @@ interface ProductFormDrawerProps {
   stockNote?: string;
   /** A branch user's minimum is their own branch's reorder level. */
   minStockLabel?: string;
+  /** Editing, and allowed to change stock: the Stock field is open and a new figure is saved as a stock adjustment
+   *  (for one warehouse of the branch when the business uses warehouses). */
+  stockProductId?: string;
 }
 
 function toForm(initial?: ProductFormValues | null) {
@@ -116,7 +136,7 @@ function parseForm(f: Record<string, string>): ProductFormValues {
 
 // ── Single form ──────────────────────────────────────────────────────────────
 
-function SingleForm({ initial, onClose, onSubmit, color, stockNote, minStockLabel }: { initial?: ProductFormValues | null; onClose: () => void; onSubmit: (v: ProductFormValues, imageFile?: File) => Promise<void>; color?: string; stockNote?: string; minStockLabel?: string }) {
+function SingleForm({ initial, onClose, onSubmit, color, stockNote, minStockLabel, stockProductId }: { initial?: ProductFormValues | null; onClose: () => void; onSubmit: (v: ProductFormValues, imageFile?: File) => Promise<void>; color?: string; stockNote?: string; minStockLabel?: string; stockProductId?: string }) {
   const vatSummary = useProductVatSummary();
   const canClassify = vatSummary.data?.can_classify ?? false;
   const [form, setForm] = useState(() => toForm(initial));
@@ -125,8 +145,26 @@ function SingleForm({ initial, onClose, onSubmit, color, stockNote, minStockLabe
   const [imageFile, setImageFile] = useState<File | null>(null);
   const [imagePreview, setImagePreview] = useState<string | null>(() => resolveUploadUrl(initial?.image_url));
   const imageInputRef = useRef<HTMLInputElement>(null);
-  const valid = Boolean(isValid(form));
+  const validBase = Boolean(isValid(form));
   const set = (k: string, v: string) => setForm((f) => ({ ...f, [k]: v }));
+
+  // Editing stock in place. With warehouses every warehouse on offer gets its own count box (grouped by branch, each branch
+  // its own tint); without, the one company-wide figure. A changed figure is saved as a stock adjustment.
+  const stockQ = useStockPlaces(stockProductId, !!stockProductId);
+  const perWarehouse = !!stockProductId && stockQ.uses;
+  const [counts, setCounts] = useState<Record<string, string>>({});
+  const countOf = (p: StockPlace) => counts[p.id] ?? String(p.onHand ?? 0);
+  const changedCounts = perWarehouse ? stockQ.places.filter((p) => countOf(p).trim() !== "" && Number(countOf(p)) !== (p.onHand ?? 0)) : [];
+  const countsValid = stockQ.places.every((p) => countOf(p).trim() !== "" && Number(countOf(p)) >= 0);
+  const stockOpen = !!stockProductId && !stockQ.loading && !stockQ.uses;
+  const stockBefore = initial?.stock ?? 0;
+  const stockChange = stockOpen && form.stock.trim() !== "" ? Number(form.stock) - stockBefore : 0;
+  const stockHint = !stockOpen ? stockNote
+    : stockChange ? `${stockChange > 0 ? "+" : ""}${stockChange.toLocaleString()} units. Saved as a stock adjustment, with who and when.`
+    : "A new figure is saved as a stock adjustment.";
+  const stockLocked = !!stockNote && !stockOpen;
+  const valid = validBase && (!perWarehouse || countsValid);
+  const branchOrder = [...new Set(stockQ.places.map((p) => p.branchId ?? ""))];
 
   const { data: categoriesData } = useCategories();
   const { data: brandsData } = useBrands();
@@ -135,7 +173,8 @@ function SingleForm({ initial, onClose, onSubmit, color, stockNote, minStockLabe
   const brands = brandsData?.items ?? [];
   const units = unitsData?.items ?? [];
 
-  if (form.category_id === "" && categories.length > 0) {
+  // A new product starts in the first category; editing keeps an uncategorised product uncategorised.
+  if (!initial && form.category_id === "" && categories.length > 0) {
     setForm((f) => (f.category_id ? f : { ...f, category: categories[0].name, category_id: categories[0].id }));
   }
   if (form.unit_id === "" && units.length > 0) {
@@ -153,7 +192,11 @@ function SingleForm({ initial, onClose, onSubmit, color, stockNote, minStockLabe
     setError(null);
     setSubmitting(true);
     try {
-      await onSubmit(parseForm(form), imageFile ?? undefined);
+      await onSubmit({
+        ...parseForm(form),
+        ...(stockOpen ? { stockBefore } : {}),
+        ...(changedCounts.length ? { stockCounts: changedCounts.map((p) => ({ warehouseId: p.id, label: `${p.branchName} · ${p.warehouseName}`, qty: Number(countOf(p)) })) } : {}),
+      }, imageFile ?? undefined);
       onClose();
     } catch (err: unknown) {
       console.error("ProductFormDrawer error:", err);
@@ -237,6 +280,7 @@ function SingleForm({ initial, onClose, onSubmit, color, stockNote, minStockLabe
                 setForm((f) => ({ ...f, category_id: e.target.value, category: opt?.name ?? e.target.value }));
               }}
             >
+              {initial && <option value="">Uncategorized</option>}
               {categoryOptions.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
             </Select>
           </Field>
@@ -282,10 +326,35 @@ function SingleForm({ initial, onClose, onSubmit, color, stockNote, minStockLabe
             <Input type="number" min="0" value={form.price} onChange={(e) => set("price", e.target.value)} placeholder="0" className="font-mono" />
           </Field>
         </div>
+        {perWarehouse && (
+          <fieldset className="space-y-2">
+            <legend className="text-sm font-medium text-foreground">Stock</legend>
+            {stockQ.loading ? <p className="text-sm text-muted">Loading this product&apos;s stock…</p>
+              : !stockQ.places.length ? <p role="alert" className="rounded-lg border border-(--warning)/30 bg-(--warning)/10 px-3 py-2 text-sm text-foreground">This branch has no warehouse of its own yet. Add one under Inventory › Warehouses first.</p>
+              : <div className="grid gap-2 sm:grid-cols-2">{branchOrder.map((b, i) => {
+                  const rows = stockQ.places.filter((p) => (p.branchId ?? "") === b);
+                  return (
+                    <div key={b} className={`rounded-lg border p-3 ${BRANCH_TINTS[i % BRANCH_TINTS.length]}`}>
+                      <p className="text-xs font-semibold text-foreground">{rows[0].branchName}</p>
+                      {rows.map((p) => {
+                        const change = Number(countOf(p)) - (p.onHand ?? 0);
+                        return (
+                          <div key={p.id} className="mt-2 flex items-center gap-2">
+                            <span className="min-w-0 flex-1 truncate text-sm text-muted" title={p.warehouseName}>{p.warehouseName}</span>
+                            {countOf(p).trim() !== "" && change !== 0 && <span className={`text-xs tabular-nums ${change > 0 ? "text-accent" : "text-(--error)"}`}>{change > 0 ? "+" : ""}{change.toLocaleString()}</span>}
+                            <Input type="number" min="0" inputMode="decimal" aria-label={`Stock in ${p.branchName}, ${p.warehouseName}`} value={countOf(p)}
+                              onChange={(e) => setCounts((c) => ({ ...c, [p.id]: e.target.value }))} className="w-28 bg-card font-mono" />
+                          </div>);
+                      })}
+                    </div>);
+                })}</div>}
+            <p className="text-xs text-muted">{changedCounts.length ? `${changedCounts.length} warehouse${changedCounts.length === 1 ? "" : "s"} changed. Each is saved as a stock adjustment, with who and when.` : "Change a count and save: it is recorded as a stock adjustment, with who and when."}</p>
+          </fieldset>
+        )}
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-          <Field label="Stock" required={!stockNote} hint={stockNote}>
-            <Input type="number" min="0" value={form.stock} onChange={(e) => set("stock", e.target.value)} placeholder="0" readOnly={!!stockNote} aria-readonly={!!stockNote} className={stockNote ? "bg-surface text-muted" : undefined} />
-          </Field>
+          {!perWarehouse && <Field label="Stock" required={!stockLocked} hint={stockHint}>
+            <Input type="number" min="0" value={form.stock} onChange={(e) => set("stock", e.target.value)} placeholder="0" readOnly={stockLocked} aria-readonly={stockLocked} className={stockLocked ? "bg-surface text-muted" : "font-mono"} />
+          </Field>}
           <Field label={minStockLabel ?? "Min stock"} required>
             <Input type="number" min="0" value={form.minStock} onChange={(e) => set("minStock", e.target.value)} placeholder="0" />
           </Field>
@@ -405,8 +474,8 @@ function BulkImport({ onClose, onBulkSubmit, money, color }: { onClose: () => vo
 
 // ── Public component ─────────────────────────────────────────────────────────
 
-export function ProductFormDrawer({ open, mode = "single", onClose, initial, onSubmit, onBulkSubmit, money = (v) => v.toLocaleString(), color, stockNote, minStockLabel }: ProductFormDrawerProps) {
+export function ProductFormDrawer({ open, mode = "single", onClose, initial, onSubmit, onBulkSubmit, money = (v) => v.toLocaleString(), color, stockNote, minStockLabel, stockProductId }: ProductFormDrawerProps) {
   if (!open) return null;
   if (mode === "bulk") return <BulkImport onClose={onClose} onBulkSubmit={onBulkSubmit ?? (() => {})} money={money} color={color} />;
-  return <SingleForm initial={initial} onClose={onClose} onSubmit={onSubmit} color={color} stockNote={stockNote} minStockLabel={minStockLabel} />;
+  return <SingleForm initial={initial} onClose={onClose} onSubmit={onSubmit} color={color} stockNote={stockNote} minStockLabel={minStockLabel} stockProductId={stockProductId} />;
 }

@@ -13,7 +13,7 @@ import { useBranchPricingStatus, useMyEntitlements, useProductDetails, useProduc
 import { ProductStockByBranch } from "./ProductStockByBranch";
 import { PRODUCT_VAT_OPTIONS } from "@/lib/api/inventory";
 import { ProductAvatar } from "./ProductAvatar";
-import { ProductFormDrawer, type ProductFormValues } from "./ProductFormDrawer";
+import { ProductFormDrawer, saveFormStock, type ProductFormValues } from "./ProductFormDrawer";
 import { RestockDrawer, applyStockChange } from "./RestockDrawer";
 import { ProductActivityView } from "./ProductActivity";
 import { ProductBranchPrices } from "./ProductBranchPrices";
@@ -73,13 +73,14 @@ export function ProductDetailsView({id, initialTab = "overview"}: {id: string; i
     <p className="text-xs text-muted">{data.limitations.slice(1).join(" ")}</p>
     <ProductFormDrawer key={`${p.updated_at}:${editing}:${ownLevel ?? ""}`} open={editing} onClose={()=>setEditing(false)}
       initial={ownBranch && ownLevel != null ? {...initial, minStock: ownLevel} : initial}
-      stockNote={warehousesOn ? "Stock is kept per branch and warehouse. Change it with Adjust stock." : "Change it with Adjust stock."}
+      stockNote={p.has_variants ? "Stock is kept per variant. Change it under Variants." : "You don't have access to change stock here."}
+      stockProductId={canAdjust && !p.has_variants ? id : undefined}
       minStockLabel={ownBranch ? "Reorder level in your branch" : undefined}
       onSubmit={async(v,image)=>{
-      // Editing never sends stock: quantities change with Adjust stock, for one branch and warehouse.
+      // The product update never sends stock: a changed Stock figure is saved afterwards as a stock adjustment for its warehouse.
       const payload: Record<string,unknown> = {name:v.name,sku:v.sku||null,barcode:v.barcode||null,subcategory:v.subcategory||null,category_id:v.category_id||null,brand_id:v.brand_id||null,unit_id:v.unit_id||null,price:v.price,cost:v.cost,...(ownBranch?{}:{min_stock:v.minStock}),...(v.vatTreatment?{vat_treatment:v.vatTreatment,tax_code:v.taxCode||null,vat_reason:v.vatReason||null}:{})};
       await update.mutateAsync({id,data:payload});
-      if(ownBranch && v.minStock!==ownLevel) await setBranchStock.mutateAsync({id,branchId:ownBranch,data:{reorder_level:v.minStock}});if(image) await upload.mutateAsync({id,file:image});setEditing(false);
+      if(ownBranch && v.minStock!==ownLevel) await setBranchStock.mutateAsync({id,branchId:ownBranch,data:{reorder_level:v.minStock}});await saveFormStock((data)=>restock.mutateAsync({id,data}),v);if(image) await upload.mutateAsync({id,file:image});setEditing(false);
     }}/>
     <RestockDrawer key={`${restocking}`} open={restocking} onClose={()=>setRestocking(false)} productId={id} productName={p.name} currentStock={p.stock} onSubmit={async(v)=>{await applyStockChange((data)=>restock.mutateAsync({id,data}),v);setRestocking(false);}}/>
     <VariantsDrawer open={variants} onClose={()=>setVariants(false)} productId={id} productName={p.name}/>

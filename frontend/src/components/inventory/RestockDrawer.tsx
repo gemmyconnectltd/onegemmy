@@ -39,7 +39,7 @@ export async function applyStockChange(run: (data: { qty: number; mode: string; 
   }
 }
 
-export interface StockPlace { id: string; label: string; onHand?: number; branchId: string | null }
+export interface StockPlace { id: string; label: string; onHand?: number; branchId: string | null; branchName: string; warehouseName: string }
 
 /** Where a stock change may go. Branches are isolated: in a branch, only that branch's own warehouses (a branch user can only ever
  *  select their own); on "All branches", every branch's, labelled with the branch. `uses` is false for a business without
@@ -51,7 +51,7 @@ export function useStockPlaces(productId: string | undefined, enabled: boolean) 
   const places: StockPlace[] = uses ? (q.data?.items ?? [])
     .filter((row) => !row.shared && row.editable && (!activeBranchId || row.branch_id === activeBranchId))
     .flatMap((row) => row.warehouses.filter((w) => w.active !== false)
-      .map((w) => ({ id: w.id, label: activeBranchId ? w.name : `${row.name} · ${w.name}`, onHand: w.on_hand, branchId: row.branch_id }))) : [];
+      .map((w) => ({ id: w.id, label: activeBranchId ? w.name : `${row.name} · ${w.name}`, onHand: w.on_hand, branchId: row.branch_id, branchName: row.name, warehouseName: w.name }))) : [];
   return { loading: !!productId && q.isLoading, uses, places };
 }
 

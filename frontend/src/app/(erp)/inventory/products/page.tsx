@@ -22,7 +22,7 @@ import { PageLoader } from "@/components/ui/PageLoader";
 import { fmtMoney } from "@/lib/config";
 import { Drawer } from "@/components/ui/Drawer";
 import { Button, buttonVariants } from "@/components/ui/Button";
-import { ProductFormDrawer, CSV_HEADERS as PRODUCT_CSV_HEADERS, type ProductFormValues, type ProductBulkRow } from "@/components/inventory/ProductFormDrawer";
+import { ProductFormDrawer, saveFormStock, CSV_HEADERS as PRODUCT_CSV_HEADERS, type ProductFormValues, type ProductBulkRow } from "@/components/inventory/ProductFormDrawer";
 import { RequestChangeDrawer } from "@/components/inventory/RequestChangeDrawer";
 import { useAuth } from "@/lib/auth";
 import { useCan } from "@/lib/can";
@@ -246,7 +246,8 @@ function ProductsContent() {
       category_id: v.category_id && !v.category_id.startsWith("__fb") ? v.category_id : null,
       brand_id: v.brand_id && !v.brand_id.startsWith("__fb") ? v.brand_id : null,
       unit_id: v.unit_id && !v.unit_id.startsWith("__fb") ? v.unit_id : null,
-      // Editing never sends stock: quantities change with Adjust stock, for one branch and warehouse. Opening stock is set on create.
+      // The product update never sends stock: a changed Stock figure is saved afterwards as a stock adjustment for its warehouse.
+      // Opening stock is set on create.
       price: v.price, cost: v.cost, ...(!editing && !restricted && can("stock","update") ? {stock:v.stock} : {}),
       ...(editing && ownBranch && usesWarehouses ? {} : { min_stock: v.minStock }),
       // VAT fields are only sent once a treatment is chosen; the server ignores them when nothing changed.
@@ -255,6 +256,8 @@ function ProductsContent() {
     if (editing) {
       await updateProduct.mutateAsync({ id: editing.id, data: payload });
       if (ownBranch && usesWarehouses && v.minStock !== ownLevel) await setBranchStock.mutateAsync({ id: editing.id, branchId: ownBranch, data: { reorder_level: v.minStock } });
+      const id = editing.id;
+      await saveFormStock((data) => restockProduct.mutateAsync({ id, data }), v);
       if (imageFile) await uploadProductImage.mutateAsync({ id: editing.id, file: imageFile });
       setEditing(null);
     } else {
@@ -638,7 +641,8 @@ function ProductsContent() {
         mode={formMode}
         onClose={() => { setShowForm(false); setEditing(null); }}
         initial={editing ? { ...toFormValues(editing), ...(ownBranch && usesWarehouses && ownLevel != null ? { minStock: ownLevel } : {}) } : null}
-        stockNote={editing ? (usesWarehouses ? "Stock is kept per branch and warehouse. Change it with Adjust stock." : "Change it with Adjust stock.") : undefined}
+        stockNote={editing ? (editing.has_variants ? "Stock is kept per variant. Change it under Variants." : "You don't have access to change stock here.") : undefined}
+        stockProductId={editing && canRestock && !editing.has_variants ? editing.id : undefined}
         minStockLabel={editing && ownBranch && usesWarehouses ? "Reorder level in your branch" : undefined}
         onSubmit={handleSubmit}
         onBulkSubmit={handleBulkSubmit}
