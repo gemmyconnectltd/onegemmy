@@ -2964,12 +2964,12 @@
     },
     {
       "file": "frontend/src/components/inventory/RestockDrawer.tsx",
-      "tables": 0,
+      "tables": 1,
       "uncontainedTables": 0,
       "forms": 1,
       "redirect": false,
       "explicitCards": false,
-      "sharedTable": false,
+      "sharedTable": true,
       "sharedOverlay": true,
       "toolbar": false
     },

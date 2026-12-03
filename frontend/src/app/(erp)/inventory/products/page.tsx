@@ -2,7 +2,7 @@
 import { Field, Input, Select } from "@/components/ui/Form";
 import { VatClassifyDrawer } from "@/components/inventory/VatClassifyDrawer";
 import { useSearchParams } from "next/navigation";
-import { Fragment, Suspense, useEffect } from "react";
+import { Fragment, Suspense, useEffect, type ReactNode } from "react";
 import { ExportButton } from "@/components/ui/ExportButton";
 import { fetchEvery } from "@/lib/exportTable";
 import { inventoryApi } from "@/lib/api/inventory";
@@ -26,7 +26,7 @@ import { ProductFormDrawer, CSV_HEADERS as PRODUCT_CSV_HEADERS, type ProductForm
 import { RequestChangeDrawer } from "@/components/inventory/RequestChangeDrawer";
 import { useAuth } from "@/lib/auth";
 import { useCan } from "@/lib/can";
-import { RestockDrawer, type RestockValues } from "@/components/inventory/RestockDrawer";
+import { RestockDrawer, applyStockChange, type RestockValues } from "@/components/inventory/RestockDrawer";
 import { ProductActionsMenu } from "@/components/inventory/ProductActionsMenu";
 import { ProductAvatar } from "@/components/inventory/ProductAvatar";
 import { VariantsDrawer } from "@/components/inventory/VariantsDrawer";
@@ -171,6 +171,7 @@ function ProductsContent() {
   const [picturesOpen, setPicturesOpen] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<ApiProduct | null>(null);
   const [restockTarget, setRestockTarget] = useState<ApiProduct | null>(null);
+  const [restockBranch, setRestockBranch] = useState<string | null>(null);  // opened from a branch's figure: its warehouses first
   const [requestTarget, setRequestTarget] = useState<ApiProduct | null>(null);
   const can = useCan();
   const {user, activeBranchId} = useAuth();
@@ -319,8 +320,10 @@ function ProductsContent() {
 
   const handleRestock = async (v: RestockValues) => {
     if (!restockTarget) return;
-    await restockProduct.mutateAsync({ id: restockTarget.id, data: { qty: v.qty, mode: v.mode, reason: v.reason, notes: v.notes, warehouse_id: v.warehouseId } });
+    const id = restockTarget.id;
+    await applyStockChange((data) => restockProduct.mutateAsync({ id, data }), v);
     setRestockTarget(null);
+    setRestockBranch(null);
   };
 
   const confirmDelete = async () => {
@@ -352,6 +355,11 @@ function ProductsContent() {
 
 
   const cellOf = (p: ApiProduct, branchId: string) => p.branch_stock?.find((c) => c.branch_id === branchId);
+  // A branch's figure opens the count for that branch (an admin counts every branch's warehouses in one form).
+  const countIn = (p: ApiProduct, branchId: string, label: ReactNode, branchName: string) => !canRestock ? label : (
+    <button type="button" title={`Count ${p.name} in ${branchName}`} aria-label={`Change the count of ${p.name} in ${branchName}`}
+      className="rounded px-1 hover:bg-accent/10 hover:text-accent hover:underline focus-visible:outline-2 focus-visible:outline-accent"
+      onClick={(e) => { e.stopPropagation(); if (p.has_variants) { setVariantsTarget(p); return; } setStockMode("adjust"); setRestockBranch(branchId); setRestockTarget(p); }}>{label}</button>);
   const qty = (n: number | null | undefined) => (n == null ? "—" : Number(n).toLocaleString());
   const stockHeads: { label: string; right: boolean; branchId?: string }[] =
     stockLayout === "columns" ? [...branchRows.map((r) => ({ label: r.name, right: true, branchId: r.branch_id })), { label: "Total", right: true }]
@@ -364,7 +372,7 @@ function ProductsContent() {
   const total_ = (p: ApiProduct) => (p.branch_stock ? p.branch_stock.reduce((n, c) => n + (c.quantity ?? 0), 0) : variantStock(p));
   const stockCells = (p: ApiProduct) => {
     if (stockLayout === "columns") return <>{branchRows.map((r) => { const c = cellOf(p, r.branch_id); return <td key={r.branch_id} className="px-5 py-3.5 text-right text-sm tabular-nums">
-      <span className="inline-flex items-center gap-2"><StockPill status={c?.status ?? "none"} /><span className={c?.quantity ? "font-semibold" : "text-muted"}>{qty(c?.quantity)}</span></span></td>; })}
+      <span className="inline-flex items-center gap-2"><StockPill status={c?.status ?? "none"} />{countIn(p, r.branch_id, <span className={c?.quantity ? "font-semibold" : "text-muted"}>{qty(c?.quantity)}</span>, r.name)}</span></td>; })}
       <td className="px-5 py-3.5 text-right text-sm font-bold tabular-nums">{qty(total_(p))}</td></>;
     if (stockLayout === "compact") return <>
       <td className="px-5 py-3.5 text-right text-sm font-bold tabular-nums">{qty(total_(p))}</td>
@@ -374,7 +382,7 @@ function ProductsContent() {
       </button></td></>;
     if (stockLayout === "one") { const c = cellOf(p, oneBranch!.branch_id); const held = (c?.warehouses ?? []).filter((w) => w.quantity !== 0); const moved = c?.last_movement; return <>
       <td className="px-5 py-3.5 text-right text-sm tabular-nums">
-        <span className="inline-flex items-center gap-2"><StockPill status={c?.status ?? "none"} /><span className="font-semibold">{qty(c?.quantity ?? variantStock(p))}</span></span>
+        <span className="inline-flex items-center gap-2"><StockPill status={c?.status ?? "none"} />{countIn(p, oneBranch!.branch_id, <span className="font-semibold">{qty(c?.quantity ?? variantStock(p))}</span>, oneBranch!.name)}</span>
         {(c?.warehouses?.length ?? 0) > 1 && held.length > 0 && <span className="mt-0.5 block text-xs font-normal text-muted">{held.map((w) => `${w.name} ${qty(w.quantity)}`).join(" · ")}</span>}
       </td>
       <td className="px-5 py-3.5 text-right text-sm tabular-nums text-muted">{qty(c?.reorder_level ?? p.min_stock)}</td>
@@ -640,10 +648,11 @@ function ProductsContent() {
 
       {requestTarget && <RequestChangeDrawer product={requestTarget} canPrice={can("pricing", "create")} canStock={can("stock", "create")} onClose={() => setRequestTarget(null)} />}
       <RestockDrawer
-        key={`${restockTarget?.id}:${stockMode}`}
+        key={`${restockTarget?.id}:${stockMode}:${restockBranch}`}
         initialMode={stockMode}
+        focusBranchId={restockBranch}
         open={!!restockTarget}
-        onClose={() => setRestockTarget(null)}
+        onClose={() => { setRestockTarget(null); setRestockBranch(null); }}
         productId={restockTarget?.id}
         productName={restockTarget?.name ?? ""}
         currentStock={restockTarget?.stock ?? 0}

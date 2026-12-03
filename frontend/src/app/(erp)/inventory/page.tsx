@@ -327,7 +327,7 @@ function Overview() {
           <StatCard label="Stock value (at cost)" value={money(o.kpis.value)} icon={Wallet} href="/inventory/stock" hint={change(t?.start.value, t?.end.value, money) ?? `Retail ${money(o.kpis.retail)}`} />
           <StatCard label="Units on hand" value={o.kpis.units.toLocaleString()} icon={Package} href={`/inventory/products?stock=in${branchQ}`} hint={change(t?.start.units, t?.end.units) ?? "Physical stock"} />
           <StatCard label="All products" value={o.kpis.products.toLocaleString()} icon={Boxes} href="/inventory/products" hint={o.kpis.new_products ? `${o.kpis.new_products} added in the period` : "Active in the catalogue"} />
-          <StatCard label="In stock" value={o.health.in.toLocaleString()} icon={PackageCheck} href={`/inventory/products?stock=in${branchQ}`} hint="Products above zero" />
+          <StatCard label="In stock" value={o.health.in.toLocaleString()} icon={PackageCheck} href={`/inventory/products?stock=in${branchQ}`} hint="Items above zero (each variant counts)" />
           <StatCard label="Low stock" value={o.kpis.low.toLocaleString()} icon={AlertTriangle} tone={o.kpis.low ? "warning" : "default"} href={`/inventory/products?stock=low${branchQ}`} hint="Below the reorder level" />
           <StatCard label="Out of stock" value={o.kpis.out.toLocaleString()} icon={PackageX} tone={o.kpis.out ? "danger" : "default"} href={`/inventory/products?stock=out${branchQ}`} hint="None left" />
         </div>

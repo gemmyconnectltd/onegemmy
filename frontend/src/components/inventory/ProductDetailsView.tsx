@@ -14,7 +14,7 @@ import { ProductStockByBranch } from "./ProductStockByBranch";
 import { PRODUCT_VAT_OPTIONS } from "@/lib/api/inventory";
 import { ProductAvatar } from "./ProductAvatar";
 import { ProductFormDrawer, type ProductFormValues } from "./ProductFormDrawer";
-import { RestockDrawer } from "./RestockDrawer";
+import { RestockDrawer, applyStockChange } from "./RestockDrawer";
 import { ProductActivityView } from "./ProductActivity";
 import { ProductBranchPrices } from "./ProductBranchPrices";
 import { VariantsDrawer } from "./VariantsDrawer";
@@ -81,7 +81,7 @@ export function ProductDetailsView({id, initialTab = "overview"}: {id: string; i
       await update.mutateAsync({id,data:payload});
       if(ownBranch && v.minStock!==ownLevel) await setBranchStock.mutateAsync({id,branchId:ownBranch,data:{reorder_level:v.minStock}});if(image) await upload.mutateAsync({id,file:image});setEditing(false);
     }}/>
-    <RestockDrawer key={`${restocking}`} open={restocking} onClose={()=>setRestocking(false)} productId={id} productName={p.name} currentStock={p.stock} onSubmit={async(v)=>{await restock.mutateAsync({id,data:{qty:v.qty,mode:v.mode,reason:v.reason,notes:v.notes,warehouse_id:v.warehouseId}});setRestocking(false);}}/>
+    <RestockDrawer key={`${restocking}`} open={restocking} onClose={()=>setRestocking(false)} productId={id} productName={p.name} currentStock={p.stock} onSubmit={async(v)=>{await applyStockChange((data)=>restock.mutateAsync({id,data}),v);setRestocking(false);}}/>
     <VariantsDrawer open={variants} onClose={()=>setVariants(false)} productId={id} productName={p.name}/>
   </div>;
 }

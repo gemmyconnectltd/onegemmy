@@ -1,12 +1,14 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { Menu } from "@base-ui/react/menu";
 import { Drawer } from "@/components/ui/Drawer";
 import { LifeBuoy, Sparkles } from "lucide-react";
 import { AI_STATE_EVENT, ASK_AI_EVENT, SUPPORT_WHATSAPP_URL } from "@/lib/support";
 
-const FAB = "fab-in group relative flex h-[50px] w-[50px] items-center justify-center rounded-full text-white shadow-lg ring-1 ring-black/5 transition-all duration-200 hover:-translate-y-0.5 hover:shadow-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-offset-card active:scale-95 motion-reduce:transition-none motion-reduce:hover:translate-y-0";
-const TIP = "hidden lg:block fab-label pointer-events-none absolute right-full mr-3 whitespace-nowrap rounded-full border border-border bg-card px-3 py-1.5 text-[12px] font-semibold text-foreground shadow-md";
+// A quiet, small button: white with the brand icon, so it never competes with the page or hides what is under it for long.
+const QUIET = "flex items-center justify-center rounded-full border border-border bg-card/95 text-accent shadow-md backdrop-blur transition-colors hover:border-accent hover:bg-card focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent data-popup-open:border-accent";
+const ROW = "flex min-h-11 w-full items-center gap-3 px-3.5 py-2 text-left text-sm outline-none data-highlighted:bg-surface";
 
 function WhatsAppIcon({ size = 24 }: { size?: number }) {
   return (
@@ -16,11 +18,28 @@ function WhatsAppIcon({ size = 24 }: { size?: number }) {
   );
 }
 
-/**
- * Desktop keeps the labeled AI and WhatsApp buttons. Phones use one Help button with both actions in a short sheet. They step
- * aside while the assistant is open. `ai={false}` leaves only WhatsApp where the assistant isn't available
- * (the platform admin console has no business data to ask about).
- */
+/** Help in the top bar on desktop: "Ask Pesaa AI" and "Chat with us on WhatsApp" in a small menu. Nothing floats over the page,
+ *  so table actions at the screen's edge are never covered. `ai={false}` leaves only WhatsApp (the platform admin console has no
+ *  business data to ask about). */
+export function SupportMenu({ ai = true }: { ai?: boolean }) {
+  return (
+    <Menu.Root modal={false}>
+      <Menu.Trigger aria-label="Help and support" title="Help and support"
+        className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-muted hover:bg-surface focus-visible:outline-2 focus-visible:outline-accent data-popup-open:bg-surface data-popup-open:text-accent sm:h-11 sm:w-11"><LifeBuoy size={18} aria-hidden /></Menu.Trigger>
+      <Menu.Portal><Menu.Positioner side="bottom" align="end" sideOffset={6} className="z-50">
+        <Menu.Popup className="w-64 rounded-xl border border-border bg-card py-1.5 text-foreground shadow-lg outline-none">
+          {ai && <Menu.Item className={ROW} onClick={() => window.dispatchEvent(new CustomEvent(ASK_AI_EVENT))}><Sparkles size={18} className="text-accent" aria-hidden /><span><span className="block font-semibold">Ask Pesaa AI</span><span className="block text-xs text-muted">Questions about your business</span></span></Menu.Item>}
+          <Menu.LinkItem render={<a href={SUPPORT_WHATSAPP_URL} target="_blank" rel="noopener noreferrer" />} className={ROW}>
+            <span className="text-[#25D366]"><WhatsAppIcon size={18} /></span><span><span className="block font-semibold">Chat with us</span><span className="block text-xs text-muted">Pesaa support on WhatsApp</span></span>
+          </Menu.LinkItem>
+        </Menu.Popup>
+      </Menu.Positioner></Menu.Portal>
+    </Menu.Root>
+  );
+}
+
+/** Phones: one small help button in the corner opens the same two actions in a short sheet. It steps aside while the assistant
+ *  is open. Desktop uses `SupportMenu` in the top bar instead. */
 export function SupportFab({ ai = true }: { ai?: boolean }) {
   const [supportOpen, setSupportOpen] = useState(false);
   const [aiOpen, setAiOpen] = useState(false);
@@ -32,24 +51,12 @@ export function SupportFab({ ai = true }: { ai?: boolean }) {
   }, []);
 
   if (aiOpen) return null;
+  const askAi = () => window.dispatchEvent(new CustomEvent(ASK_AI_EVENT));
   return (
     <>
-    <div className="hidden lg:flex fixed bottom-[calc(var(--erp-nav-clearance,0px)+1rem)] right-4 lg:bottom-6 z-40 flex-col items-end gap-3 pb-[env(safe-area-inset-bottom)] sm:right-6">
-      {ai && (
-        <button type="button" aria-label="Ask Pesaa AI" onClick={() => window.dispatchEvent(new CustomEvent(ASK_AI_EVENT))}
-          style={{ animationDelay: "0.2s" }} className={`${FAB} fab-ring bg-accent hover:bg-accent/90 focus-visible:ring-accent`}>
-          <Sparkles size={22} />
-          <span className={TIP} style={{ animationDelay: "0.55s" }}>Ask Pesaa AI</span>
-        </button>
-      )}
-      <a href={SUPPORT_WHATSAPP_URL} target="_blank" rel="noopener noreferrer" aria-label="Chat with us on WhatsApp"
-        style={{ animationDelay: "0.35s" }} className={`${FAB} bg-[#25D366] hover:bg-[#20bd5a] focus-visible:ring-[#25D366]`}>
-        <WhatsAppIcon />
-        <span className={TIP} style={{ animationDelay: "0.7s" }}>Chat with us</span>
-      </a>
-    </div>
-    <button type="button" onClick={() => setSupportOpen(true)} aria-label="Open help and support" className="fixed bottom-[calc(var(--erp-nav-clearance,0px)+0.75rem)] right-3 z-30 flex h-11 w-11 items-center justify-center rounded-full bg-accent text-white shadow-lg lg:hidden"><LifeBuoy size={22} /></button>
-    <Drawer open={supportOpen} onClose={() => setSupportOpen(false)} side="bottom" title="Help & support"><div className="space-y-2 p-4">{ai && <button className="flex min-h-11 w-full items-center gap-3 rounded-lg px-3 text-sm font-semibold hover:bg-surface" onClick={() => { setSupportOpen(false); window.dispatchEvent(new CustomEvent(ASK_AI_EVENT)); }}><Sparkles size={20} className="text-accent" />Ask Pesaa AI</button>}<a className="flex min-h-11 items-center gap-3 rounded-lg px-3 text-sm font-semibold hover:bg-surface" href={SUPPORT_WHATSAPP_URL} target="_blank" rel="noopener noreferrer"><WhatsAppIcon size={20} />Chat with us on WhatsApp</a></div></Drawer>
+    {/* Phones: the same button opens a short sheet */}
+    <button type="button" onClick={() => setSupportOpen(true)} aria-label="Open help and support" className={`${QUIET} fixed bottom-[calc(var(--erp-nav-clearance,0px)+0.75rem)] right-3 z-30 h-11 w-11 lg:hidden`}><LifeBuoy size={20} aria-hidden /></button>
+    <Drawer open={supportOpen} onClose={() => setSupportOpen(false)} side="bottom" title="Help & support"><div className="space-y-2 p-4">{ai && <button className="flex min-h-11 w-full items-center gap-3 rounded-lg px-3 text-sm font-semibold hover:bg-surface" onClick={() => { setSupportOpen(false); askAi(); }}><Sparkles size={20} className="text-accent" />Ask Pesaa AI</button>}<a className="flex min-h-11 items-center gap-3 rounded-lg px-3 text-sm font-semibold hover:bg-surface" href={SUPPORT_WHATSAPP_URL} target="_blank" rel="noopener noreferrer"><WhatsAppIcon size={20} />Chat with us on WhatsApp</a></div></Drawer>
     </>
   );
 }

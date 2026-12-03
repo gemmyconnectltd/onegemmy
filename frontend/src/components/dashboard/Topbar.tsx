@@ -12,6 +12,7 @@ import { Drawer } from "@/components/ui/Drawer";
 import { LogoMark } from "@/components/ui/LogoMark";
 import { NavigationSearch } from "./NavigationSearch";
 import { AskPesaaAI } from "@/components/ai/AskPesaaAI";
+import { SupportMenu } from "@/components/dashboard/SupportFab";
 
 interface TopbarProps {
   onToggleSidebar: () => void;
@@ -133,6 +134,9 @@ export function Topbar({ onToggleSidebar, sidebarExpanded, variant = "app" }: To
       {!admin && (
         <button type="button" onClick={() => setSearchOpen(true)} aria-label="Search pages" className="flex h-9 w-9 sm:h-11 sm:w-11 shrink-0 items-center justify-center rounded-lg text-muted hover:bg-surface xl:w-44 xl:justify-start xl:gap-2 xl:border xl:border-border xl:px-3"><Search size={18} /><span className="hidden xl:inline">Search pages</span><kbd className="ml-auto hidden text-xs xl:inline">⌘K</kbd></button>
       )}
+
+      {/* Help: Pesaa AI and WhatsApp support (desktop; phones have the corner button) */}
+      <div className="hidden lg:block"><SupportMenu ai={!admin} /></div>
 
       {/* Notifications */}
       {!admin && (
