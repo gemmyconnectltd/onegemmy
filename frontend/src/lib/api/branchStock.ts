@@ -22,7 +22,14 @@ export interface BranchStockSummary {
 }
 export type BranchSort = "name" | "value" | "units" | "low" | "out" | "incoming";
 
-export interface ProductBranchCell { branch_id: string | null; quantity: number | null; status: BranchStockStatus; reorder_level?: number }
+export interface ProductBranchCell {
+  branch_id: string | null; quantity: number | null; status: BranchStockStatus; reorder_level?: number;
+  /** The branch's own warehouses and what each holds. */
+  warehouses?: { id: string; name: string; quantity: number }[];
+  /** Units × cost in this branch. */
+  value?: number;
+  last_movement?: { type: string; quantity: number; at: string; by: string | null } | null;
+}
 export interface ProductWithBranches extends ApiProduct {
   branch_stock?: ProductBranchCell[] | null; held_in?: number | null; out_in?: string[] | null; low_in_any?: boolean | null;
 }

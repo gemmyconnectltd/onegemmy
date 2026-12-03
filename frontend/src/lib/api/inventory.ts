@@ -73,7 +73,11 @@ export interface ApiProduct {
   default_price?: number | null;
   branch_price?: boolean;
   /** Only with per_branch: see lib/api/branchStock.ts. */
-  branch_stock?: { branch_id: string | null; quantity: number | null; status: "ok" | "low" | "out" | "none" | "not_sold"; reorder_level?: number }[] | null;
+  branch_stock?: {
+    branch_id: string | null; quantity: number | null; status: "ok" | "low" | "out" | "none" | "not_sold"; reorder_level?: number;
+    warehouses?: { id: string; name: string; quantity: number }[]; value?: number;
+    last_movement?: { type: string; quantity: number; at: string; by: string | null } | null;
+  }[] | null;
   held_in?: number | null;
   out_in?: string[] | null;
   low_in_any?: boolean | null;

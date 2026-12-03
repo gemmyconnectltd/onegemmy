@@ -91,3 +91,21 @@ async def test_saving_the_product_form_never_changes_stock(db, monkeypatch):
         assert (await _held(db, s["wh"]["kigali"], w), await _held(db, s["wh"]["kayonza"], w)) == (22, 3)
     finally:
         app.dependency_overrides.clear()
+
+
+async def test_the_product_list_shows_each_branch_warehouse_value_and_last_movement(db, monkeypatch):
+    s = await _books(db, monkeypatch)
+    w = str(s["widget"].id)
+    try:
+        async with s["client"](s["owner"], s["kayonza"]) as c:
+            assert (await c.post(f"{INV}/products/{w}/restock", json={"qty": 5, "mode": "adjust", "reason": "Recount"})).status_code == 200
+        async with s["client"](s["keeper"]) as c:
+            listed = (await c.get(f"{INV}/products", params={"per_branch": True, "page_size": 100})).json()["data"]["items"]
+        cells = next(p["branch_stock"] for p in listed if p["id"] == w)
+        assert len(cells) == 1  # a branch user sees only their own branch
+        cell = cells[0]
+        assert (cell["quantity"], cell["value"], cell["status"]) == (5, 5 * 50, "ok")
+        assert cell["warehouses"] == [{"id": s["wh"]["kayonza"], "name": "Kayonza warehouse", "quantity": 5}]
+        assert (cell["last_movement"]["type"], cell["last_movement"]["quantity"], cell["last_movement"]["by"]) == ("adjustment", 2, s["owner"].full_name)
+    finally:
+        app.dependency_overrides.clear()

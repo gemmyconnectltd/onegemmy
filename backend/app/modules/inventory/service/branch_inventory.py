@@ -229,9 +229,24 @@ async def attach_per_branch(db: AsyncSession, user: Any, items: list[Any]) -> di
         carried[p].add(row)
     for (b, p, _v) in own_levels:
         carried[p].add(b)
+    # The last movement of each product in each warehouse (one query): what moved it, by how much, who and when.
+    from app.modules.tenants.models import User
+    latest = (await db.execute(
+        select(StockMovement.warehouse_id, StockMovement.product_id, StockMovement.movement_type, StockMovement.quantity,
+               StockMovement.created_at, User.full_name)
+        .outerjoin(User, User.id == StockMovement.user_id)
+        .where(StockMovement.tenant_id == tenant_id, StockMovement.product_id.in_(ids))
+        .distinct(StockMovement.warehouse_id, StockMovement.product_id)
+        .order_by(StockMovement.warehouse_id, StockMovement.product_id, StockMovement.created_at.desc(), StockMovement.seq.desc()))).all()
+    last: dict[tuple[uuid.UUID, Any], Any] = {}
+    for m in latest:
+        key = (m.product_id, lay.row_of(m.warehouse_id))
+        if key not in last or m.created_at > last[key].created_at:
+            last[key] = m
     for item in items:
         cells, out_in = [], []
         variants = [v for v in (getattr(item, "variants", None) or []) if getattr(v, "is_active", True)] if getattr(item, "has_variants", False) else []
+        cost_of = {v.id: _d(v.cost if getattr(v, "cost", None) is not None else item.cost) for v in variants}
         for row in rows_allowed:
             level = own_levels.get((row, item.id, None), _d(item.min_stock)) if row != SHARED else _d(item.min_stock)
             if row != SHARED and (row, item.id) in hidden:
@@ -247,7 +262,16 @@ async def attach_per_branch(db: AsyncSession, user: Any, items: list[Any]) -> di
                 state = status(qty, level)
             if state == "out" and row != SHARED:
                 out_in.append(names[row])
-            cells.append({"branch_id": None if row == SHARED else row, "quantity": _f(qty), "status": state, "reorder_level": _f(level)})
+            places = lay.by_branch.get(row, set())
+            mine = [(w, p, v, q) for (w, p, v), q in on_hand.items() if p == item.id and w in places]
+            moved = last.get((item.id, row))
+            cells.append({"branch_id": None if row == SHARED else row, "quantity": _f(qty), "status": state, "reorder_level": _f(level),
+                          # the details a branch's stock row needs: where it sits, what it is worth, what last changed it
+                          "warehouses": [{"id": w, "name": lay.names[w], "quantity": _f(sum((q for (ww, _p, _v, q) in mine if ww == w), ZERO))}
+                                         for w in sorted(places, key=lambda w: lay.names[w])],
+                          "value": _f(sum((cost_of.get(v, _d(item.cost)) * q for (_w, _p, v, q) in mine), ZERO)),
+                          "last_movement": None if moved is None else {"type": moved.movement_type, "quantity": _f(moved.quantity),
+                                                                        "at": moved.created_at, "by": moved.full_name}})
         item.branch_stock = cells
         item.held_in = sum(1 for c in cells if c["quantity"] and c["quantity"] > 0)
         item.out_in = out_in
