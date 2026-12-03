@@ -5,6 +5,7 @@ import { CashDeposits } from "@/components/reports/CashDeposits";
 import { DailySheet } from "@/components/reports/DailySheet";
 import { ReportExport } from "@/components/reports/ReportExport";
 import { Kpi } from "@/components/reports/parts";
+import { ProductCounts } from "@/components/reports/ProductCounts";
 import { Button } from "@/components/ui/Button";
 import { Field, Input, Select } from "@/components/ui/Form";
 import { PageLoader } from "@/components/ui/PageLoader";
@@ -59,6 +60,8 @@ export default function DailyReportsPage() {
     {report.error && <p role="alert" className="text-sm text-red-600">{(report.error as Error).message || "Report unavailable. Check your permissions and branch access."}</p>}
     {report.isLoading ? <PageLoader variant="compact" /> : data && <>
       <p className="text-sm text-muted">{range ? `${longDate(data.from_date)} to ${longDate(data.to_date)}` : longDate(data.from_date)} · amounts in {data.currency}</p>
+      {data.products && <ProductCounts products={data.products.products} inStock={data.products.in_stock} low={data.products.low} out={data.products.out}
+        branchQ={branch ? `&branch=${branch}` : ""} note={range ? "At the end of the last day" : "At the end of the day"} />}
       <div className="grid grid-cols-2 gap-3 md:grid-cols-4 xl:grid-cols-8">
         {dailyMetrics.map((m) => <Kpi key={m} label={dailyLabels[m]} value={formatMoney(Number(data.totals[m]), data.currency)} note={m === "stock_value" ? (range ? "At the end of the last day" : "At the end of the day") : undefined} />)}
       </div>

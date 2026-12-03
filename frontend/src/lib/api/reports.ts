@@ -39,7 +39,7 @@ export type SalesDimension = "product" | "category" | "customer" | "branch" | "e
 export interface SalesBreakdown { from_date: string; to_date: string; currency: string; dimension: SalesDimension; rows: BreakdownRow[]; totals: PerformanceMetrics; note: string }
 export interface OperationsReport {
   from_date: string; to_date: string; currency: string;
-  inventory: null | { low_stock: number; out_of_stock: number; valuation: number; products: number; largest?: StockLine[]; low: { name: string; stock: number; min_stock: number }[]; fast_moving: { name: string; sold: number; stock: number }[]; slow_moving: { name: string; stock: number; value: number }[]; note: string };
+  inventory: null | { low_stock: number; out_of_stock: number; valuation: number; products: number; in_stock?: number; largest?: StockLine[]; low: { name: string; stock: number; min_stock: number }[]; fast_moving: { name: string; sold: number; stock: number }[]; slow_moving: { name: string; stock: number; value: number }[]; note: string };
   purchases: null | { total: number; orders: number; by_status: { status: string; orders: number; amount: number }[]; top_suppliers: { name: string; amount: number; orders: number }[] };
   customers: null | { new_customers: number; buying_customers: number; returning: number; orders_per_customer: number | null; top: { name: string; orders: number; sales: number }[]; receivables: number | null };
   /** Cash banked in the period (cash moved into bank or mobile money), by the employee who recorded it; null without report access. */

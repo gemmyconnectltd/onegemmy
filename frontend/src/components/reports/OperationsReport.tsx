@@ -5,6 +5,7 @@ import type { ReactNode } from "react";
 import { ReportExport } from "@/components/reports/ReportExport";
 import { ReportFilterBar } from "@/components/reports/ReportFilterBar";
 import { Bars, Kpi, MiniTable, Section } from "@/components/reports/parts";
+import { ProductCounts } from "@/components/reports/ProductCounts";
 import { useOperationsReport } from "@/lib/api/hooks";
 import type { OperationsReport as Ops } from "@/lib/api/reports";
 import { useAppConfig } from "@/lib/appConfig";
@@ -42,11 +43,10 @@ export function StockReport() {
     <OpsPage tab="stock" title="Stock" description="What you have, what is running out and what is not selling. Stock figures are today's position.">
       {(d, money) => !d.inventory ? <NoAccess what="stock reports" /> : (
         <>
+          <ProductCounts products={d.inventory.products} inStock={d.inventory.in_stock ?? Math.max(0, d.inventory.products - d.inventory.out_of_stock)}
+            low={d.inventory.low_stock} out={d.inventory.out_of_stock} />
           <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
             <Kpi label="Stock value (at cost)" value={money(d.inventory.valuation)} href="/inventory/products" />
-            <Kpi label="Active products" value={d.inventory.products.toLocaleString()} />
-            <Kpi label="Low stock" value={String(d.inventory.low_stock)} note="At or below minimum" href="/inventory/products" />
-            <Kpi label="Out of stock" value={String(d.inventory.out_of_stock)} href="/inventory/products" />
           </div>
           <Section title="What to reorder" action={<Link href="/procurement/orders/new" className="text-[12px] font-semibold text-accent hover:underline">Create purchase order</Link>}>
             <MiniTable label="Products to reorder" head={["Product", "In stock", "Minimum", "Short by"]} empty="Nothing is running low."

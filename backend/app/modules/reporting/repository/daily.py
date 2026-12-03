@@ -132,6 +132,38 @@ class DailyRepository:
                 out[(day, branch_id)] = amount
         return out, "ledger"
 
+    async def product_counts(self, tenant_id: uuid.UUID, branches: list[uuid.UUID] | None, end: datetime,
+                             main_branch_id: uuid.UUID | None, source: str) -> dict[str, int]:
+        """How many active products the branches in scope held at the close of the period: all of them, in stock (above zero),
+        low (at or below their minimum, still in stock) and out (none left). From the same ledger as the stock value."""
+        catalogue = (await self.db.execute(select(Product.id, Product.min_stock).where(
+            Product.tenant_id == tenant_id, Product.is_active.is_(True)))).all()
+        held: dict[uuid.UUID, Decimal] = {}
+        if source == "ledger":
+            branch_key = (func.coalesce(Warehouse.branch_id, literal(main_branch_id, type_=PGUUID(as_uuid=True)))
+                          if main_branch_id else Warehouse.branch_id)
+            stmt = (select(StockMovement.product_id, func.sum(StockMovement.quantity)).select_from(StockMovement)
+                    .join(Warehouse, Warehouse.id == StockMovement.warehouse_id)
+                    .where(StockMovement.tenant_id == tenant_id, StockMovement.created_at < end).group_by(StockMovement.product_id))
+            if branches is not None:
+                stmt = stmt.where(branch_key.in_(branches))
+            held = {p: Decimal(q or 0) for p, q in (await self.db.execute(stmt)).all()}
+        elif branches is None or main_branch_id in branches:  # no ledger: today's book stock, shown on the main branch
+            plain = await self.db.execute(select(Product.id, Product.stock).where(
+                Product.tenant_id == tenant_id, or_(Product.has_variants.is_(False), Product.has_variants.is_(None))))
+            held = {p: Decimal(q or 0) for p, q in plain.all()}
+            variants = await self.db.execute(select(ProductVariant.product_id, func.sum(ProductVariant.stock)).join(Product, Product.id == ProductVariant.product_id)
+                                             .where(Product.tenant_id == tenant_id, Product.has_variants.is_(True), ProductVariant.is_active.is_(True))
+                                             .group_by(ProductVariant.product_id))
+            held.update({p: Decimal(q or 0) for p, q in variants.all()})
+        in_stock = low = 0
+        for product_id, minimum in catalogue:
+            qty = held.get(product_id, Decimal(0))
+            if qty > 0:
+                in_stock += 1
+                low += qty <= Decimal(minimum or 0)
+        return {"products": len(catalogue), "in_stock": in_stock, "low": low, "out": len(catalogue) - in_stock}
+
     async def _current_stock_value(self, tenant_id: uuid.UUID) -> Decimal:
         """Current book value at cost, using the same product/variant rule as Inventory Valuation."""
         plain = func.coalesce(func.sum(Product.stock * func.coalesce(Product.cost, 0)), 0)

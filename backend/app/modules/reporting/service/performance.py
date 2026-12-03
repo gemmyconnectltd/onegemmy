@@ -253,8 +253,11 @@ class Report:
         report = await inventory_valuation(self.db, self.tenant.id, quantities)
         summary = report.summary
         largest = sorted((line for line in report.lines if line.cost_value), key=lambda line: line.cost_value, reverse=True)[:5]
+        held: dict = {}
+        for line in report.lines:  # a product with variants is in stock when any of them is
+            held[line.product_id or line.id] = held.get(line.product_id or line.id, 0) + line.stock
         return {"low_stock": summary.low_stock_count, "out_of_stock": summary.out_of_stock_count, "valuation": money(summary.cost_value),
-                "products": summary.product_count,
+                "products": summary.product_count, "in_stock": sum(1 for qty in held.values() if qty > 0),
                 "largest": [{"name": line.name, "stock": float(line.stock), "cost": money(line.cost), "value": money(line.cost_value)} for line in largest]}
 
 

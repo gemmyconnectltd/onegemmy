@@ -3447,6 +3447,17 @@
       "toolbar": false
     },
     {
+      "file": "frontend/src/components/reports/ProductCounts.tsx",
+      "tables": 0,
+      "uncontainedTables": 0,
+      "forms": 0,
+      "redirect": false,
+      "explicitCards": false,
+      "sharedTable": false,
+      "sharedOverlay": false,
+      "toolbar": false
+    },
+    {
       "file": "frontend/src/components/reports/ReportExport.tsx",
       "tables": 0,
       "uncontainedTables": 0,

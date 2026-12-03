@@ -92,10 +92,11 @@ async def daily_report(db: AsyncSession, user: User, start: date | None, end: da
     # Stock value is a balance, not a flow: the total is the closing value on the last day, across the branches in scope.
     totals["stock_value"] = sum((v for (day, _), v in stock.items() if day == end), Decimal(0))
     outstanding = await repo.outstanding_debt(tenant_id, allowed)
+    products = await repo.product_counts(tenant_id, allowed, window[1], main_branch_id, stock_source)
     definitions = dict(DEFINITIONS)
     if stock_source == "current_stock":
         definitions["stock_value"] += " The warehouse ledger has no movements, so current business-wide stock at cost is shown on the main branch."
-    return {"outstanding_debt_now": outstanding, "from_date": start, "to_date": end, "currency": tenant.currency,
+    return {"outstanding_debt_now": outstanding, "products": products, "from_date": start, "to_date": end, "currency": tenant.currency,
             "timezone": tenant.timezone, "definitions": definitions, "totals": totals,
             "metrics": ["stock_value", *METRICS],
             "items": rows, "total": rows[0]["row_count"] if rows else 0, "by_branch": by_branch,

@@ -8,6 +8,8 @@ export const dailyLabels: Record<DailyMetric, string> = { stock_value: "Stock va
 export type DailyMetric = typeof dailyMetrics[number];
 export interface DailyReport {
   outstanding_debt_now: string;
+  /** Products the branches in view held at the close of the last day. */
+  products?: { products: number; in_stock: number; low: number; out: number };
   metrics: DailyMetric[];
   currency: string; timezone: string; from_date: string; to_date: string;
   items: ({ day: string; branch: string; branch_id: string | null } & Record<DailyMetric, string>)[];
