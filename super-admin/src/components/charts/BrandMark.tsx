@@ -18,6 +18,7 @@ import {
   ShoppingBag, Truck, Factory, Wrench, Utensils, Cpu, Wheat, HardHat,
   Stethoscope, GraduationCap, Briefcase, UserRound, Users, Building2,
   FileQuestion,
+  Store,
 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import worldCountriesData from "world-countries";
@@ -90,6 +91,7 @@ const BIZ_TYPE_ICONS: Record<string, LucideIcon> = {
   partnership: Users,
   llc: Building2,
   limited: Building2,
+  franchise: Store,
   unregistered: FileQuestion,
 };
 

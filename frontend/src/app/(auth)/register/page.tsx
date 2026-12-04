@@ -48,6 +48,7 @@ const BUSINESS_TYPES = [
   { value: "sole", label: "Sole Proprietorship", desc: "Individual-owned business" },
   { value: "partnership", label: "Partnership", desc: "Two or more owners" },
   { value: "llc", label: "Limited Liability (LLC)", desc: "Registered limited company" },
+  { value: "franchise", label: "Franchise", desc: "Runs under another brand's licence" },
   { value: "unregistered", label: "Not Registered", desc: "Informal / unregistered" },
 ];
 

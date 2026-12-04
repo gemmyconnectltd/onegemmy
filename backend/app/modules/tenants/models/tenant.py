@@ -46,7 +46,7 @@ class Tenant(UUIDPKMixin, TimestampMixin, Base):
     # (see frontend /register step 2). All optional — a superadmin filling
     # in TenantCreate directly won't have these, and older tenants predate
     # them entirely.
-    business_type: Mapped[str | None] = mapped_column(String(50))  # sole | partnership | llc | unregistered
+    business_type: Mapped[str | None] = mapped_column(String(50))  # sole | partnership | llc | franchise | unregistered
     industry: Mapped[str | None] = mapped_column(String(100))
     business_category: Mapped[str | None] = mapped_column(String(100))
     employee_count: Mapped[str | None] = mapped_column(String(20))  # a range label, e.g. "2-5", not a single number

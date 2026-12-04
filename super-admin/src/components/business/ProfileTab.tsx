@@ -8,7 +8,7 @@ import { Card } from "@/app/(portal)/tenants/[id]/TenantPanels";
 import { OperationsPanel } from "@/app/(portal)/tenants/[id]/TenantOperations";
 import { cn } from "@/lib/utils";
 
-const TYPE: Record<string, string> = { sole: "Sole Proprietorship", partnership: "Partnership", llc: "Limited Liability (LLC)", unregistered: "Not Registered" };
+const TYPE: Record<string, string> = { sole: "Sole Proprietorship", partnership: "Partnership", llc: "Limited Liability (LLC)", franchise: "Franchise", unregistered: "Not Registered" };
 const CONTACT: Record<string, string> = { email: "Email", phone: "Phone call", whatsapp: "WhatsApp", all: "All (WhatsApp, phone call and email)" };
 
 function Facts({ rows }: { rows: [string, ReactNode][] }) {

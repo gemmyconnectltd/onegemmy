@@ -14,7 +14,7 @@ import { TenantStatusBadge } from "@/components/tenants/StatusBadge";
 
 export type PanelTab = "user-access" | "overview" | "profile" | "records" | "discounts" | "users" | "branches" | "subscription" | "usage" | "invoices" | "security" | "activity" | "operations" | "modules" | "approvals";
 
-const BUSINESS_TYPE_LABELS: Record<string, string> = { sole: "Sole Proprietorship", partnership: "Partnership", llc: "Limited Liability (LLC)", unregistered: "Not Registered" };
+const BUSINESS_TYPE_LABELS: Record<string, string> = { sole: "Sole Proprietorship", partnership: "Partnership", llc: "Limited Liability (LLC)", franchise: "Franchise", unregistered: "Not Registered" };
 
 export function Card({ title, action, children, className }: { title?: string; action?: ReactNode; children: ReactNode; className?: string }) {
   return (

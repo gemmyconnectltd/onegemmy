@@ -520,6 +520,7 @@ function TenantDetailPageInner() {
                 <option value="sole">Sole proprietorship</option>
                 <option value="partnership">Partnership</option>
                 <option value="llc">Limited liability company</option>
+                <option value="franchise">Franchise</option>
                 <option value="unregistered">Not registered</option>
               </Select>
             </Field>

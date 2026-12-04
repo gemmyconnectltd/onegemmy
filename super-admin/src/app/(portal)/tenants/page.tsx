@@ -34,7 +34,7 @@ const PLAN_COLORS: Record<string, string> = {
   professional: "bg-violet-500/10 text-violet-600 dark:text-violet-400 border border-violet-500/20",
   enterprise: "bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/20",
 };
-const BUSINESS_TYPE_LABELS: Record<string, string> = { sole: "Sole Proprietorship", partnership: "Partnership", llc: "Limited Liability (LLC)", unregistered: "Not Registered" };
+const BUSINESS_TYPE_LABELS: Record<string, string> = { sole: "Sole Proprietorship", partnership: "Partnership", llc: "Limited Liability (LLC)", franchise: "Franchise", unregistered: "Not Registered" };
 const MODULE_COLORS: Record<string, string> = { sales: "#6366f1", inventory: "#0ea5e9", accounting: "#10b981", hr: "#8b5cf6", procurement: "#f59e0b", manufacturing: "#f43f5e", crm: "#06b6d4", repairs: "#64748b" };
 
 type StatusFilter = "all" | "active" | "pending" | "suspended" | "trial" | "cancelled";

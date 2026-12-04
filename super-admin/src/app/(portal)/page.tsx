@@ -29,6 +29,7 @@ const BIZ_TYPE_LABELS: Record<string, string> = {
   sole: "Sole Proprietorship",
   partnership: "Partnership",
   llc: "Limited Liability (LLC)",
+  franchise: "Franchise",
   unregistered: "Not Registered",
 };
 
