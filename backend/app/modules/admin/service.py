@@ -14,11 +14,11 @@ from app.modules.tenants.schemas import TenantCreate, TenantRead
 
 
 async def onboard_business(
-    db: AsyncSession, data: TenantCreate, owner_name: str, owner_email: str, admin: User,
+    db: AsyncSession, data: TenantCreate, owner_name: str, owner_email: str, admin: User, *, main_branch_name: str | None = None,
 ) -> TenantRead:
     if await UserRepository(db).get_by_email_global(owner_email):
         raise ConflictError("Owner email already belongs to an account")
-    tenant = await service.create_tenant(db, data, commit=False)
+    tenant = await service.create_tenant(db, data, commit=False, main_branch_name=main_branch_name)
     role_id = await service.resolve_role_id(db, tenant.id, "owner")
     password = secrets.token_urlsafe(24)
     owner = User(tenant_id=tenant.id, email=owner_email, full_name=owner_name,

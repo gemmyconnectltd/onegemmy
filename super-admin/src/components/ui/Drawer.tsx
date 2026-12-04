@@ -6,7 +6,7 @@ import type { ReactNode } from "react";
 import { X } from "lucide-react";
 
 export type DrawerSide = "left" | "right" | "center";
-export type DrawerSize = "sm" | "md" | "lg" | "xl";
+export type DrawerSize = "sm" | "md" | "lg" | "xl" | "wide";
 
 interface DrawerProps {
   open: boolean;
@@ -27,8 +27,8 @@ const clientSnapshot = () => true;
 const serverSnapshot = () => false;
 
 const SIDE_WIDTHS: Record<Exclude<DrawerSide, "center">, Record<DrawerSize, string>> = {
-  left: { sm: "sm:w-80", md: "sm:w-96", lg: "sm:w-[420px]", xl: "sm:w-[480px]" },
-  right: { sm: "sm:w-80", md: "sm:w-96", lg: "sm:w-[420px]", xl: "sm:w-[480px]" },
+  left: { sm: "sm:w-80", md: "sm:w-96", lg: "sm:w-[420px]", xl: "sm:w-[480px]", wide: "sm:w-[640px]" },
+  right: { sm: "sm:w-80", md: "sm:w-96", lg: "sm:w-[420px]", xl: "sm:w-[480px]", wide: "sm:w-[640px]" },
 };
 
 const CENTER_WIDTHS: Record<DrawerSize, string> = {
@@ -36,6 +36,8 @@ const CENTER_WIDTHS: Record<DrawerSize, string> = {
   md: "max-w-md",
   lg: "max-w-lg",
   xl: "max-w-xl",
+  // Long forms (onboarding a business): same as the ERP's "wide" modal.
+  wide: "sm:max-w-[min(56rem,92vw)]",
 };
 
 /**

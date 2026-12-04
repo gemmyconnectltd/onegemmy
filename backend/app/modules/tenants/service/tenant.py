@@ -25,17 +25,17 @@ async def get_by_slug(db: AsyncSession, slug: str) -> Tenant | None:
     return await TenantRepository(db).get_by_slug(slug)
 
 
-async def create_tenant(db: AsyncSession, data: TenantCreate, *, commit: bool = True) -> TenantRead:
+async def create_tenant(db: AsyncSession, data: TenantCreate, *, commit: bool = True, main_branch_name: str | None = None) -> TenantRead:
     from app.modules.tenants.slug import allocate_slug
     slug = await allocate_slug(db, data.slug or data.name)
-    tenant = Tenant(name=data.name, slug=slug, **data.model_dump(exclude={"name", "slug"}, exclude_unset=True))
+    tenant = Tenant(name=data.name, slug=slug, **data.model_dump(exclude={"name", "slug"}, exclude_unset=True, exclude_none=True))
     tenant = await TenantRepository(db).save(tenant)
     await db.flush()
     from app.modules.tenants.service.branch import seed_default_branch
     from app.modules.tenants.service.department import seed_default_departments
 
     await seed_default_departments(db, tenant.id)
-    await seed_default_branch(db, tenant.id, tenant.name)
+    await seed_default_branch(db, tenant.id, main_branch_name)
     if commit:
         await db.commit()
     log.info("tenants.create_tenant.success", extra={"_extra_fields": {"tenant_id": str(tenant.id)}})

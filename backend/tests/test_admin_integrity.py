@@ -198,6 +198,65 @@ async def test_admin_create_edit_archive_owner_and_role_filters(db, monkeypatch)
 
 
 @pytest.mark.db
+async def test_admin_onboarding_keeps_the_same_details_as_public_signup(db, monkeypatch):
+    """A business onboarded by Pesaa staff carries the signup form's details: contact preference, currency from the
+    country (unsupported codes fall back), type, industry, category, size, location, source and the main branch's name."""
+    from httpx import ASGITransport, AsyncClient
+
+    import app.modules.admin.service as admin_service
+    from app.core.database import get_db
+    from app.core.deps import get_current_user
+    from app.main import app
+    from app.modules.tenants.models.branch import Branch
+
+    async def invite(**kw):
+        return True
+
+    monkeypatch.setattr(admin_service, "send_invite_email", invite)
+    admin = User(email=f"staff-{uuid.uuid4().hex}@example.com", hashed_password="x", full_name="Staff",
+                 role="superadmin", tenant_id=None, is_active=True, is_superuser=True)
+    db.add(admin)
+    await db.flush()
+
+    async def _db():
+        yield db
+
+    async def _user():
+        return admin
+
+    app.dependency_overrides[get_db] = _db
+    app.dependency_overrides[get_current_user] = _user
+    key = uuid.uuid4().hex[:10]
+    details = {
+        "phone": "+254 712 123 456", "preferred_contact": "whatsapp", "country": "Kenya", "currency": "KES",
+        "business_type": "llc", "industry": "Retail", "business_category": "Product-based", "employee_count": "6-10",
+        "business_location": "Nairobi, Kenya", "heard_about": "Friend or colleague", "referral_code": "FRIEND2024",
+    }
+    try:
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+            created = await client.post("/api/v1/admin/tenants", json={
+                "name": f"Shop {key}", "slug": f"shop-{key}", "owner_full_name": "Owner Name",
+                "owner_email": f"{key}@example.com", "main_branch_name": " Nairobi HQ ", **details,
+            })
+            assert created.status_code == 201, created.text
+            tenant = await db.get(Tenant, uuid.UUID(created.json()["data"]["id"]))
+            assert {k: getattr(tenant, k) for k in details} == details
+            branches = (await db.execute(select(Branch.name).where(Branch.tenant_id == tenant.id))).scalars().all()
+            assert branches == ["Nairobi HQ"]
+
+            plain = await client.post("/api/v1/admin/tenants", json={
+                "name": f"Plain {key}", "owner_full_name": "Owner", "owner_email": f"plain-{key}@example.com", "currency": "XXX",
+            })
+            assert plain.status_code == 201, plain.text
+            other = await db.get(Tenant, uuid.UUID(plain.json()["data"]["id"]))
+            assert other.currency == "RWF"
+            names = (await db.execute(select(Branch.name).where(Branch.tenant_id == other.id))).scalars().all()
+            assert names == ["Main Branch"]
+    finally:
+        app.dependency_overrides.clear()
+
+
+@pytest.mark.db
 async def test_sales_are_separate_and_overview_usage_sources_match(db, monkeypatch):
     from app.modules.sales.models.order import Order
 

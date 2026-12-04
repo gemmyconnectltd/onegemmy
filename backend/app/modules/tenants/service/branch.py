@@ -135,6 +135,7 @@ async def set_main_branch(db: AsyncSession, tenant_id: uuid.UUID, branch_id: uui
     return _to_read(branch)
 
 
-async def seed_default_branch(db: AsyncSession, tenant_id: uuid.UUID, tenant_name: str) -> None:
-    branch = Branch(tenant_id=tenant_id, name="Main Branch", status="active", is_main=True)
+async def seed_default_branch(db: AsyncSession, tenant_id: uuid.UUID, name: str | None = None) -> None:
+    """A new business's first branch: the name given at signup or onboarding, else "Main Branch"."""
+    branch = Branch(tenant_id=tenant_id, name=(name or "").strip()[:255] or "Main Branch", status="active", is_main=True)
     await BranchRepository(db).save(branch)

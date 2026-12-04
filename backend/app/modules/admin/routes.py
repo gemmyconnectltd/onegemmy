@@ -627,8 +627,10 @@ async def admin_list_tenants(
 
 
 class AdminTenantCreate(TenantCreate):
+    """The same business details the public signup collects, plus the owner. No password: the owner gets an invite."""
     owner_full_name: str = Field(min_length=1, max_length=255)
     owner_email: EmailStr
+    main_branch_name: str | None = Field(default=None, max_length=255)
 
 
 @router.get("/audience")
@@ -671,8 +673,13 @@ async def admin_audience(
 @router.post("/tenants", status_code=201)
 async def admin_create_tenant(data: AdminTenantCreate, db: DbSession, admin: SuperUser):
     from app.modules.admin.service import onboard_business
-    tenant = await onboard_business(db, TenantCreate.model_validate(data.model_dump()),
-                                    data.owner_full_name, data.owner_email, admin)
+    from app.modules.tenants.routes.currency import SUPPORTED_CURRENCIES
+    details = data.model_dump(exclude={"owner_full_name", "owner_email", "main_branch_name"})
+    # As on public signup: a currency the platform doesn't support falls back to the business default (RWF).
+    if details.get("currency") not in {c["code"] for c in SUPPORTED_CURRENCIES}:
+        details.pop("currency", None)
+    tenant = await onboard_business(db, TenantCreate.model_validate(details), data.owner_full_name, data.owner_email, admin,
+                                    main_branch_name=data.main_branch_name)
     invalidate_analytics_cache()
     return success_response(data=tenant.model_dump(), message="Tenant and owner created", status_code=201)
 

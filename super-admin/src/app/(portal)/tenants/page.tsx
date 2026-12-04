@@ -1,6 +1,5 @@
 "use client";
 import { PlanChange } from "@/components/billing/BillingShared";
-import { COUNTRY_NAMES } from "@/lib/countries";
 import { BillingPagination } from "@/components/billing/BillingShared";
 import { TableScroll } from "@/components/ui/TableScroll";
 import { Suspense, useMemo, useState } from "react";
@@ -11,13 +10,14 @@ import {
 } from "lucide-react";
 import { PageLoader } from "@/components/ui/PageLoader";
 import { Drawer } from "@/components/ui/Drawer";
-import { Field, Input, Select, FormFooter } from "@/components/ui/Form";
+import { Field, Input, Select } from "@/components/ui/Form";
 import { fmtRelative } from "@/lib/date";
 import { adminApi, tenantStatusLabel, type AdminTenant } from "@/lib/api/admin";
 import { resolveUploadUrl } from "@/lib/api/client";
 import { useTenants, useCreateTenant, useActivateTenant, useAdminFeatureUsage, useTenantFilterOptions, useTenantSummary, useAdminStats, useBillingRecords } from "@/lib/api/hooks";
 import { ActionMenu } from "@/components/tenants/ActionMenu";
 import { ContactBadge } from "@/components/tenants/ContactBadge";
+import { OnboardTenantForm, type OnboardPayload } from "@/components/tenants/OnboardTenantForm";
 import { TenantLogo, TenantStatusBadge } from "@/components/tenants/StatusBadge";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/Button";
@@ -84,7 +84,7 @@ function AdminTenantsPageInner() {
   const [createdTenant, setCreatedTenant] = useState<string | null>(null);
   const [showCreate, setShowCreate] = useState(false);
   const [exporting, setExporting] = useState(false);
-  const [form, setForm] = useState({ name: "", slug: "", owner_full_name: "", owner_email: "", phone: "", city: "", country: "Rwanda" });
+  const [formDirty, setFormDirty] = useState(false);
 
   const [showMore, setShowMore] = useState(false);
   const moreCount = [f.businessType, f.heardAbout, f.feature, f.from, f.to].filter(Boolean).length;
@@ -121,7 +121,7 @@ function AdminTenantsPageInner() {
 
   const plans = useMemo(() => Array.from(new Set([...Object.keys(stats.data?.plans ?? {}), ...loaded.map((t) => t.subscription_plan)])).sort(), [stats.data, loaded]);
 
-  const closeCreate = () => { setShowCreate(false); setSelectedPrice(""); setCreatedTenant(null); setNotice(null); setForm({ name: "", slug: "", owner_full_name: "", owner_email: "", phone: "", city: "", country: "Rwanda" }); };
+  const closeCreate = () => { setShowCreate(false); setSelectedPrice(""); setCreatedTenant(null); setNotice(null); setFormDirty(false); };
 
   // Suspending and archiving need a reason and a typed confirmation, so they live on the business's Operations tab.
   // Approving or reactivating needs neither, so it still happens in place.
@@ -131,14 +131,13 @@ function AdminTenantsPageInner() {
     activateTenant.mutate({ id: t.id }, { onError: () => setError("Failed to activate tenant"), onSettled: () => setActing(null) });
   };
 
-  const handleCreate = (e: React.FormEvent) => {
-    e.preventDefault();
-    createTenant.mutate(Object.fromEntries(Object.entries(form).map(([k, v]) => [k, v.trim()])) as typeof form, {
-      onSuccess: (res) => { if (selectedPrice) setCreatedTenant(res.data.id); else setShowCreate(false); setForm({ name: "", slug: "", owner_full_name: "", owner_email: "", phone: "", city: "", country: "Rwanda" }); },
+  const handleCreate = (payload: OnboardPayload) => {
+    setNotice(null);
+    createTenant.mutate(payload, {
+      onSuccess: (res) => { setFormDirty(false); if (selectedPrice) setCreatedTenant(res.data.id); else setShowCreate(false); },
       onError: (err: unknown) => setNotice((err as { detail?: string })?.detail ?? "Failed to create tenant"),
     });
   };
-  const handleNameChange = (name: string) => setForm((x) => ({ ...x, name, slug: name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") }));
 
   // Export honours the current filters and sort across the WHOLE list (it pages through the API), not just what is on screen.
   const exportCsv = async () => {
@@ -298,23 +297,12 @@ function AdminTenantsPageInner() {
       )}
       {total > 0 && <Pagination page={page} pageSize={PAGE_SIZE} total={total} onPage={setPage} noun="tenant" />}
 
-      <Drawer open={showCreate} onClose={closeCreate} dirty={showCreate && !createdTenant && (!!form.name || !!form.slug || !!form.owner_full_name || !!form.owner_email || !!form.phone || !!form.city)} title="Onboard New Tenant" description="Create a new business on the platform">
-        {createdTenant && selectedPrice ? <PlanChange tenantId={createdTenant} input={{ plan_id: selectedPrice.split(":")[0], currency: selectedPrice.split(":")[1], cycle: "monthly" }} onClose={closeCreate} onDone={closeCreate} /> : <form onSubmit={handleCreate} className="space-y-4 p-5">
-          {notice && <p className="rounded-lg border border-red-500/20 bg-red-500/10 px-3 py-2 text-sm text-red-600 dark:text-red-400">{notice}</p>}
-          <Field label="Owner full name" required><Input required value={form.owner_full_name} onChange={e => setForm({ ...form, owner_full_name: e.target.value })} /></Field>
-          <Field label="Owner email" required><Input required type="email" value={form.owner_email} onChange={e => setForm({ ...form, owner_email: e.target.value })} /></Field>
-          <Field label="Business Name" required><Input required value={form.name} onChange={(e) => handleNameChange(e.target.value)} placeholder="Acme Corp" /></Field>
-          <Field label="Slug (URL identifier)" required><Input required value={form.slug} onChange={(e) => setForm({ ...form, slug: e.target.value })} placeholder="acme-corp" /></Field>
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-            <Field label="Plan" hint="An active plan is reviewed after the owner account is created."><Select value={selectedPrice} onChange={e => setSelectedPrice(e.target.value)}><option value="">Assign later</option>{planCatalog.data?.items.flatMap(p => p.prices.map(price => <option key={`${p.id}:${price.currency}`} value={`${p.id}:${price.currency}`}>{p.name.charAt(0).toUpperCase() + p.name.slice(1)} · {price.currency}</option>))}</Select><BillingPagination page={planPage} total={planCatalog.data?.total ?? 0} onPage={setPlanPage} /></Field>
-            <Field label="Phone"><Input value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} placeholder="+250..." /></Field>
-          </div>
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-            <Field label="City"><Input value={form.city} onChange={(e) => setForm({ ...form, city: e.target.value })} placeholder="Kigali" /></Field>
-            <Field label="Country"><Select value={form.country} onChange={(e) => setForm({ ...form, country: e.target.value })}>{COUNTRY_NAMES.map(c => <option key={c}>{c}</option>)}</Select></Field>
-          </div>
-          <FormFooter submitLabel={createTenant.isPending ? "Creating…" : "Create Tenant"} onCancel={closeCreate} disabled={createTenant.isPending} />
-        </form>}
+      <Drawer open={showCreate} onClose={closeCreate} side="center" size="wide" dirty={showCreate && !createdTenant && formDirty} title="Onboard New Tenant" description="The same details a business gives when it signs up itself">
+        {createdTenant && selectedPrice ? <PlanChange tenantId={createdTenant} input={{ plan_id: selectedPrice.split(":")[0], currency: selectedPrice.split(":")[1], cycle: "monthly" }} onClose={closeCreate} onDone={closeCreate} /> : <>
+          {notice && <p role="alert" className="mx-5 mt-5 rounded-lg border border-red-500/20 bg-red-500/10 px-3 py-2 text-sm text-red-600 dark:text-red-400">{notice}</p>}
+          <OnboardTenantForm busy={createTenant.isPending} onCancel={closeCreate} onSubmit={handleCreate} onDirty={setFormDirty}
+            plan={<Field label="Plan" hint="An active plan is reviewed after the owner account is created."><Select value={selectedPrice} onChange={e => setSelectedPrice(e.target.value)}><option value="">Assign later</option>{planCatalog.data?.items.flatMap(p => p.prices.map(price => <option key={`${p.id}:${price.currency}`} value={`${p.id}:${price.currency}`}>{p.name.charAt(0).toUpperCase() + p.name.slice(1)} · {price.currency}</option>))}</Select><BillingPagination page={planPage} total={planCatalog.data?.total ?? 0} onPage={setPlanPage} /></Field>} />
+        </>}
       </Drawer>
     </div>
   );
