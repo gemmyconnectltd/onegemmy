@@ -13,27 +13,32 @@ import type { Tenant } from "@/lib/api";
 import type { SaleResult } from "./types";
 import { ReceiptDocument, paymentLabel } from "./ReceiptDocument";
 import { SaleDocumentById } from "@/components/sales/SaleDocumentDrawer";
+import { ReceiptPrinterActions } from "@/components/printers/ReceiptPrinterActions";
+import { useReceiptPrinters } from "@/lib/printers/receiptJob";
+import { useAuth } from "@/lib/auth";
 
 interface ReceiptProps { sale: SaleResult; currencySymbol: string; fmt: (value: number) => string; vatEnabled: boolean; onNewSale: () => void; onClose?: () => void; tenant?: Tenant; }
 export function Receipt({ sale, currencySymbol, fmt, vatEnabled, onNewSale, onClose, tenant }: ReceiptProps) {
   const receipt = useRef<HTMLDivElement>(null);
   const [view, setView] = useState(false);
-  const [paper, setPaper] = useState<ReceiptPaper>("80mm");
+  const { defaultPrinter } = useReceiptPrinters();
+  const { hasPermission } = useAuth();
+  const [paper, setPaper] = useState<ReceiptPaper>(defaultPrinter?.paper ?? "80mm");
   const [busy, setBusy] = useState<"print" | "pdf" | null>(null);
   const [error, setError] = useState("");
   const [copied, setCopied] = useState(false);
   const [invoice, setInvoice] = useState(false);
-  const handlePrint = async () => {
+  const handlePrint = async (chosen: ReceiptPaper = paper) => {
     if (isIOS() && sale.backendOrderId) {
       if (busy) return;
       setBusy("print"); setError("");
-      try { await openPdfToPrint(() => salesApi.receiptFile(sale.backendOrderId!, sale.orderId, paper)); } catch { setError("Could not open the receipt to print. Please try again."); } finally { setBusy(null); }
+      try { await openPdfToPrint(() => salesApi.receiptFile(sale.backendOrderId!, sale.orderId, chosen)); } catch { setError("Could not open the receipt to print. Please try again."); } finally { setBusy(null); }
       return;
     }
     const document = receipt.current?.querySelector<HTMLElement>("[data-pos-receipt]");
     if (!document || busy) return;
     setBusy("print"); setError("");
-    try { await printReceipt(document, paper); } catch { setError("Printing couldn't start. Please try again."); } finally { setBusy(null); }
+    try { await printReceipt(document, chosen); } catch { setError("Printing couldn't start. Please try again."); } finally { setBusy(null); }
   };
   const handlePdf = async () => {
     if (!sale.backendOrderId || busy) return;
@@ -49,10 +54,11 @@ export function Receipt({ sale, currencySymbol, fmt, vatEnabled, onNewSale, onCl
     <div className="mb-3 flex items-center justify-between gap-3 text-xs"><label htmlFor="receipt-paper" className="text-muted">Print paper</label><select id="receipt-paper" value={paper} onChange={event => setPaper(event.target.value as ReceiptPaper)} className="h-8 rounded-lg border border-border bg-card px-2 text-foreground"><option value="58mm">58mm thermal</option><option value="80mm">80mm thermal</option><option value="A4">A4</option></select></div>
     {error && <p role="alert" className="mb-3 text-xs text-red-600">{error}</p>}
     {!!sale.balanceDue && sale.balanceDue > 0 && sale.customerId && <Link href={`/customers/${sale.customerId}`} className="mb-2 block"><Button variant="outline" className="w-full">View {sale.customerName || "customer"}&apos;s debt</Button></Link>}
+    <div className="mb-2"><ReceiptPrinterActions sale={sale} money={{ currencySymbol, fmt, vatEnabled }} auto canSetUp={hasPermission("tenants:update")} onBrowserPrint={(p) => { setPaper(p); void handlePrint(p); }} /></div>
     <Button onClick={onNewSale} className="w-full">New Sale</Button>
     {/* Most used first: print or share the receipt; then the A4 document and its PDF; then the small extras. */}
     <div className="mt-2 grid grid-cols-2 gap-2">
-      <Button variant="secondary" className="w-full" disabled={!!busy} onClick={handlePrint}>{busy === "print" ? <Loader2 size={15} className="animate-spin" /> : <Printer size={15} />}Print receipt</Button>
+      <Button variant="secondary" className="w-full" disabled={!!busy} onClick={() => void handlePrint()}>{busy === "print" ? <Loader2 size={15} className="animate-spin" /> : <Printer size={15} />}Print receipt</Button>
       {sale.backendOrderId
         ? <ShareInvoice document="receipt" paper={paper} label="Share receipt" className="w-full" orderId={sale.backendOrderId} orderNumber={sale.orderId} customerName={sale.customerName} />
         : <Button variant="secondary" className="w-full" onClick={handleCopy}>{copied ? <Check size={15} /> : <Copy size={15} />}{copied ? "Copied" : "Copy receipt"}</Button>}

@@ -105,6 +105,7 @@ const ERP_PAGE_TITLES: Record<string, string> = {
   "/settings/users/roles": "Roles & Permissions",
   "/settings/branches": "Branches",
   "/settings/appearance": "Appearance",
+  "/settings/printers": "Receipt Printers",
   "/settings/notifications": "Notifications",
   "/settings/security": "Security",
 };

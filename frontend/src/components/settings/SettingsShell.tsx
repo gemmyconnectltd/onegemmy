@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { Bell, Database, ExternalLink, Palette, Settings, ShieldCheck, Tags, Wallet } from "lucide-react";
+import { Bell, Database, ExternalLink, Palette, Printer, Settings, ShieldCheck, Tags, Wallet } from "lucide-react";
 import { useCurrentTenant } from "@/lib/api/hooks";
 import { usePathname } from "next/navigation";
 import type { ReactNode } from "react";
@@ -14,6 +14,7 @@ export const SETTINGS_TABS = [
   { icon: ShieldCheck, label: "Security", href: "/settings/security" },
   { icon: Bell, label: "Notifications", href: "/settings/notifications" },
   { icon: Palette, label: "Appearance", href: "/settings/appearance" },
+  { icon: Printer, label: "Hardware & devices", href: "/settings/printers" },
   { icon: Database, label: "Data Management", href: "/settings/data-management" },
 ] as const;
 

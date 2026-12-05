@@ -192,7 +192,7 @@ export const PRIMARY_NAV_GROUPS: PrimaryNavGroup[] = [
     { name: "Branch Management", href: "/branches", icon: Building2, permission: "branches:read", tour: "branches" },
     { name: "Subscription & Billing", href: "/settings/billing", icon: CreditCard, permission: "billing:read", tour: "billing", hidden: true },
     { name: "Business Settings", href: "/settings", icon: Settings, permission: "tenants:update", exact: true, tour: "settings",
-      activeFor: ["/settings/financial", "/settings/sales-pricing", "/settings/security", "/settings/notifications", "/settings/appearance"] },
+      activeFor: ["/settings/financial", "/settings/sales-pricing", "/settings/security", "/settings/notifications", "/settings/appearance", "/settings/printers"] },
     { name: "Help & Support", href: "/support", icon: LifeBuoy },
   ] },
 ];

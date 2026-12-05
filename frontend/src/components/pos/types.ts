@@ -76,6 +76,8 @@ export type PaymentMethod = "cash" | "mobile" | "card" | "bank";
 export type SaleResult = {
   discountDetails?: { name: string; kind: string; type: string; amount: string; coupon_code?: string | null }[];
   cashierName?: string;
+  /** The branch the sale was made in, when the order says so. */
+  branchName?: string | null;
   orderId: string;
   /** The real backend Order id (UUID), distinct from `orderId` above (a
    *  saved order reference) — needed to download the invoice PDF.

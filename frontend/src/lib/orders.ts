@@ -56,6 +56,7 @@ export function orderToSale(o: ApiOrder): SaleResult {
   return {
     orderId: o.order_number,
     backendOrderId: o.id,
+    branchName: o.branch_name ?? null,
     payment,
     customerName: o.customer?.name ?? "Walk-in",
     customerTin: o.customer?.tin ?? null,

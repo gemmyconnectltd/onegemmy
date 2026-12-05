@@ -20,6 +20,7 @@ export function ReceiptDocument({ sale, tenant, currencySymbol, fmt, vatEnabled 
       {tenant?.logo_url && <img className="receipt-logo mb-2 max-h-12 max-w-32 object-contain" src={resolveUploadUrl(tenant.logo_url) ?? undefined} alt={tenant.name} />}
       <h1 className="text-base font-bold">{tenant?.name ?? "Receipt"}</h1>
       {tenant && <p>{[tenant.address, tenant.city, tenant.country].filter(Boolean).join(", ")}</p>}
+      {sale.branchName && <p>Branch: {sale.branchName}</p>}
       {tenant?.phone && <p>{tenant.phone}</p>}{tenant?.email && <p>{tenant.email}</p>}{tenant?.website && <p>{tenant.website}</p>}
       {tenant?.tin && <p className="font-semibold">TIN: {tenant.tin}</p>}
       {vatEnabled && tenant?.vat_number && <p className="font-semibold">VAT No: {tenant.vat_number}</p>}

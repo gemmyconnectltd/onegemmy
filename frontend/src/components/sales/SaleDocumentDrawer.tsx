@@ -17,6 +17,7 @@ import { PageLoader } from "@/components/ui/PageLoader";
 import { InvoiceDocument } from "@/components/accounting/InvoiceDocument";
 import { saleDocument } from "@/lib/documentWords";
 import { ReceiptDocument } from "@/components/pos/ReceiptDocument";
+import { ReceiptPrinterActions } from "@/components/printers/ReceiptPrinterActions";
 
 export type SaleLayout = "invoice" | "receipt";
 
@@ -36,12 +37,12 @@ export function SaleDocumentDrawer({ order, onClose, initialLayout = "invoice", 
   const sale = orderToSale(order);
   const fmt = (value: number) => fmtMoney(value, currencySymbol);
 
-  async function print() {
+  async function print(chosen: ReceiptPaper = paper) {
     if (busy) return;
     setError("");
     if (isIOS()) {
       setBusy("print");
-      try { await openPdfToPrint(() => layout === "receipt" ? salesApi.receiptFile(order.id, order.order_number, paper) : salesApi.invoiceFile(order.id, order.order_number)); }
+      try { await openPdfToPrint(() => layout === "receipt" ? salesApi.receiptFile(order.id, order.order_number, chosen) : salesApi.invoiceFile(order.id, order.order_number)); }
       catch { setError("Could not open the document to print. Please try again."); } finally { setBusy(null); }
       return;
     }
@@ -49,7 +50,7 @@ export function SaleDocumentDrawer({ order, onClose, initialLayout = "invoice", 
     const node = receipt.current?.querySelector<HTMLElement>("[data-pos-receipt]");
     if (!node) return;
     setBusy("print");
-    try { await printReceipt(node, paper); } catch { setError("Could not open printing. Please try again."); } finally { setBusy(null); }
+    try { await printReceipt(node, chosen); } catch { setError("Could not open printing. Please try again."); } finally { setBusy(null); }
   }
   async function pdf() {
     if (busy) return;
@@ -66,6 +67,7 @@ export function SaleDocumentDrawer({ order, onClose, initialLayout = "invoice", 
     <Drawer open onClose={onClose} title={layout === "invoice" ? saleDocument(order.order_number).title : "Receipt"} description={order.order_number} side={layout === "invoice" ? "center" : "right"} size={layout === "invoice" ? "document" : "lg"}
       footer={<div className="space-y-2">
         {error && <p role="alert" className="text-xs text-red-600">{error}</p>}
+        {layout === "receipt" && <ReceiptPrinterActions sale={sale} money={{ currencySymbol, fmt: n => n.toLocaleString(), vatEnabled }} onBrowserPrint={(p) => { setPaper(p); void print(p); }} />}
         <div className="flex flex-wrap items-center gap-2">
           <div role="group" aria-label="Document layout" className="flex rounded-lg border border-border p-0.5 text-xs font-semibold">
             {(["invoice", "receipt"] as const).map(value => <button key={value} type="button" aria-pressed={layout === value} onClick={() => setLayout(value)} className={`rounded-md px-3 py-1.5 ${layout === value ? "bg-accent text-white" : "text-muted hover:text-foreground"}`}>{value === "invoice" ? `${saleDocument(order.order_number).title} (A4)` : "Receipt"}</button>)}
