@@ -1,7 +1,7 @@
 "use client";
 
 import { Suspense, useState } from "react";
-import { Activity as ActivityIcon, AlarmClock, AlertTriangle, Archive, ArrowDownToLine, Banknote, Building2, ClipboardCheck, Landmark, Scale, ShieldCheck, Undo2, Wallet } from "lucide-react";
+import { Activity as ActivityIcon, AlarmClock, AlertTriangle, Archive, ArrowDownToLine, Banknote, ClipboardCheck, Landmark, Scale, ShieldCheck, Undo2, Wallet } from "lucide-react";
 import { CashPageHeader } from "@/components/cash/PageHeader";
 import { PeriodFilter } from "@/components/ui/PeriodFilter";
 import { CASH_MODULE_NAME } from "@/lib/navigation";
@@ -80,14 +80,6 @@ function Overview() {
         <StatCard label="Overdue cash" icon={AlarmClock} tone={k?.overdue_count ? "danger" : "default"} loading={!k} value={k ? money(k.overdue) : "—"} hint={k ? `${plural(k.overdue_count, "case")} past the expected date` : undefined} href={`${CASH_BASE}/undeposited?status=overdue`} />
       </div>
 
-      <Panel title="Deposit progress" icon={Wallet} description={periodLabel(period)}
-        action={d?.can.deposit && Number(k?.undeposited ?? 0) > 0 ? <Button onClick={() => setDeposit([])}><ArrowDownToLine aria-hidden />Deposit cash</Button> : undefined}>
-        {!k ? <Skeleton className="h-12" /> : <>
-          <p className="mb-2 text-xs"><span className="text-muted">Collected</span> <span className="font-semibold tabular-nums">{money(collected)}</span> · <span className="text-muted">Deposited</span> <span className="font-semibold tabular-nums">{money(banked)}</span></p>
-          <DepositedBar collected={collected} deposited={banked} held={collected - banked} />
-        </>}
-      </Panel>
-
       {d && d.unexplained.length > 0 && (
         <section className="rounded-xl border border-(--warning)/40 bg-(--warning)/5" aria-label="Cash held without an explanation">
           <header className="flex flex-wrap items-center gap-2 px-4 pt-3 pb-2"><AlertTriangle size={16} className="text-(--warning)" aria-hidden />
@@ -101,22 +93,9 @@ function Overview() {
         </section>
       )}
 
-      <div className="grid gap-4 xl:grid-cols-2">
-        <Panel title="Branch accountability" icon={Building2} description={`Collected and deposited in ${periodLabel(period).toLowerCase()}; held is what is undeposited now`} action={<PanelLink href={`${CASH_BASE}/reports`}>Reports</PanelLink>}>
-          {!d ? <Skeleton className="h-32" /> : !d.by_branch.length ? <Empty>No cash collected yet.</Empty> : (
-            <ul className="space-y-4">{d.by_branch.map((r) => {
-              const c = Number(r.collected), b = Number(r.banked);
-              return (
-                <li key={r.id ?? "none"}>
-                  <div className="mb-1.5 flex flex-wrap items-baseline justify-between gap-2"><span className="text-sm font-semibold">{r.name}</span>
-                    <span className="text-xs"><span className="text-muted">Held</span> <Amount value={r.outstanding} tone="held" /></span></div>
-                  <DepositedBar collected={c} deposited={b} held={c - b} compact />
-                  <p className="mt-1 text-xs text-muted tabular-nums">{money(b)} of {money(c)} deposited</p>
-                </li>
-              );
-            })}</ul>)}
-        </Panel>
-
+      {/* What needs doing on the left; where the money stands on the right */}
+      <div className="grid items-start gap-4 lg:grid-cols-3">
+        <div className="min-w-0 space-y-4 lg:col-span-2">
         <Panel title="Retention monitoring" icon={ShieldCheck} description="Cash still held, and what it is waiting for" action={<PanelLink href={`${CASH_BASE}/undeposited`}>Retained cash</PanelLink>}>
           <Segments label="Monitoring" value={monitor} onChange={setMonitor} items={[
             { value: "pending", label: "Pending review", count: d?.pending.length, tone: "warning" },
@@ -126,12 +105,39 @@ function Overview() {
           <div className="mt-2">{!d ? <Skeleton className="h-32" /> : monitor === "pending" ? caseRows(d.pending, "Nothing is waiting for review.")
             : monitor === "upcoming" ? caseRows(d.upcoming, "No retained cash is due to be deposited.") : caseRows(d.overdue, "No retained cash is past its expected deposit date.")}</div>
         </Panel>
-      </div>
-
-      <div className={cn("grid gap-4", tillManagementEnabled && "xl:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)]")}>
         <Panel title="Recent activity" icon={ActivityIcon} description="Collections, deposits, review decisions and cash counts" flush>
           {!d ? <div className="px-4 pb-4"><Skeleton className="h-40" /></div> : !d.activity.length ? <div className="px-4 pb-4"><Empty>Nothing has happened yet.</Empty></div>
-            : <ul className="divide-y divide-border border-t border-border">{d.activity.map(activityRow)}</ul>}
+            : <ul className="divide-y divide-border border-t border-border">{d.activity.slice(0, 8).map(activityRow)}</ul>}
+        </Panel>
+        </div>
+        <div className="min-w-0 space-y-4">
+        <Panel title="Deposit progress" icon={Wallet} description={`${periodLabel(period)} · held is what is undeposited now`}
+          action={d?.can.deposit && Number(k?.undeposited ?? 0) > 0 ? <Button size="sm" onClick={() => setDeposit([])}><ArrowDownToLine aria-hidden />Deposit cash</Button> : undefined}>
+          {!k || !d ? <Skeleton className="h-40" /> : <div className="space-y-5">
+            <div>
+              <dl className="mb-3 grid grid-cols-3 gap-2 text-xs">
+                <div><dt className="text-muted">Collected</dt><dd className="font-semibold tabular-nums text-foreground">{money(collected)}</dd></div>
+                <div><dt className="text-muted">Deposited</dt><dd className="font-semibold tabular-nums text-(--success)">{money(banked)}</dd></div>
+                <div><dt className="text-muted">Held now</dt><dd><Amount value={k.undeposited} tone="held" /></dd></div>
+              </dl>
+              <DepositedBar collected={collected} deposited={banked} held={collected - banked} />
+            </div>
+            <div className="border-t border-border pt-4">
+              <div className="mb-3 flex items-center justify-between gap-2"><h3 className="text-xs font-semibold uppercase tracking-wider text-muted">By branch</h3><PanelLink href={`${CASH_BASE}/reports`}>Reports</PanelLink></div>
+              {!d.by_branch.length ? <Empty>No cash collected yet.</Empty> : (
+                <ul className="space-y-4">{d.by_branch.map((r) => {
+                  const c = Number(r.collected), b = Number(r.banked);
+                  return (
+                    <li key={r.id ?? "none"}>
+                      <div className="mb-1.5 flex flex-wrap items-baseline justify-between gap-2"><span className="truncate text-sm font-semibold">{r.name}</span>
+                        <span className="text-xs"><span className="text-muted">Held</span> <Amount value={r.outstanding} tone="held" /></span></div>
+                      <DepositedBar collected={c} deposited={b} held={c - b} compact />
+                      <p className="mt-1 text-xs text-muted tabular-nums">{money(b)} of {money(c)} deposited</p>
+                    </li>
+                  );
+                })}</ul>)}
+            </div>
+          </div>}
         </Panel>
         {tillManagementEnabled && <Panel title="Active tills" icon={Banknote} description={tills.data ? `${money(tills.data.kpis.cash_in_tills)} expected in ${plural(tills.data.kpis.open_tills, "open till")}` : undefined}
           action={<PanelLink href={`${CASH_BASE}/tills`}>Till Management</PanelLink>} flush>
@@ -144,6 +150,7 @@ function Overview() {
             {tills.data.kpis.pending_closures ? `${plural(tills.data.kpis.pending_closures, "closing")} to review` : ""}{tills.data.kpis.pending_closures && tills.data.kpis.pending_handovers ? " · " : ""}
             {tills.data.kpis.pending_handovers ? `${plural(tills.data.kpis.pending_handovers, "cash movement")} waiting for acknowledgement` : ""}</p>}
         </Panel>}
+        </div>
       </div>
 
       <ExplainDrawer batch={explain} onClose={() => setExplain(null)} onDone={(c) => links.openCase(c.id)} />
