@@ -10,6 +10,7 @@ import { type InventoryBatch } from "@/lib/api";
 import { useBatches, useCreateBatch, useDeleteBatch } from "@/lib/api/hooks";
 import { BulkActionBar } from "@/components/ui/BulkActionBar";
 import { useBulkSelection } from "@/lib/useBulkSelection";
+import { useCanChangeCost } from "@/lib/costVisibility";
 import { useConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { TableState } from "@/components/ui/TableState";
 import { Refreshing } from "@/components/ui/LoadState";
@@ -41,6 +42,7 @@ export function BatchesManager({ embedded = false }: { embedded?: boolean }) {
   const [period, setPeriod] = useState<PeriodValue>(ALL_TIME);
   const range = periodRange(period);
   const [showForm, setShowForm] = useState(false);
+  const changeCost = useCanChangeCost();  // a batch's unit cost is entered only with "Change cost prices"
   const [form, setForm] = useState(EMPTY_FORM);
 
   const batchesQ = useBatches(undefined, expiringFilter, 1, 100, undefined, range);
@@ -60,7 +62,7 @@ export function BatchesManager({ embedded = false }: { embedded?: boolean }) {
       product_id: form.product_id,
       batch_number: form.batch_number,
       quantity: Number(form.quantity),
-      unit_cost: Number(form.unit_cost) || 0,
+      unit_cost: changeCost ? Number(form.unit_cost) || 0 : 0,
       manufactured_date: form.manufactured_date || null,
       expiry_date: form.expiry_date || null,
       supplier_id: form.supplier_id || null,
@@ -147,7 +149,7 @@ export function BatchesManager({ embedded = false }: { embedded?: boolean }) {
               { label: "Product ID *", key: "product_id", type: "text" },
               { label: "Batch / Lot Number *", key: "batch_number", type: "text" },
               { label: "Quantity *", key: "quantity", type: "number" },
-              { label: "Unit Cost", key: "unit_cost", type: "number" },
+              ...(changeCost ? [{ label: "Unit Cost", key: "unit_cost", type: "number" }] : []),
               { label: "Manufactured Date", key: "manufactured_date", type: "date" },
               { label: "Expiry Date", key: "expiry_date", type: "date" },
               { label: "Supplier ID", key: "supplier_id", type: "text" },

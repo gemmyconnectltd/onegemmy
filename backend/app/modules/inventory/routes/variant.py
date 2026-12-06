@@ -38,6 +38,8 @@ async def list_variants(product_id: uuid.UUID, db: DbSession, current_user: Curr
 @router.post("/inventory/products/{product_id}/variants")
 async def create_variant(product_id: uuid.UUID, data: VariantCreate, db: DbSession, current_user: CurrentUser):
     _require_tenant(current_user.tenant_id)
+    from app.core.cost_visibility import guard_cost_input
+    await guard_cost_input(db, current_user, data, "new variant")
     obj = await service.create_variant(db, current_user.tenant_id, product_id, data, actor=current_user)
     return success_response(data=obj.model_dump(), message="Variant created", status_code=201)
 
@@ -52,8 +54,8 @@ async def get_variant(product_id: uuid.UUID, id: uuid.UUID, db: DbSession, curre
 @router.patch("/inventory/products/{product_id}/variants/{id}")
 async def update_variant(product_id: uuid.UUID, id: uuid.UUID, data: VariantUpdate, db: DbSession, current_user: CurrentUser):
     _require_tenant(current_user.tenant_id)
-    from app.core.cost_visibility import keep_cost_unchanged
-    keep_cost_unchanged(current_user, data)
+    from app.core.cost_visibility import guard_cost_input
+    await guard_cost_input(db, current_user, data, "variant update")
     from app.modules.approvals.service import can_decide
     obj = await service.update_variant(db, current_user.tenant_id, product_id, id, data, can_approve=can_decide(current_user), actor=current_user)
     return success_response(data=obj.model_dump(), message="Variant updated")

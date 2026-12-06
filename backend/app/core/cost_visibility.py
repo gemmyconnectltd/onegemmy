@@ -13,6 +13,11 @@ from contextvars import ContextVar
 from typing import Any
 
 PERMISSION = "cost_prices:read"
+CHANGE_PERMISSION = "cost_prices:update"
+NO_CHANGE = "Only people allowed to change cost prices can enter a purchase price. Ask the owner for the \"Change cost prices\" permission."
+NO_VIEW = "This shows cost prices. Ask the owner for the \"See cost prices\" permission."
+# Fields of a create or update request that set what something cost the business.
+COST_INPUTS = ("cost", "unit_cost")
 
 # Field names that carry a cost, or a figure that reveals it (a margin is price minus cost).
 COST_KEYS = frozenset({
@@ -25,12 +30,21 @@ SCOPED_PATHS = ("/inventory", "/sales", "/reports", "/services")
 _hide: ContextVar[bool] = ContextVar("hide_cost_prices", default=False)
 
 
-def can_see_costs(user: Any) -> bool:
+def _allowed(user: Any, permission: str) -> bool:
     if user is None or getattr(user, "tenant_id", None) is None or getattr(user, "is_superuser", False):
         return True  # Pesaa staff and business owners
     if (getattr(user, "role", "") or "").lower() in ("admin", "owner"):
         return True
-    return PERMISSION in getattr(user, "permissions_names", [])
+    return permission in getattr(user, "permissions_names", [])
+
+
+def can_see_costs(user: Any) -> bool:
+    return _allowed(user, PERMISSION)
+
+
+def can_change_costs(user: Any) -> bool:
+    """Entering or changing a purchase price needs its own grant (cost_prices:update), separate from seeing it."""
+    return _allowed(user, CHANGE_PERMISSION)
 
 
 def decide_for_request(user: Any, tenant_path: str) -> None:
@@ -62,8 +76,42 @@ def _strip(value: Any) -> Any:
     return value
 
 
-def keep_cost_unchanged(user: Any, data: Any) -> None:
-    """An update from someone who can't see costs leaves the cost as it is, whatever the form sent (an empty or stale
-    value can't overwrite it)."""
-    if not can_see_costs(user):
-        data.__pydantic_fields_set__.discard("cost")
+async def security_event(db: Any, user: Any, action: str, summary: str, **details: Any) -> None:
+    """Record a refused attempt at cost prices in the audit log (Activity), committed at once so the refusal that follows
+    can't roll it back."""
+    from app.modules.audit.service import record_audit
+    await record_audit(db, tenant_id=getattr(user, "tenant_id", None), actor_user_id=getattr(user, "id", None),
+                       actor_name=getattr(user, "full_name", None), action=action, entity_type="security", summary=summary,
+                       changes=details or None)
+    await db.commit()
+
+
+async def refuse_view(db: Any, user: Any, what: str) -> None:
+    """A screen, report or file that exists only to show costs: refused (and recorded) for people who may not see them."""
+    if can_see_costs(user):
+        return
+    await security_event(db, user, "cost_prices.view_refused", f"Refused: {what} (shows cost prices)", what=what)
+    from app.core.exceptions import ForbiddenError
+    raise ForbiddenError(NO_VIEW)
+
+
+async def guard_cost_input(db: Any, user: Any, data: Any, what: str) -> None:
+    """Purchase prices are entered only by people allowed to change them. From anyone else an empty or zero cost is
+    ignored (the record keeps its cost, a new one starts at zero), and a real figure is refused and recorded."""
+    if can_change_costs(user):
+        return
+    rows = [data, *(getattr(data, "items", None) or [])]
+    sent = False
+    for row in rows:
+        fields = type(row).model_fields
+        for key in COST_INPUTS:
+            if key not in fields:
+                continue
+            if getattr(row, key) not in (None, 0):
+                sent = True
+            setattr(row, key, fields[key].default)
+            row.__pydantic_fields_set__.discard(key)
+    if sent:
+        await security_event(db, user, "cost_prices.change_refused", f"Refused: entering a cost price ({what}) without permission", what=what)
+        from app.core.exceptions import ForbiddenError
+        raise ForbiddenError(NO_CHANGE)

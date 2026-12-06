@@ -10,7 +10,7 @@ import { type ApiVariant } from "@/lib/api";
 import { useProductVariants, useCreateVariant, useUpdateVariant, useRestockVariant, useDeleteVariant } from "@/lib/api/hooks";
 import { fmtMoney } from "@/lib/config";
 import { useAppConfig } from "@/lib/appConfig";
-import { useCanSeeCost } from "@/lib/costVisibility";
+import { useCanChangeCost } from "@/lib/costVisibility";
 
 interface Props {
   open: boolean;
@@ -64,13 +64,13 @@ function VariantForm({ initial, onSave, onCancel, color, stockLocked = false }: 
 }) {
   const [form, setForm] = useState<FormState>(initial);
   const [saving, setSaving] = useState(false);
-  // Without "See cost prices" the cost can be entered for a new variant, but an existing one's isn't shown (or changed: the server keeps it).
-  const askCost = useCanSeeCost() || initial === EMPTY_FORM;
+  // The cost is entered and changed only with "Change cost prices"; anyone else's save sends none (the server keeps it).
+  const askCost = useCanChangeCost();
   const set = (k: keyof FormState, v: unknown) => setForm((f) => ({ ...f, [k]: v }));
 
   const submit = async () => {
     setSaving(true);
-    try { await onSave(form); } finally { setSaving(false); }
+    try { await onSave(askCost ? form : { ...form, cost: 0 }); } finally { setSaving(false); }
   };
 
   return (

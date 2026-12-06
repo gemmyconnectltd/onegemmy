@@ -34,11 +34,12 @@ _PERMISSION_RESOURCES = [
     # Branch prices: branch_prices:manage = set a product's price or hide it per branch (only in one's own branches when limited to some).
     "branch_prices",
     # Cost prices: cost_prices:read = see what products cost the business (cost, stock value at cost, margins). Without it the
-    # figures are removed from every inventory, sales and report response. Owners and administrators always see them.
+    # figures are removed from every inventory, sales and report response. cost_prices:update = enter or change a purchase
+    # price. Owners and administrators always have both; by default only the Operations Manager role gets them too.
     "cost_prices",
 ]
 _PERMISSION_ACTIONS = ["create", "read", "update", "delete", "approve"]
-_READ_ONLY_RESOURCES = frozenset({"reports", "cost_prices"})
+_READ_ONLY_RESOURCES = frozenset({"reports"})
 # Granted on purpose only: never part of the everyone-can-view/edit baseline or the generic Member/Viewer templates.
 _EXPLICIT_RESOURCES = frozenset({"reports", "branch_prices", "cost_prices"})
 
@@ -48,6 +49,8 @@ def _permission_actions_for(resource: str) -> tuple[str, ...]:
         return ("read",)
     if resource == "branch_prices":
         return ("manage",)
+    if resource == "cost_prices":
+        return ("read", "update")
     return (*_PERMISSION_ACTIONS, *(
         ["activate", "apply", "promotions", "coupons", "analytics", "settings"]
         if resource == "discounts" else []
@@ -241,10 +244,11 @@ FOCUSED_ROLES: dict[str, tuple[str, dict[str, tuple[str, ...]]]] = {
         "invoices": ("read",), "accounts_receivable": ("read",), "returns": ("read",),
     }),
     # ── Administration, IT and compliance ──
-    "Operations Manager": ("Coordinates operations across sales, stock, purchasing, production and business reports. Approves operational requests; no finance books, HR or user management.", {
+    "Operations Manager": ("Coordinates operations across sales, stock, purchasing, production and business reports, and manages cost prices. Approves operational requests; no finance books, HR or user management.", {
         "orders": ("read", "update", "approve"), "returns": ("read", "approve"), "stock": ("read", "approve"), "purchase_orders": ("read", "approve"),
         "requisitions": ("read", "approve"), "work_orders": ("read", "approve"), "items": ("read",), "warehouses": ("read",), "goods_receipt": ("read",),
         "contacts": ("read",), "services": ("read",), "tickets": ("read",), "reports": ("read",),
+        "cost_prices": ("read", "update"),  # purchase prices are managed centrally by operations
     }),
     "Compliance Officer": ("Reviews records, policies and exceptions across the business. Read-only.", {
         "chart_of_accounts": ("read",), "journal_entries": ("read",), "banking": ("read",), "expenses": ("read",), "tax": ("read",), "accounts_payable": ("read",),
@@ -286,7 +290,7 @@ def default_role_permissions(permissions: list[Permission]) -> dict[str, list[Pe
         "Member": [p for p in operational if p.action in {"create", "read", "update"}],
         "Viewer": [p for p in operational if p.action == "read"],
         "Owner/CEO": permissions,
-        "General Manager": [p for p in permissions if p.resource not in {"roles", "permissions", "billing", "tenants"}],
+        "General Manager": [p for p in permissions if p.resource not in {"roles", "permissions", "billing", "tenants", "cost_prices"}],
         "Branch Manager": [p for p in operational if p.resource not in {"bom", "routing", "mrp", "work_orders", "shop_floor", "quality", "costing", "branches"}]
                           + [p for p in permissions if p.name == "branch_prices:manage"],  # their own branch only (checked by the route)
         "Factory Manager": [p for p in permissions if p.resource in {"bom", "routing", "mrp", "work_orders", "shop_floor", "quality", "costing", "stock", "items", "warehouses"}],

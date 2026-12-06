@@ -53,6 +53,7 @@ _ACTION_LABELS = {
     ("discounts", "coupons"): "Manage coupons", ("discounts", "analytics"): "View reports", ("discounts", "settings"): "Discount settings",
     ("branch_prices", "manage"): "Manage branch prices",
     ("cost_prices", "read"): "See cost prices",
+    ("cost_prices", "update"): "Change cost prices",
 }
 # Resources that belong to no module's access list but are used inside one: shown there, where people look for them.
 _SHOWN_UNDER = {"credit": "sales", "cost_prices": "inventory"}

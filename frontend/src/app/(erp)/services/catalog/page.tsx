@@ -23,7 +23,7 @@ import ImportServiceTemplatesModal from "@/components/services/ImportServiceTemp
 import { TableState } from "@/components/ui/TableState";
 import { Refreshing } from "@/components/ui/LoadState";
 import { isRefreshing } from "@/lib/loadState";
-import { useCanSeeCost } from "@/lib/costVisibility";
+import { useCanChangeCost } from "@/lib/costVisibility";
 
 interface ServiceFormValues {
   name: string;
@@ -62,7 +62,7 @@ export default function ServiceCatalogPage() {
   const { brandColor, currencySymbol } = useAppConfig();
   const fmt = (v: number) => fmtMoney(v, currencySymbol);
   const SVC_COLOR = brandColor;
-  const seeCost = useCanSeeCost();  // internal cost: owners, administrators and "See cost prices" (an edit by others leaves it as it is)
+  const changeCost = useCanChangeCost();  // internal cost: entered only with "Change cost prices" (anyone else's save sends none; the server keeps it)
 
   const [search, setSearch] = useState("");
   const debouncedSearch = useDebouncedValue(search);
@@ -139,7 +139,7 @@ export default function ServiceCatalogPage() {
       category_id: formValues.category_id || null,
       description: formValues.description.trim() || null,
       price: Number(formValues.price) || 0,
-      cost: Number(formValues.cost) || 0,
+      cost: changeCost ? Number(formValues.cost) || 0 : 0,
       duration_minutes: Number(formValues.duration_minutes) || 30,
       is_active: formValues.is_active,
     };
@@ -342,7 +342,7 @@ export default function ServiceCatalogPage() {
               <Input required type="number" min="1" step="1" value={formValues.duration_minutes} onChange={(e) => setFormValues({ ...formValues, duration_minutes: e.target.value })} placeholder="30" />
             </Field>
           </div>
-          {(seeCost || !editing) && <Field label="Internal cost" hint="Cost of consumables/labor used to compute margin — not shown to customers.">
+          {changeCost && <Field label="Internal cost" hint="Cost of consumables/labor used to compute margin — not shown to customers.">
             <Input type="number" min="0" step="0.01" value={formValues.cost} onChange={(e) => setFormValues({ ...formValues, cost: e.target.value })} placeholder="0.00" />
           </Field>}
           <Field label="Status">

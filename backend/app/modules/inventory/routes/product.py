@@ -164,6 +164,8 @@ async def get_product_by_barcode(code: str, db: DbSession, current_user: Current
 @router.post("/inventory/products")
 async def create_product(data: ProductCreate, db: DbSession, current_user: CurrentUser):
     _require_tenant(current_user.tenant_id)
+    from app.core.cost_visibility import guard_cost_input
+    await guard_cost_input(db, current_user, data, "new product")
     obj = await service.create_product(db, current_user.tenant_id, data, actor=current_user)
     return success_response(data=obj.model_dump(), message="Product created successfully", status_code=201)
 
@@ -200,6 +202,8 @@ async def attach_sheet_pictures(db: DbSession, current_user: CurrentUser, file: 
 @router.post("/inventory/products/bulk")
 async def bulk_create_products(data: ProductBulkCreate, db: DbSession, current_user: CurrentUser):
     _require_tenant(current_user.tenant_id)
+    from app.core.cost_visibility import guard_cost_input
+    await guard_cost_input(db, current_user, data, "product import")
     result = await service.bulk_create_products(db, current_user.tenant_id, data, actor=current_user)
     return success_response(data=result.model_dump(), message=f"{result.created} products created", status_code=201)
 
@@ -215,8 +219,8 @@ async def get_product(id: uuid.UUID, db: DbSession, current_user: CurrentUser, a
 @router.patch("/inventory/products/{id}")
 async def update_product(id: uuid.UUID, data: ProductUpdate, db: DbSession, current_user: CurrentUser):
     _require_tenant(current_user.tenant_id)
-    from app.core.cost_visibility import keep_cost_unchanged
-    keep_cost_unchanged(current_user, data)
+    from app.core.cost_visibility import guard_cost_input
+    await guard_cost_input(db, current_user, data, "product update")
     from app.modules.approvals.service import can_decide
     obj = await service.update_product(db, current_user.tenant_id, id, data, can_approve=can_decide(current_user), actor=current_user)
     return success_response(data=obj.model_dump(), message="Product updated successfully")

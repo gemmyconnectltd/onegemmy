@@ -4,7 +4,7 @@ import { useState, type ReactNode } from "react";
 import Link from "next/link";
 import { ArrowLeftRight, ArrowRight, Building2, Warehouse, X } from "lucide-react";
 import { useCan } from "@/lib/can";
-import { useCanSeeCost } from "@/lib/costVisibility";
+import { useCanChangeCost, useCanSeeCost } from "@/lib/costVisibility";
 import type { ApiProduct } from "@/lib/api";
 import { useBranchPricingStatus, useClassifyProductVat, useProductBranches, useProductStockByBranch, useProductVatSummary, useStockMovements, useUnits, useUpdateProduct, useUpdateProductBranches, useVatRate } from "@/lib/api/hooks";
 import { PRODUCT_VAT_OPTIONS, type ProductVatTreatment } from "@/lib/api/inventory";
@@ -151,6 +151,7 @@ function QuickEdit({ product: p, fmt, canEdit }: { product: ApiProduct; fmt: (n:
   const update = useUpdateProduct();
   const [draft, setDraft] = useState<Draft>(() => draftOf(p));
   const seeCost = useCanSeeCost();  // without it the cost is neither shown nor changed here
+  const changeCost = useCanChangeCost();  // "Change cost prices": only then is it a box to edit
   const [error, setError] = useState("");
   const [saved, setSaved] = useState(false);
 
@@ -158,7 +159,7 @@ function QuickEdit({ product: p, fmt, canEdit }: { product: ApiProduct; fmt: (n:
   const changes: Record<string, string | number> = {};
   if (draft.name.trim() && draft.name.trim() !== p.name) changes.name = draft.name.trim();
   if (!p.has_variants && num(draft.price) !== p.price) changes.price = num(draft.price);
-  if (seeCost && num(draft.cost) !== p.cost) changes.cost = num(draft.cost);
+  if (changeCost && num(draft.cost) !== p.cost) changes.cost = num(draft.cost);
   if (num(draft.min_stock) !== (p.min_stock ?? 0)) changes.min_stock = num(draft.min_stock);
   if (draft.unit_id !== (p.unit_id ?? "")) changes.unit_id = draft.unit_id;
   const units = useUnits({ enabled: canEdit });
@@ -188,7 +189,8 @@ function QuickEdit({ product: p, fmt, canEdit }: { product: ApiProduct; fmt: (n:
         <div className="grid grid-cols-2 gap-3">
           {p.has_variants ? <div className="col-span-2 rounded-lg bg-surface px-3 py-2 text-xs text-muted">Each variant has its own price. Change them in the Variants tab.</div>
             : <Field label="Selling price"><Input type="number" min={0} step="any" inputMode="decimal" className="text-right tabular-nums" value={draft.price} onChange={set("price")} /></Field>}
-          {seeCost && <Field label="Cost price"><Input type="number" min={0} step="any" inputMode="decimal" className="text-right tabular-nums" value={draft.cost} onChange={set("cost")} /></Field>}
+          {changeCost ? <Field label="Cost price"><Input type="number" min={0} step="any" inputMode="decimal" className="text-right tabular-nums" value={draft.cost} onChange={set("cost")} /></Field>
+            : seeCost && <div><p className="text-xs font-medium text-muted">Cost price</p><p className="mt-2 text-sm tabular-nums">{fmt(p.cost)}</p></div>}
         </div>
         {margin !== null && profit !== null && <p className="flex justify-between rounded-lg bg-surface px-3 py-2 text-xs">
           <span className="text-muted">Profit per {p.unit?.abbreviation || "unit"}</span>

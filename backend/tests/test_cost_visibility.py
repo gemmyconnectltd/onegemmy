@@ -54,18 +54,66 @@ def test_costs_stay_for_people_allowed_and_outside_the_scoped_apis():
     assert body(success_response(data={"unit_cost": 40}))["data"]["unit_cost"] == 40
 
 
-def test_an_edit_by_someone_who_cannot_see_costs_leaves_the_cost_alone():
-    hidden = ProductUpdate(name="Milk", cost=0)
-    cv.keep_cost_unchanged(person(role="Cashier"), hidden)
-    assert "cost" not in hidden.model_dump(exclude_unset=True)
-    allowed = ProductUpdate(name="Milk", cost=650)
-    cv.keep_cost_unchanged(person(role="admin"), allowed)
-    assert allowed.model_dump(exclude_unset=True)["cost"] == 650
+class _Db:
+    """Collects audit rows; commit is a no-op."""
+    def __init__(self):
+        self.rows = []
+
+    def add(self, row):
+        self.rows.append(row)
+
+    async def flush(self):
+        pass
+
+    async def commit(self):
+        pass
 
 
-def test_only_roles_that_run_the_business_get_cost_prices_by_default():
+@pytest.fixture
+def db(monkeypatch):
+    fake = _Db()
+
+    async def record_audit(_db, **kw):
+        fake.rows.append(kw)
+    import app.modules.audit.service as audit
+    monkeypatch.setattr(audit, "record_audit", record_audit)
+    return fake
+
+
+async def test_only_people_allowed_can_enter_or_change_a_cost(db):
+    from app.core.exceptions import ForbiddenError
+    from app.modules.inventory.schemas.product import ProductBulkCreate, ProductCreate
+    # An empty or zero cost from someone who may not change costs is ignored: the cost stays as it is.
+    stale = ProductUpdate(name="Milk", cost=0)
+    await cv.guard_cost_input(db, person(role="Cashier"), stale, "product update")
+    assert "cost" not in stale.model_dump(exclude_unset=True) and db.rows == []
+    # A real figure is refused and recorded, on an edit, a new product and an import alike.
+    for data in (ProductUpdate(cost=650), ProductCreate(name="Milk", price=800, cost=600),
+                 ProductBulkCreate(items=[{"name": "Milk", "price": 800}, {"name": "Rice", "price": 900, "cost": 700}])):
+        with pytest.raises(ForbiddenError):
+            await cv.guard_cost_input(db, person(role="Branch Manager", grants=["cost_prices:read"]), data, "test")
+    assert [r["action"] for r in db.rows] == ["cost_prices.change_refused"] * 3
+    # Seeing costs is not enough to change them; the change permission, owners and administrators are.
+    for who in (person(grants=["cost_prices:update"]), person(role="admin"), person(owner=True)):
+        allowed = ProductUpdate(name="Milk", cost=650)
+        await cv.guard_cost_input(db, who, allowed, "product update")
+        assert allowed.model_dump(exclude_unset=True)["cost"] == 650
+
+
+async def test_a_refused_cost_screen_is_recorded(db):
+    from app.core.exceptions import ForbiddenError
+    with pytest.raises(ForbiddenError):
+        await cv.refuse_view(db, person(role="Cashier"), "stock valuation export")
+    assert db.rows[0]["action"] == "cost_prices.view_refused"
+    await cv.refuse_view(db, person(grants=["cost_prices:read"]), "stock valuation export")
+    assert len(db.rows) == 1
+
+
+def test_only_operations_and_administrators_get_cost_prices_by_default():
     assert "cost_prices" in _EXPLICIT_RESOURCES
-    catalog = [SimpleNamespace(name=f"{r}:{a}", resource=r, action=a) for r, a in [("cost_prices", "read"), ("items", "read"), ("items", "update")]]
+    catalog = [SimpleNamespace(name=f"{r}:{a}", resource=r, action=a)
+               for r, a in [("cost_prices", "read"), ("cost_prices", "update"), ("items", "read"), ("items", "update")]]
     roles = default_role_permissions(catalog)
-    holders = sorted(name for name, perms in roles.items() if any(p.name == "cost_prices:read" for p in perms))
-    assert holders == ["Admin", "General Manager", "Owner/CEO"]
+    for name in ("cost_prices:read", "cost_prices:update"):
+        holders = sorted(role for role, perms in roles.items() if any(p.name == name for p in perms))
+        assert holders == ["Admin", "Operations Manager", "Owner/CEO"], name

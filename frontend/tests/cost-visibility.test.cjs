@@ -24,3 +24,11 @@ test('a hidden stock value shows as a dash, never as zero', () => {
   assert.equal(api.atCost(0, money), 'RWF 0');
   assert.equal(api.atCost(1500, money), 'RWF 1500');
 });
+
+test('entering a purchase price is its own grant: seeing costs is not enough', () => {
+  assert.equal(api.canChangeCost({ role: 'Branch Manager', permissions: ['cost_prices:read'] }), false);
+  assert.equal(api.canChangeCost({ role: 'Operations Manager', permissions: ['cost_prices:read', 'cost_prices:update'] }), true);
+  assert.equal(api.canChangeCost({ isSuperuser: true, role: 'owner' }), true);
+  assert.equal(api.canChangeCost({ role: 'admin' }), true);
+  assert.equal(api.canChangeCost({ role: 'Cashier', permissions: [] }), false);
+});

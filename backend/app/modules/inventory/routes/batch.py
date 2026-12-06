@@ -42,6 +42,8 @@ async def list_batches_route(
 @router.post("/inventory/batches")
 async def create_batch_route(data: BatchCreate, db: DbSession, current_user: CurrentUser):
     _require_tenant(current_user.tenant_id)
+    from app.core.cost_visibility import guard_cost_input
+    await guard_cost_input(db, current_user, data, "new batch")
     obj = await create_batch(db, current_user.tenant_id, data)
     return success_response(data=obj.model_dump(), message="Batch created", status_code=201)
 

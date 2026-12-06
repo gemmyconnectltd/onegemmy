@@ -9,7 +9,7 @@ import { checkProductRow } from "@/lib/importValues";
 import { useCategories, useBrands, useUnits, useProductVatSummary } from "@/lib/api/hooks";
 import { PRODUCT_VAT_OPTIONS, type ProductVatTreatment } from "@/lib/api/inventory";
 import { resolveUploadUrl } from "@/lib/api/client";
-import { useCanSeeCost } from "@/lib/costVisibility";
+import { useCanChangeCost } from "@/lib/costVisibility";
 import { useStockPlaces, applyStockChange, type StockPlace } from "./RestockDrawer";
 
 /** Neighbouring branches alternate tints so each branch's warehouses read as one group. Only brand and neutral tints:
@@ -139,9 +139,9 @@ function parseForm(f: Record<string, string>): ProductFormValues {
 
 function SingleForm({ initial, onClose, onSubmit, color, stockNote, minStockLabel, stockProductId }: { initial?: ProductFormValues | null; onClose: () => void; onSubmit: (v: ProductFormValues, imageFile?: File) => Promise<void>; color?: string; stockNote?: string; minStockLabel?: string; stockProductId?: string }) {
   const vatSummary = useProductVatSummary();
-  // Without "See cost prices" the purchase price can be entered for a new product but isn't shown again, and an edit leaves it as it is.
-  const seeCost = useCanSeeCost();
-  const askCost = seeCost || !initial;
+  // The purchase price is entered and changed only by people allowed to ("Change cost prices"); for anyone else the box
+  // isn't shown, a new product starts at zero and an edit leaves the cost as it is (the server ignores a zero).
+  const askCost = useCanChangeCost();
   const canClassify = vatSummary.data?.can_classify ?? false;
   const [form, setForm] = useState(() => toForm(initial));
   const [submitting, setSubmitting] = useState(false);
@@ -198,6 +198,7 @@ function SingleForm({ initial, onClose, onSubmit, color, stockNote, minStockLabe
     try {
       await onSubmit({
         ...parseForm(form),
+        ...(askCost ? {} : { cost: 0 }),
         ...(stockOpen ? { stockBefore } : {}),
         ...(changedCounts.length ? { stockCounts: changedCounts.map((p) => ({ warehouseId: p.id, label: `${p.branchName} · ${p.warehouseName}`, qty: Number(countOf(p)) })) } : {}),
       }, imageFile ?? undefined);
@@ -323,7 +324,7 @@ function SingleForm({ initial, onClose, onSubmit, color, stockNote, minStockLabe
           </Field>
         </div>
         <div className={`grid grid-cols-1 gap-3 ${askCost ? "sm:grid-cols-2" : ""}`}>
-          {askCost && <Field label="Purchase price" required hint={seeCost ? undefined : "Only the owner and people allowed to see cost prices can see it after saving."}>
+          {askCost && <Field label="Purchase price" required>
             <Input type="number" min="0" value={form.cost} onChange={(e) => set("cost", e.target.value)} placeholder="0" className="font-mono" />
           </Field>}
           <Field label="Selling price" required>
@@ -422,12 +423,12 @@ const PRODUCT_TEMPLATE_HOW_TO = [
   "8. Category, brand and unit are matched by name to the ones already in Pesaa. Problems can be fixed on screen before importing.",
 ];
 
-function importEffects(items: ProductBulkRow[], money: (value: number) => string) {
+function importEffects(items: ProductBulkRow[], money: (value: number) => string, withCost = true) {
   const units = items.reduce((sum, p) => sum + p.stock, 0);
   const value = items.reduce((sum, p) => sum + p.stock * p.cost, 0);
   const batches = items.filter((p) => p.batchNumber).length;
   return [
-    `Creates ${items.length.toLocaleString()} product${items.length === 1 ? "" : "s"} with ${units.toLocaleString()} units of opening stock, worth ${money(value)} at cost.`,
+    `Creates ${items.length.toLocaleString()} product${items.length === 1 ? "" : "s"} with ${units.toLocaleString()} units of opening stock${withCost ? `, worth ${money(value)} at cost` : ""}.`,
     "Opening stock is each product's starting quantity. Like adding a product by hand, it isn't posted to the accounts; use a stock adjustment or purchase for that.",
     ...(batches ? [`Creates ${batches} batch${batches === 1 ? "" : "es"} with their expiry dates.`] : []),
     "Prices are saved as entered. VAT treatment stays \"not reviewed\" until you classify the products.",
@@ -435,12 +436,14 @@ function importEffects(items: ProductBulkRow[], money: (value: number) => string
 }
 
 function BulkImport({ onClose, onBulkSubmit, money, color }: { onClose: () => void; onBulkSubmit: NonNullable<ProductFormDrawerProps["onBulkSubmit"]>; money: (value: number) => string; color?: string }) {
+  // Without "Change cost prices" a sheet's cost column is ignored: the products start at zero cost for an authorised person to set.
+  const askCost = useCanChangeCost();
   return (
     <CsvImportDrawer<ProductBulkRow>
       open
       module="products"
       pictures
-      effects={(items) => importEffects(items, money)}
+      effects={(items) => [...importEffects(items, money, askCost), ...(askCost ? [] : ["Cost prices are left at zero: the owner or someone allowed to change cost prices sets them."])]}
       onClose={onClose}
       onSubmit={async (items, file, progress, rows) => onBulkSubmit(items, file, progress, rows)}
       title="Import Products"
@@ -461,7 +464,7 @@ function BulkImport({ onClose, onBulkSubmit, money, color }: { onClose: () => vo
         { key: "barcode", label: "Barcode", unique: true },
         { key: "brand", label: "Brand" },
         { key: "unit", label: "Unit" },
-        { key: "cost", label: "Cost", align: "right", required: true },
+        ...(askCost ? [{ key: "cost", label: "Cost", align: "right" as const, required: true }] : []),
         { key: "price", label: "Price", align: "right", required: true },
         { key: "stock", label: "Stock", align: "right", required: true },
         { key: "minstock", label: "Min Stock", align: "right", required: true },
@@ -470,7 +473,7 @@ function BulkImport({ onClose, onBulkSubmit, money, color }: { onClose: () => vo
         { key: "manufactureddate", label: "Manufactured" },
         { key: "imageurl", label: "Picture link" },
       ]}
-      parseRow={parseProductRow}
+      parseRow={askCost ? parseProductRow : (row) => parseProductRow({ ...row, cost: "0" })}
       color={color}
     />
   );
