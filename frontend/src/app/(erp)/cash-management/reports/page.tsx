@@ -3,8 +3,12 @@
 import { CashPageHeader } from "@/components/cash/PageHeader";
 import { Suspense, useState, type ReactNode } from "react";
 import { useSearchParams } from "next/navigation";
-import { Amount, CaseBadge, DepositBadge, Empty, FilterBar, PersonPicker, ReportActions, dateTime, progressLabel, reviewLabel, shortDate, useCashMoney, useRecordLinks, type Column, PeriodField } from "@/components/cash/shared";
-import { Field, Select } from "@/components/ui/Form";
+import { Amount, CaseBadge, DepositBadge, Empty, Panel, ReportActions, Segments, dateTime, progressLabel, reviewLabel, shortDate, useCashMoney, useRecordLinks, type Column } from "@/components/cash/shared";
+import { AlarmClock, Banknote, CheckCircle2, ListChecks, Wallet } from "lucide-react";
+import { Button } from "@/components/ui/Button";
+import { Select } from "@/components/ui/Form";
+import { PeriodFilter } from "@/components/ui/PeriodFilter";
+import { StatCard } from "@/components/ui/StatCard";
 import { LoadError, Skeleton } from "@/components/ui/LoadState";
 import { TableWrap } from "@/components/ui/Table";
 import { AckBadge, TillBadge } from "@/components/cash/TillDrawers";
@@ -51,12 +55,14 @@ type Data = Partial<Aging> & { rows?: unknown[]; items?: unknown[] };
 const sum = <T,>(rows: T[], f: (r: T) => string | number) => rows.reduce((s, r) => s + Number(f(r) || 0), 0);
 const DECISION: Record<string, string> = { approved: "Approved", rejected: "Rejected", clarification: "Clarification requested", submitted: "Submitted for review" };
 
+const FIGURE_ICON = { success: CheckCircle2, warning: Wallet, error: AlarmClock } as const;
+/** The report's headline figures in the shared StatCard, the same cards as the overview and the other reports. */
 function Figures({ items }: { items: { label: string; value: ReactNode; tone?: "warning" | "error" | "success" }[] }) {
   return (
-    <dl className="grid grid-cols-2 gap-px overflow-hidden rounded-xl border border-border bg-border sm:grid-cols-4">
-      {items.map((i) => <div key={i.label} className="bg-card p-4"><dt className="text-xs text-muted">{i.label}</dt>
-        <dd className={cn("mt-1 text-lg font-extrabold tracking-tight tabular-nums sm:text-xl", i.tone === "warning" && "text-(--warning)", i.tone === "error" && "text-(--error)", i.tone === "success" && "text-(--success)")}>{i.value}</dd></div>)}
-    </dl>
+    <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+      {items.map((i) => <StatCard key={i.label} label={i.label} value={typeof i.value === "number" ? i.value.toLocaleString() : String(i.value ?? "")} icon={i.tone ? FIGURE_ICON[i.tone] : Banknote}
+        tone={i.tone === "error" ? "danger" : i.tone === "warning" ? "warning" : "default"} />)}
+    </div>
   );
 }
 
@@ -95,12 +101,12 @@ function Reports() {
       { label: "Last action", value: (r) => (r.last_action ? `${r.last_action.kind} by ${r.last_action.by ?? "system"} ${r.last_action.at}` : "") }];
     actions = <ReportActions title={meta.title} subtitle={subtitle} rows={rows} columns={cols} filename="undeposited-funds-aging.csv" totals={[{ label: "Total held", value: money(data.total) }, { label: "Overdue", value: money(data.overdue) }]} />;
     figures = (
-      <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
+      <div className="space-y-4">
         <Figures items={[{ label: "Total held", value: money(data.total), tone: "warning" }, { label: "Overdue", value: money(data.overdue), tone: Number(data.overdue) > 0 ? "error" : undefined },
           { label: "Batches", value: rows.length }, { label: "Not explained", value: rows.filter((r) => r.status === "unexplained").length }]} />
-        <div className="grid grid-cols-2 gap-4 rounded-xl border border-border bg-card p-4 text-sm">
-          <div><p className="mb-2 text-xs font-semibold text-muted">By age</p><dl className="space-y-1">{data.bands?.map((b) => <div key={b.band} className="flex justify-between gap-2"><dt>{b.band}</dt><dd className="tabular-nums font-semibold">{money(b.outstanding)}</dd></div>)}</dl></div>
-          <div><p className="mb-2 text-xs font-semibold text-muted">By reason</p>{data.reasons?.length ? <dl className="space-y-1">{data.reasons.map((r) => <div key={r.reason} className="flex justify-between gap-2"><dt className="truncate">{r.reason}</dt><dd className="tabular-nums font-semibold">{money(r.outstanding)}</dd></div>)}</dl> : <p className="text-muted">No cash held</p>}</div>
+        <div className="grid gap-4 lg:grid-cols-2">
+          <Panel title="Held by age" icon={AlarmClock}><dl className="space-y-1 text-sm">{data.bands?.map((b) => <div key={b.band} className="flex justify-between gap-2"><dt>{b.band}</dt><dd className="tabular-nums font-semibold">{money(b.outstanding)}</dd></div>)}</dl></Panel>
+          <Panel title="Held by reason" icon={ListChecks}>{data.reasons?.length ? <dl className="space-y-1 text-sm">{data.reasons.map((r) => <div key={r.reason} className="flex justify-between gap-2"><dt className="truncate">{r.reason}</dt><dd className="tabular-nums font-semibold">{money(r.outstanding)}</dd></div>)}</dl> : <p className="text-muted">No cash held</p>}</Panel>
         </div>
       </div>
     );
@@ -235,31 +241,33 @@ function Reports() {
   return (
     <>
     <CashPageHeader title="Reports" description="Cash collected, deposited and still held, with totals, export and print." />
-    <div className="grid items-start gap-5 lg:grid-cols-[240px_minmax(0,1fr)]">
-      <nav aria-label="Reports" className="hidden rounded-xl border border-border bg-card p-1.5 lg:block">
-        {KINDS.map((k) => (
-          <button key={k.kind} type="button" aria-current={kind === k.kind || undefined} onClick={() => setKind(k.kind)}
-            className={cn("block w-full rounded-lg px-3 py-2.5 text-left transition-colors", kind === k.kind ? "bg-accent/10" : "hover:bg-surface")}>
-            <span className={cn("block text-sm font-semibold", kind === k.kind && "text-accent")}>{k.title}</span><span className="block text-xs text-muted">{k.about}</span>
-          </button>))}
-      </nav>
-      <div className="min-w-0 space-y-4">
-        <Field label="Report" className="lg:hidden"><Select value={kind} onChange={(e) => setKind(e.target.value as ReportKind)}>{KINDS.map((k) => <option key={k.kind} value={k.kind}>{k.title}</option>)}</Select></Field>
-        <header className="flex flex-wrap items-start justify-between gap-3">
-          <div><h2 className="pesaa-section-title">{meta.title}</h2><p className="mt-0.5 text-xs text-muted">{subtitle}</p></div>{actions}
-        </header>
-        <FilterBar active={filtered} onClear={clear}>
-          <PeriodField label="Business day" value={period} onChange={setPeriod} className="w-full sm:w-auto" />
-          <Field label="Branch" className="w-full sm:w-40"><Select value={branch} onChange={(e) => setBranch(e.target.value)}><option value="">All branches</option>{options.data?.branches.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}</Select></Field>
-          {(kind === "aging" || kind === "cashiers" || kind === "approvals" || kind === "till_sessions" || kind === "till_variances") && <div className="w-full sm:w-52"><PersonPicker label="Cashier" value={cashier} onChange={setCashier} people={options.data?.cashiers ?? []} allLabel="All cashiers" /></div>}
-          {kind === "aging" && <>
-            <Field label="Reason" className="w-full sm:w-48"><Select value={reason} onChange={(e) => setReason(e.target.value)}><option value="">All reasons</option>{options.data?.reasons.map((r) => <option key={r.value} value={r.value}>{r.label}</option>)}<option value="none">Not explained</option></Select></Field>
-            <Field label="Status" className="w-full sm:w-48"><Select value={status} onChange={(e) => setStatus(e.target.value)}><option value="">Any open status</option><option value="all">All (incl. closed)</option>{STATUSES.map((s) => <option key={s.value} value={s.value}>{s.label}</option>)}</Select></Field>
-            <Field label="Age" className="w-full sm:w-36"><Select value={band} onChange={(e) => setBand(e.target.value)}><option value="">Any age</option>{data?.bands?.map((b) => <option key={b.band} value={b.band}>{b.band}</option>)}</Select></Field>
-          </>}
-        </FilterBar>
-        {q.isError ? <LoadError error={q.error} onRetry={() => q.refetch()} /> : !data ? <div className="space-y-3"><Skeleton className="h-20" /><Skeleton className="h-48" /></div> : <>{figures}{table}</>}
+    <div className="min-w-0 space-y-4">
+      <div className="hidden sm:block"><Segments label="Report" value={kind} onChange={setKind} items={KINDS.map((k) => ({ value: k.kind, label: k.title }))} /></div>
+      <Select aria-label="Report" className="sm:hidden" value={kind} onChange={(e) => setKind(e.target.value as ReportKind)}>{KINDS.map((k) => <option key={k.kind} value={k.kind}>{k.title}</option>)}</Select>
+
+      {/* One compact filter row, like the main Reports pages */}
+      <div className="grid grid-cols-1 gap-2 sm:flex sm:flex-wrap sm:items-center">
+        <PeriodFilter value={period} onChange={setPeriod} label="Business day" className="w-full sm:w-auto" />
+        {(options.data?.branches.length ?? 0) > 1 && <Select aria-label="Branch" className="w-full sm:w-auto" value={branch} onChange={(e) => setBranch(e.target.value)}><option value="">All branches</option>{options.data?.branches.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}</Select>}
+        {(kind === "aging" || kind === "cashiers" || kind === "approvals" || kind === "till_sessions" || kind === "till_variances") && <Select aria-label="Cashier" className="w-full sm:w-auto" value={cashier} onChange={(e) => setCashier(e.target.value)}><option value="">All cashiers</option>{options.data?.cashiers.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</Select>}
+        {kind === "aging" && <>
+          <Select aria-label="Reason" className="w-full sm:w-auto" value={reason} onChange={(e) => setReason(e.target.value)}><option value="">All reasons</option>{options.data?.reasons.map((r) => <option key={r.value} value={r.value}>{r.label}</option>)}<option value="none">Not explained</option></Select>
+          <Select aria-label="Status" className="w-full sm:w-auto" value={status} onChange={(e) => setStatus(e.target.value)}><option value="">Any open status</option><option value="all">All (incl. closed)</option>{STATUSES.map((s) => <option key={s.value} value={s.value}>{s.label}</option>)}</Select>
+          <Select aria-label="Age" className="w-full sm:w-auto" value={band} onChange={(e) => setBand(e.target.value)}><option value="">Any age</option>{data?.bands?.map((b) => <option key={b.band} value={b.band}>{b.band}</option>)}</Select>
+        </>}
+        {filtered && <Button variant="ghost" size="sm" onClick={clear}>Clear filters</Button>}
       </div>
+
+      {q.isError ? <LoadError title="Could not load this report" error={q.error} onRetry={() => q.refetch()} /> : !data ? <div className="space-y-3"><Skeleton className="h-24" /><Skeleton className="h-48" /></div> : <>
+        {figures}
+        {/* The report itself: its title, what it covers, export and print, then the rows */}
+        <section aria-label={meta.title} className="min-w-0 overflow-hidden rounded-xl border border-border bg-card">
+          <header className="flex flex-wrap items-start justify-between gap-3 border-b border-border px-4 py-3 md:px-5">
+            <div className="min-w-0"><h2 className="pesaa-card-title text-foreground">{meta.title}</h2><p className="mt-0.5 text-xs text-muted">{meta.about} · {subtitle}</p></div>{actions}
+          </header>
+          <div className="[&>div]:rounded-none [&>div]:border-0">{table}</div>
+        </section>
+      </>}
     </div>
     </>
   );
