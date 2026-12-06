@@ -36,7 +36,13 @@ export interface Batch {
   collections: number; collected: Money; banked: Money; pending: Money; outstanding: Money; available: Money; first_at: string; last_at: string;
   age_days: number; case: CaseBrief | null; needs_explanation: boolean;
 }
+export interface CollectionDetail extends Collection {
+  deposits: { id: string; reference: string; deposit_date: string; status: DepositStatus; amount: Money; bank_reference: string | null }[];
+  case: CaseBrief | null;
+}
+export interface Activity { kind: "collection" | "deposit" | "decision" | "reconciliation"; at: string; title: string; who: string | null; branch: string | null; amount: Money; status?: string; ref: string | null }
 export interface CaseRow extends CaseBrief {
+  next_action: string | null;
   branch: string | null; cashier: string | null; cashier_id: string | null; reviewer: string | null; reviewer_id: string | null;
   prepared_by: string | null; prepared_by_id: string | null; business_date: string; collected: Money; banked: Money; age_days: number; created_at: string;
 }
@@ -70,14 +76,15 @@ export interface Reconciliation {
 }
 export interface Dashboard {
   period: { start: string; end: string }; today: string; tracking_from: string; can: Can;
-  kpis: { collected: Money; collections: number; undeposited: Money; batches_held: number; pending_approval: Money; pending_count: number;
+  kpis: { collected: Money; banked: Money; collections: number; undeposited: Money; batches_held: number; pending_approval: Money; pending_count: number;
           overdue: Money; overdue_count: number; deposits_today: Money; deposits_today_count: number; unexplained: Money; unexplained_count: number };
   by_branch: { id: string | null; name: string; collected: Money; banked: Money; outstanding: Money }[];
   by_cashier: { id: string | null; name: string; collected: Money; banked: Money; outstanding: Money }[];
   pending: CaseRow[]; overdue: CaseRow[]; upcoming: CaseRow[]; unexplained: Batch[]; recent_deposits: DepositRow[]; recent_batches: Batch[];
+  activity: Activity[];
 }
 export interface Inbox { review: CaseRow[]; mine: CaseRow[]; deposits: DepositRow[]; reconciliations: Reconciliation[]; can: Can }
-export interface Filters { branch_id?: string; cashier_id?: string; start?: string; end?: string; search?: string; status?: string; reason?: string; band?: string; open_only?: boolean }
+export interface Filters { batch?: string; branch_id?: string; cashier_id?: string; start?: string; end?: string; search?: string; status?: string; reason?: string; band?: string; open_only?: boolean }
 export interface Paged<T, S = Record<string, Money>> { items: T[]; total: number; page: number; page_size: number; summary?: S }
 export type ReportKind = "aging" | "deposits" | "approvals" | "branches" | "cashiers" | "reconciliations";
 export interface RetentionInput { reason: Reason; explanation: string; expected_date: string; reviewer_id?: string | null }
@@ -97,6 +104,7 @@ export const cashControlApi = {
   dashboard: (start?: string, end?: string) => request<SingleResponse<Dashboard>>(`${base}/dashboard${qs({ start, end })}`),
   collections: (f: Filters, page: number, pageSize: number, sort = "-paid_at") =>
     request<SingleResponse<Paged<Collection>>>(`${base}/collections${params(f, { page, page_size: pageSize, sort })}`),
+  collection: (id: string) => request<SingleResponse<CollectionDetail>>(`${base}/collections/${id}`),
   batches: (f: Filters) => request<SingleResponse<Batch[]>>(`${base}/batches${params(f)}`),
   deposits: (f: Filters, page: number, pageSize: number) => request<SingleResponse<Paged<DepositRow>>>(`${base}/deposits${params(f, { page, page_size: pageSize })}`),
   deposit: (id: string) => request<SingleResponse<DepositDetail>>(`${base}/deposits/${id}`),
@@ -104,7 +112,7 @@ export const cashControlApi = {
   decideDeposit: (id: string, action: "confirm" | "reject" | "reverse", reason?: string) => post<DepositDetail>(`${base}/deposits/${id}/decision`, { action, reason }),
   attachSlip: (id: string, file: File) => upload(`${base}/deposits/${id}/slip`, file),
   slip: (id: string, name: string) => downloadFile(`${base}/deposits/${id}/slip`, name),
-  cases: (f: Filters, page: number, pageSize: number) => request<SingleResponse<Paged<CaseRow>>>(`${base}/cases${params(f, { page, page_size: pageSize })}`),
+  cases: (f: Filters, page: number, pageSize: number) => request<SingleResponse<Paged<CaseRow, { counts: Record<string, number> }>>>(`${base}/cases${params(f, { page, page_size: pageSize })}`),
   case: (id: string) => request<SingleResponse<CaseDetail>>(`${base}/cases/${id}`),
   openCase: (body: RetentionInput & { client_key: string; batch_key: string; submit?: boolean }) => post<CaseDetail>(`${base}/cases`, body),
   submitCase: (id: string) => post<CaseDetail>(`${base}/cases/${id}/submit`, {}),
@@ -115,7 +123,7 @@ export const cashControlApi = {
   reviewers: (branchId?: string | null) => request<SingleResponse<{ id: string; name: string; role: string | null }[]>>(`${base}/reviewers${qs({ branch_id: branchId ?? undefined })}`),
   inbox: () => request<SingleResponse<Inbox>>(`${base}/inbox`),
   reconciliations: (f: Filters, page: number, pageSize: number) => request<SingleResponse<Paged<Reconciliation>>>(`${base}/reconciliations${params(f, { page, page_size: pageSize })}`),
-  preview: (asOf: string, branchId?: string | null) => request<SingleResponse<{ cash_account_id: string; cash_account: string; system_balance: Money; undeposited: Money; deposits_confirmed: Money }>>(`${base}/reconciliations/preview${qs({ as_of: asOf, branch_id: branchId ?? undefined })}`),
+  preview: (asOf: string, branchId?: string | null) => request<SingleResponse<{ cash_account_id: string; cash_account: string; system_balance: Money; undeposited: Money; deposits_confirmed: Money; deposits: DepositRow[] }>>(`${base}/reconciliations/preview${qs({ as_of: asOf, branch_id: branchId ?? undefined })}`),
   reconcile: (body: { client_key: string; branch_id?: string | null; as_of: string; counted: string; deposit_reference?: string; explanation?: string }) => post<Reconciliation>(`${base}/reconciliations`, body),
   reviewReconciliation: (id: string, action: "sign_off" | "return", comment?: string) => post<Reconciliation>(`${base}/reconciliations/${id}/review`, { action, comment }),
   report: <T = Record<string, unknown>>(kind: ReportKind, f: Filters) => request<SingleResponse<T>>(`${base}/reports/${kind}${params(f)}`),
@@ -129,6 +137,7 @@ export const useCashDashboard = (start?: string, end?: string) =>
   useQuery({ queryKey: [...KEY, "dashboard", start, end], queryFn: () => cashControlApi.dashboard(start, end).then(r => r.data), placeholderData: keepPreviousData });
 export const useCashCollections = (f: Filters, page: number, pageSize: number, sort: string) =>
   useQuery({ queryKey: [...KEY, "collections", f, page, pageSize, sort], queryFn: () => cashControlApi.collections(f, page, pageSize, sort).then(r => r.data), placeholderData: keepPreviousData });
+export const useCashCollection = (id: string | null) => useQuery({ queryKey: [...KEY, "collection", id], queryFn: () => cashControlApi.collection(id!).then(r => r.data), enabled: !!id });
 export const useCashBatches = (f: Filters, enabled = true) =>
   useQuery({ queryKey: [...KEY, "batches", f], queryFn: () => cashControlApi.batches(f).then(r => r.data), enabled, placeholderData: keepPreviousData });
 export const useCashDeposits = (f: Filters, page: number, pageSize: number) =>

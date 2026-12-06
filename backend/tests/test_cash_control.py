@@ -277,3 +277,25 @@ def test_banking_own_till_cash_opens_only_the_undeposited_funds_endpoints():
     assert access.decide("accounting", "POST", "/accounting/transactions", cashier)[0] is False
     assert access.decide("accounting", "POST", "/accounting/workspace/transfers", cashier)[0] is False
     assert access.decide_read("accounting", "/accounting/cash-control/collections", cashier)[0] is True
+
+
+@pytest.mark.db
+async def test_screens_read_collection_history_case_counts_activity_and_the_days_deposits(db, shop):
+    tenant, kigali, _, p, a = shop
+    sale = await sell(db, tenant, kigali, p["cashier"], 8000)
+    made = await cc.create_deposit(db, p["cashier"], deposit([sale], 5000, a["1010"], held(p["manager"])))
+    detail = await cc.collection_detail(db, p["cashier"], sale.id)
+    assert detail["collected"] == 8000 and detail["banked"] == 5000 and detail["outstanding"] == 3000
+    assert [d["reference"] for d in detail["deposits"]] == [made["reference"]] and detail["case"]["retained"] == 3000
+    with pytest.raises(NotFoundError):
+        await cc.collection_detail(db, p["other"], sale.id)  # another branch's cashier can't open it
+    listed = await cc.cases(db, p["manager"], {}, 0, 10)
+    assert listed["counts"]["pending_review"] == 1 and listed["counts"]["all"] == 1
+    assert listed["items"][0]["next_action"] == "Review"
+    assert (await cc.cases(db, p["cashier"], {}, 0, 10))["items"][0]["next_action"] == "Waiting for review"
+    await cc.decide_case(db, p["manager"], listed["items"][0]["id"], CaseDecision(action="approve"))
+    board = await cc.dashboard(db, p["manager"], TODAY, TODAY)
+    assert board["kpis"]["collected"] == 8000 and board["kpis"]["banked"] == 5000 and board["kpis"]["undeposited"] == 3000
+    assert {x["kind"] for x in board["activity"]} >= {"collection", "deposit", "decision"}
+    preview = await cc.reconciliation_preview(db, p["manager"], kigali.id, TODAY, None)
+    assert [d["reference"] for d in preview["deposits"]] == [made["reference"]] and preview["system_balance"] == 3000

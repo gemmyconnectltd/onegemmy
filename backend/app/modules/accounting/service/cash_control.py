@@ -627,19 +627,41 @@ async def cases(db: AsyncSession, user: User, filters: dict, offset: int, limit:
     rows = (await db.execute(stmt.order_by(CashRetentionCase.business_date.desc(), CashRetentionCase.created_at.desc()))).scalars().all()
     today = _today(zone)
     out = []
+    counts: dict[str, int] = defaultdict(int)
     people, places = await _names(db, tenant_id, {c.cashier_id for c in rows} | {c.reviewer_id for c in rows} | {c.prepared_by for c in rows},
                                   {c.branch_id for c in rows})
     for c in rows:
         collected, banked, _ = await _batch_totals(db, tenant_id, zone, c.business_date, c.branch_id, c.cashier_id)
         brief = _case_brief(c, collected - banked, today, pol)
+        counts["all"] += 1
+        counts[brief["display_status"]] += 1
+        if brief["display_status"] != brief["status"]:
+            counts[brief["status"]] += 1
         if filters.get("status") and filters["status"] not in (brief["status"], brief["display_status"]):
             continue
-        out.append({**brief, "branch": places.get(c.branch_id), "cashier": people.get(c.cashier_id), "cashier_id": c.cashier_id,
+        out.append({**brief, "next_action": _next_action(user, c, brief, pol), "branch": places.get(c.branch_id), "cashier": people.get(c.cashier_id), "cashier_id": c.cashier_id,
                     "reviewer": people.get(c.reviewer_id), "reviewer_id": c.reviewer_id, "prepared_by": people.get(c.prepared_by),
                     "prepared_by_id": c.prepared_by, "business_date": c.business_date,
                     "collected": collected, "banked": banked, "age_days": (today - c.business_date).days, "created_at": c.created_at})
     await db.commit()
-    return {"items": out[offset:offset + limit], "total": len(out)}
+    return {"items": out[offset:offset + limit], "total": len(out), "counts": dict(counts)}
+
+
+def _next_action(user: User, c: CashRetentionCase, brief: dict, pol: CashPolicy) -> str | None:
+    """What should happen next on a case, for the person looking at it (None: nothing is waiting)."""
+    mine = user.id in (c.cashier_id, c.prepared_by)
+    if c.status in ("closed", "reversed"):
+        return None
+    if c.status == "draft":
+        return "Submit for review" if mine else "Waiting for the preparer"
+    if c.status in ("rejected", "clarification"):
+        return "Answer the reviewer" if mine else "Waiting for the cashier"
+    if c.status == "pending_review":
+        independent_block = pol.independent_approval and mine and not user.is_superuser
+        return "Review" if may_review(user) and not independent_block else "Waiting for review"
+    if brief["outstanding"] > 0:
+        return "Deposit overdue cash" if brief["overdue"] else "Deposit by the expected date"
+    return None
 
 
 # ── Deposits ─────────────────────────────────────────────────────────────────
@@ -1027,9 +1049,11 @@ async def reconciliation_preview(db: AsyncSession, user: User, branch_id: uuid.U
     deposited = Decimal((await db.execute(select(func.coalesce(func.sum(CashDeposit.amount), 0)).where(
         CashDeposit.tenant_id == tenant_id, CashDeposit.status == "confirmed", CashDeposit.deposit_date == as_of,
         CashDeposit.branch_id == branch_id if branch_id else true()))).scalar_one())
+    day_deposits = await deposits(db, user, {"start": as_of, "end": as_of, "branch_id": branch_id}, 0, 50)
     result = {"cash_account_id": cash.id, "cash_account": cash.name, "branch_id": branch_id,
               "system_balance": Decimal(balances.get(cash.id, {}).get("balance", ZERO)).quantize(CENT),
-              "undeposited": await _outstanding(db, user, branch_id, as_of), "deposits_confirmed": deposited}
+              "undeposited": await _outstanding(db, user, branch_id, as_of), "deposits_confirmed": deposited,
+              "deposits": day_deposits["items"]}
     await db.commit()
     return result
 
@@ -1115,9 +1139,58 @@ async def dashboard(db: AsyncSession, user: User, start: date, end: date) -> dic
         "upcoming": sorted((c for c in live if not c["overdue"] and c["outstanding"] > 0), key=lambda c: c["expected_date"])[:8],
         "unexplained": [b for b in held if b["needs_explanation"]][:8],
         "recent_deposits": recent["items"], "recent_batches": period[:8],
+        "activity": await _activity(db, user, recent["items"]),
     }
+    result["kpis"]["banked"] = sum((b["banked"] for b in period), ZERO)
     await db.commit()
     return result
+
+
+async def _activity(db: AsyncSession, user: User, recent_deposits: list[dict]) -> list[dict]:
+    """The latest collections, deposits, review decisions and cash counts this person may see, newest first."""
+    tenant_id = _tenant(user)
+    feed: list[dict] = []
+    for c in (await collections(db, user, {}, 0, 6))["items"]:
+        feed.append({"kind": "collection", "at": c["paid_at"], "title": f"Cash sale {c['sale']}", "who": c["cashier"], "branch": c["branch"],
+                     "amount": c["collected"], "ref": None})
+    for d in recent_deposits[:6]:
+        feed.append({"kind": "deposit", "at": d["created_at"], "title": f"Deposit {d['reference']} to {d['bank_account'] or 'bank'}",
+                     "who": d["created_by"], "branch": d["branch"], "amount": d["amount"], "status": d["status"], "ref": d["id"]})
+    visible = (await cases(db, user, {}, 0, 5000))["items"]
+    ids = [c["id"] for c in visible]
+    if ids:
+        refs = {c["id"]: c for c in visible}
+        events = (await db.execute(select(CashCaseEvent).where(CashCaseEvent.tenant_id == tenant_id, CashCaseEvent.case_id.in_(ids),
+                                                                CashCaseEvent.kind.in_(("approved", "rejected", "clarification")))
+                                   .order_by(CashCaseEvent.created_at.desc()).limit(6))).scalars().all()
+        for e in events:
+            c = refs[e.case_id]
+            feed.append({"kind": "decision", "at": e.created_at, "title": f"{c['reference']} {'clarification requested' if e.kind == 'clarification' else e.kind}",
+                         "who": e.actor_name or "Automatic", "branch": c["branch"], "amount": c["retained"], "status": e.kind, "ref": c["id"]})
+    for r_ in (await reconciliations(db, user, {}, 0, 4))["items"]:
+        feed.append({"kind": "reconciliation", "at": r_["created_at"], "title": f"Cash count {r_['reference']}", "who": r_["prepared_by"],
+                     "branch": r_["branch"], "amount": r_["variance"], "status": r_["status"], "ref": None})
+    feed.sort(key=lambda x: x["at"], reverse=True)
+    return feed[:12]
+
+
+async def collection_detail(db: AsyncSession, user: User, payment_id: uuid.UUID) -> dict:
+    """One cash collection: its sale, what has banked it and the retention case of its batch."""
+    stmt, zone, pol = await _base(db, user)
+    row = (await db.execute(stmt.where(OrderPayment.id == payment_id))).first()
+    if row is None:
+        raise NotFoundError("Cash collection not found")
+    people, places = await _names(db, user.tenant_id, {row.received_by}, {row.branch_id})
+    item = _row(row, people, places)
+    allocations = (await db.execute(select(CashDepositAllocation.amount, CashDeposit).join(CashDeposit, CashDeposit.id == CashDepositAllocation.deposit_id)
+                                    .where(CashDepositAllocation.payment_id == payment_id).order_by(CashDeposit.created_at))).all()
+    case_row = (await _cases_for(db, user.tenant_id, [(row.business_date, row.branch_id, row.received_by)])).get(item["batch"])
+    today = _today(zone)
+    batch_collected, batch_banked, _ = (await _batch_totals(db, user.tenant_id, zone, row.business_date, row.branch_id, row.received_by)) if case_row else (ZERO, ZERO, ZERO)
+    await db.commit()
+    return {**item, "deposits": [{"id": d.id, "reference": d.reference, "deposit_date": d.deposit_date, "status": d.status, "amount": amount,
+                                  "bank_reference": d.bank_reference} for amount, d in allocations],
+            "case": _case_brief(case_row, batch_collected - batch_banked, today, pol) if case_row else None}
 
 
 async def inbox(db: AsyncSession, user: User) -> dict:

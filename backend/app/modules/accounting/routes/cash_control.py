@@ -52,10 +52,19 @@ async def dashboard(db: DbSession, user: CurrentUser, start: date | None = None,
 @router.get("/collections")
 async def collections(db: DbSession, user: CurrentUser, page: PageQuery, branch_id: uuid.UUID | None = None, cashier_id: uuid.UUID | None = None,
                       start: date | None = None, end: date | None = None, search: str | None = Query(None, max_length=80),
-                      open_only: bool = False, sort: Literal["paid_at", "-paid_at", "collected", "-collected", "outstanding", "-outstanding"] = "-paid_at"):
-    data = await service.collections(db, user, _filters(branch_id, cashier_id, start, end, search, open_only=open_only), page.offset, page.limit, sort)
+                      open_only: bool = False, batch: str | None = Query(None, max_length=120), sort: Literal["paid_at", "-paid_at", "collected", "-collected", "outstanding", "-outstanding"] = "-paid_at"):
+    filters = _filters(branch_id, cashier_id, start, end, search, open_only=open_only)
+    if batch:  # one collection batch: that cashier's cash in that branch on that business day
+        day, filters["branch_id"], filters["cashier_id"] = service.parse_batch(batch)
+        filters["start"] = filters["end"] = day
+    data = await service.collections(db, user, filters, page.offset, page.limit, sort)
     return paginated_response(items=encoded(data["items"]), total=data["total"], page=page.page, page_size=page.page_size,
                               message="Cash collections", summary=encoded(data["summary"]))
+
+
+@router.get("/collections/{payment_id}")
+async def collection(payment_id: uuid.UUID, db: DbSession, user: CurrentUser):
+    return _ok(await service.collection_detail(db, user, payment_id))
 
 
 @router.get("/batches")
@@ -105,7 +114,8 @@ async def cases(db: DbSession, user: CurrentUser, page: PageQuery, branch_id: uu
                 start: date | None = None, end: date | None = None, status: str | None = Query(None, max_length=30),
                 reason: str | None = Query(None, max_length=30)):
     data = await service.cases(db, user, _filters(branch_id, cashier_id, start, end, None, status, reason), page.offset, page.limit)
-    return paginated_response(items=encoded(data["items"]), total=data["total"], page=page.page, page_size=page.page_size, message="Retention cases")
+    return paginated_response(items=encoded(data["items"]), total=data["total"], page=page.page, page_size=page.page_size, message="Retention cases",
+                              summary={"counts": data["counts"]})
 
 
 @router.post("/cases", status_code=201)

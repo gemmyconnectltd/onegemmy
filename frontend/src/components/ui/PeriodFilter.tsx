@@ -11,7 +11,13 @@ import { cn } from "@/lib/utils";
  * The date filter every list page uses: "All time" by default, quick periods, or any custom range in the past.
  * The same control, wording and behaviour everywhere, so people learn it once.
  */
-export function PeriodFilter({ value, onChange, label = "Date", className, clearable = true }: { value: PeriodValue; onChange: (v: PeriodValue) => void; label?: string; className?: string; clearable?: boolean }) {
+export function PeriodFilter({ value, onChange, label = "Date", className, clearable = true, align = "start", showLabel = true }: {
+  value: PeriodValue; onChange: (v: PeriodValue) => void; label?: string; className?: string; clearable?: boolean;
+  /** Which edge the popover lines up with: "end" for a filter at the right of a row, so the panel stays on screen. */
+  align?: "start" | "end";
+  /** Show "Label:" inside the button (off when the label is already shown above it). */
+  showLabel?: boolean;
+}) {
   const [open, setOpen] = useState(false);
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
@@ -43,7 +49,7 @@ export function PeriodFilter({ value, onChange, label = "Date", className, clear
         className={cn("flex h-10 min-w-0 flex-1 items-center gap-2 rounded-lg border bg-card px-3 text-sm font-medium transition-colors sm:flex-none focus-visible:outline-2 focus-visible:outline-accent",
           active ? "border-accent text-accent" : "border-border text-foreground hover:bg-surface")}>
         <CalendarDays size={15} aria-hidden />
-        <span className="hidden text-muted sm:inline">{label}:</span><span className="truncate">{periodLabel(value)}</span>
+        {showLabel ? <span className="hidden text-muted sm:inline">{label}:</span> : <span className="sr-only">{label}:</span>}<span className="truncate">{periodLabel(value)}</span>
         <ChevronDown size={13} className={cn("ml-auto shrink-0 transition-transform sm:ml-0", open && "rotate-180")} aria-hidden />
       </button>
       {active && clearable && <button type="button" onClick={() => pick(ALL_TIME)} aria-label="Clear date filter" title="Clear date filter" className="flex h-10 w-8 items-center justify-center rounded-lg text-muted hover:bg-surface hover:text-foreground focus-visible:outline-2 focus-visible:outline-accent"><X size={14} /></button>}
@@ -52,7 +58,7 @@ export function PeriodFilter({ value, onChange, label = "Date", className, clear
         <>
         {/* On a phone the picker is a bottom sheet over a dimmed page, so nothing is clipped or off-screen; from `sm` up it is a popover under the button. */}
         <div className="fixed inset-0 z-40 bg-black/40 sm:hidden" aria-hidden onClick={() => setOpen(false)} />
-        <div role="dialog" aria-label="Choose a date period" className="fixed inset-x-0 bottom-0 z-50 max-h-[85dvh] overflow-y-auto rounded-t-2xl border border-border bg-card shadow-xl sm:absolute sm:inset-x-auto sm:bottom-auto sm:left-0 sm:top-full sm:mt-2 sm:max-h-none sm:w-[420px] sm:overflow-visible sm:rounded-xl">
+        <div role="dialog" aria-label="Choose a date period" className={cn("fixed inset-x-0 bottom-0 z-50 max-h-[85dvh] overflow-y-auto rounded-t-2xl border border-border bg-card shadow-xl sm:absolute sm:inset-x-auto sm:bottom-auto sm:top-full sm:mt-2 sm:max-h-none sm:w-[420px] sm:overflow-visible sm:rounded-xl", align === "end" ? "sm:right-0" : "sm:left-0")}>
           <div className="sticky top-0 flex items-center justify-between border-b border-border bg-card px-4 py-3 sm:hidden">
             <p className="text-sm font-semibold">{label}</p>
             <button type="button" onClick={() => setOpen(false)} aria-label="Close" className="flex h-9 w-9 items-center justify-center rounded-lg text-muted hover:bg-surface"><X size={16} /></button>
