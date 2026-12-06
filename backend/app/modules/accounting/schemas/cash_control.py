@@ -32,6 +32,7 @@ class DepositCreate(BaseModel):
     bank_reference: str | None = Field(default=None, max_length=100)
     notes: str | None = Field(default=None, max_length=1000)
     retention: RetentionInput | None = None
+    handover_id: uuid.UUID | None = None  # the till handover this cash came from, when banking a handover
 
 
 class CaseCreate(RetentionInput):
@@ -76,6 +77,8 @@ class ReconciliationReview(BaseModel):
 class PolicyUpdate(BaseModel):
     approval_threshold: Decimal = Field(ge=0, max_digits=14, decimal_places=2)
     manager_limit: Decimal | None = Field(default=None, ge=0, max_digits=14, decimal_places=2)
+    approve_comment_above: Decimal | None = Field(default=None, ge=0, max_digits=14, decimal_places=2)
+    till_variance_threshold: Decimal = Field(default=Decimal(0), ge=0, max_digits=14, decimal_places=2)
     max_retention_days: int = Field(ge=0, le=60)
     escalate_after_days: int = Field(ge=0, le=60)
     explanation_min: int = Field(ge=3, le=500)
@@ -91,3 +94,50 @@ class PolicyUpdate(BaseModel):
         if any(v < 0 or v > 365 for v in value) or sorted(set(value)) != value:
             raise ValueError("Aging bands must be increasing day counts between 0 and 365")
         return value
+
+
+# ── Till Management ──────────────────────────────────────────────────────────
+
+class TillOpen(BaseModel):
+    client_key: str = Field(min_length=8, max_length=100)
+    till_label: str = Field(min_length=1, max_length=80)
+    branch_id: uuid.UUID | None = None
+    cashier_id: uuid.UUID | None = None  # someone else's till: managers only
+    opening_float: Decimal = Field(default=Decimal(0), ge=0, max_digits=14, decimal_places=2)
+
+
+class MovementCreate(BaseModel):
+    client_key: str = Field(min_length=8, max_length=100)
+    kind: Literal["float_in", "drop"]
+    amount: Decimal = Field(gt=0, max_digits=14, decimal_places=2)
+    from_user_id: uuid.UUID | None = None  # float_in: who gave the cash
+    to_user_id: uuid.UUID | None = None  # drop: who receives it
+    to_location: str | None = Field(default=None, max_length=80)  # drop: or where it goes (the safe)
+    reason: str = Field(min_length=3, max_length=1000)
+
+
+class Acknowledge(BaseModel):
+    amount: Decimal = Field(ge=0, max_digits=14, decimal_places=2)
+    note: str | None = Field(default=None, max_length=1000)
+
+
+class HandoverInput(BaseModel):
+    amount: Decimal = Field(gt=0, max_digits=14, decimal_places=2)
+    to_user_id: uuid.UUID | None = None
+    to_location: str | None = Field(default=None, max_length=80)
+    note: str | None = Field(default=None, max_length=1000)
+
+
+class TillClose(BaseModel):
+    counted: Decimal = Field(ge=0, max_digits=14, decimal_places=2)
+    variance_reason: str | None = Field(default=None, max_length=2000)
+    handover: HandoverInput | None = None
+
+
+class TillReview(BaseModel):
+    action: Literal["approve", "reject", "clarify"]
+    comment: str | None = Field(default=None, max_length=2000)
+
+
+class TillRespond(BaseModel):
+    comment: str = Field(min_length=3, max_length=2000)

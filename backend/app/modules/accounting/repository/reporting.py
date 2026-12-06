@@ -100,17 +100,25 @@ class ReportingRepository(BaseRepository[FinancialSnapshot]):
             stmt = stmt.where(Account.id == account_id)
         if cash_only:
             stmt = stmt.where(Account.type == "Assets", Account.code.startswith("10"))
-        if search:
-            like = f"%{search}%"
-            stmt = stmt.where(or_(Transaction.reference.ilike(like), Transaction.description.ilike(like), Account.name.ilike(like)))
         # The source document's own number (sale, purchase, return), never its internal id: readable on screen and in exports.
+        from sqlalchemy.orm import aliased
+
         from app.modules.procurement.models.purchase_order import PurchaseOrder
         from app.modules.sales.models.order import Order
         from app.modules.sales.models.return_ import Return
+        Reversed = aliased(Transaction)
         stmt = (stmt.outerjoin(Order, and_(Order.id == Transaction.order_id, Order.tenant_id == Transaction.tenant_id))
                 .outerjoin(PurchaseOrder, and_(PurchaseOrder.id == Transaction.purchase_id, PurchaseOrder.tenant_id == Transaction.tenant_id))
                 .outerjoin(Return, and_(Return.id == Transaction.return_id, Return.tenant_id == Transaction.tenant_id))
+                .outerjoin(Reversed, and_(Reversed.id == Transaction.reversal_of_id, Reversed.tenant_id == Transaction.tenant_id))
                 .add_columns(Order.order_number, PurchaseOrder.reference, Return.return_number))
+        if search:
+            # Every reference a person may type: the journal, its line and description, the account, and the source document the
+            # journal belongs to (a "Customer payment ORD-…" journal is found by ORD-…), or the journal a reversal undoes.
+            like = f"%{search.strip()}%"
+            stmt = stmt.where(or_(Transaction.reference.ilike(like), Transaction.description.ilike(like), TransactionLine.description.ilike(like),
+                                  Account.name.ilike(like), Account.code.ilike(like), Order.order_number.ilike(like), PurchaseOrder.reference.ilike(like),
+                                  Return.return_number.ilike(like), Transaction.client_reference.ilike(like), Reversed.reference.ilike(like)))
         stream = await self.db.stream(stmt.order_by(Transaction.transaction_date.desc(), Transaction.reference.desc(), Transaction.id, TransactionLine.id)
                                       .execution_options(yield_per=100))
         async for line, txn, account, order_number, purchase_ref, return_number in stream:

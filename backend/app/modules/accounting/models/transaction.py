@@ -17,6 +17,8 @@ class Transaction(UUIDPKMixin, TenantScopedMixin, TimestampMixin, Base):
     __tablename__ = "accounting_transactions"
 
     client_reference: Mapped[str | None] = mapped_column(String(50), nullable=True)
+    # A reversing journal points at the journal it reverses (the original stays exactly as posted).
+    reversal_of_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("accounting_transactions.id", ondelete="SET NULL"), nullable=True)
     reference: Mapped[str] = mapped_column(String(50), nullable=False)
     type: Mapped[str] = mapped_column(String(20), nullable=False)
     status: Mapped[str] = mapped_column(String(10), nullable=False, default="Draft")

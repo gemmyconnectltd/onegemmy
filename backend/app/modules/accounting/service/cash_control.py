@@ -33,6 +33,7 @@ from app.modules.accounting.models.account import Account
 from app.modules.accounting.models.cash_control import (
     REASONS,
     CashCaseEvent,
+    CashCaseReview,
     CashDeposit,
     CashDepositAllocation,
     CashPolicy,
@@ -145,6 +146,7 @@ def _policy_view(row: CashPolicy) -> dict:
             "max_retention_days": row.max_retention_days, "escalate_after_days": row.escalate_after_days,
             "explanation_min": row.explanation_min, "evidence_reasons": list(row.evidence_reasons or []),
             "independent_approval": row.independent_approval, "confirm_deposits": row.confirm_deposits,
+            "approve_comment_above": row.approve_comment_above, "till_variance_threshold": row.till_variance_threshold,
             "aging_bands": list(row.aging_bands or [1, 3, 7, 14])}
 
 
@@ -196,6 +198,11 @@ def batch_key(day: date, branch_id, cashier_id) -> str:
     return f"{day.isoformat()}~{branch_id or '-'}~{cashier_id or '-'}"
 
 
+def _key_of(c) -> str:
+    """The collection batch a case belongs to."""
+    return batch_key(c.business_date, c.branch_id, c.cashier_id)
+
+
 def parse_batch(key: str) -> tuple[date, uuid.UUID | None, uuid.UUID | None]:
     try:
         day, branch, cashier = key.split("~")
@@ -214,7 +221,8 @@ async def _base(db: AsyncSession, user: User, filters: dict | None = None):
     collected = _collected().label("collected")
     banked = func.coalesce(alloc.c.banked, 0).label("banked")
     pending = func.coalesce(alloc.c.pending, 0).label("pending")
-    stmt = (select(OrderPayment.id, OrderPayment.reference, OrderPayment.order_id, Order.order_number, OrderPayment.paid_at, day,
+    stmt = (select(OrderPayment.id, OrderPayment.reference, OrderPayment.order_id, Order.order_number, OrderPayment.paid_at,
+                   OrderPayment.created_at.label("recorded_at"), day,
                    OrderPayment.branch_id, OrderPayment.received_by, OrderPayment.status, collected, banked, pending)
             .join(Order, Order.id == OrderPayment.order_id)
             .outerjoin(alloc, alloc.c.payment_id == OrderPayment.id)
@@ -279,14 +287,20 @@ async def collections(db: AsyncSession, user: User, filters: dict, offset: int, 
 
 
 async def _batches(db: AsyncSession, user: User, filters: dict) -> list[dict]:
-    """Collections grouped by business day, branch and cashier, with their open case."""
-    stmt, zone, pol = await _base(db, user, filters)
+    """Collections grouped by business day, branch and cashier: every collection counts (an "only open" filter keeps batches
+    that still hold cash, it never drops a batch's other sales). Each batch shows its latest case and any held cash that no case
+    explains yet (cash collected after the last case was opened)."""
+    open_only = bool(filters.get("open"))
+    stmt, zone, pol = await _base(db, user, {k: v for k, v in filters.items() if k != "open"})
     sub = stmt.subquery()
-    rows = (await db.execute(select(sub.c.business_date, sub.c.branch_id, sub.c.received_by, func.count(),
-                                    func.sum(sub.c.collected), func.sum(sub.c.banked), func.sum(sub.c.pending),
-                                    func.min(sub.c.paid_at), func.max(sub.c.paid_at))
-                             .group_by(sub.c.business_date, sub.c.branch_id, sub.c.received_by)
-                             .order_by(sub.c.business_date.desc()))).all()
+    query = (select(sub.c.business_date, sub.c.branch_id, sub.c.received_by, func.count(),
+                    func.sum(sub.c.collected), func.sum(sub.c.banked), func.sum(sub.c.pending),
+                    func.min(sub.c.paid_at), func.max(sub.c.paid_at))
+             .group_by(sub.c.business_date, sub.c.branch_id, sub.c.received_by)
+             .order_by(sub.c.business_date.desc()))
+    if open_only:
+        query = query.having(func.sum(sub.c.collected) - func.sum(sub.c.banked) > 0)
+    rows = (await db.execute(query)).all()
     tenant_id = _tenant(user)
     cases = await _cases_for(db, tenant_id, [(r[0], r[1], r[2]) for r in rows])
     people, places = await _names(db, tenant_id, {r[2] for r in rows}, {r[1] for r in rows})
@@ -295,13 +309,19 @@ async def _batches(db: AsyncSession, user: User, filters: dict) -> list[dict]:
     for day, branch, cashier, count, collected, banked, pending, first, last in rows:
         collected, banked, pending = Decimal(collected), Decimal(banked), Decimal(pending)
         key = batch_key(day, branch, cashier)
-        c = cases.get(key)
+        own = cases.get(key, [])
+        # The batch row shows its open case; closed ones stay reachable from history (never shown as the batch's state).
+        open_cases = [c for c in own if c.status == "open"]
+        latest = open_cases[-1] if open_cases else None
+        uncovered = await _uncovered(db, tenant_id, zone, day, branch, cashier, own)
         outstanding = collected - banked
         out.append({"key": key, "business_date": day, "branch_id": branch, "branch": places.get(branch), "cashier_id": cashier,
                     "cashier": people.get(cashier), "collections": count, "collected": collected, "banked": banked, "pending": pending,
                     "outstanding": outstanding, "available": collected - banked - pending, "first_at": first, "last_at": last,
-                    "age_days": (today - day).days, "case": _case_brief(c, outstanding, today, pol) if c else None,
-                    "needs_explanation": c is None and outstanding > 0 and day < today})
+                    "age_days": (today - day).days, "unexplained": uncovered,
+                    "case": _case_brief(latest, await _case_totals(db, latest, zone), today, pol) if latest else None,
+                    "cases": len(own), "closed_cases": [{"id": c.id, "reference": c.reference} for c in own if c.status == "closed"],
+                    "needs_explanation": uncovered > 0 and day < today})
     return out
 
 
@@ -312,46 +332,83 @@ async def batches(db: AsyncSession, user: User, filters: dict) -> list[dict]:
 
 
 # ── Cases ────────────────────────────────────────────────────────────────────
+# A case explains one stretch of a batch's held cash: the collections in (covers_from, covers_until], fixed when it is opened.
+# Its review (draft, pending_review, approved, rejected, clarification) and its deposit progress (held, partial, deposited)
+# are separate; Overdue is worked out from the expected date and the balance. The lifecycle status is open, closed or reversed.
 
-async def _cases_for(db: AsyncSession, tenant_id: uuid.UUID, keys: list[tuple]) -> dict[str, CashRetentionCase]:
+async def _cases_for(db: AsyncSession, tenant_id: uuid.UUID, keys: list[tuple]) -> dict[str, list[CashRetentionCase]]:
+    """The live (not reversed) cases of these batches, oldest first."""
     if not keys:
         return {}
     days = {k[0] for k in keys}
     rows = (await db.execute(select(CashRetentionCase).where(CashRetentionCase.tenant_id == tenant_id, CashRetentionCase.status != "reversed",
-                                                             CashRetentionCase.business_date.in_(days)))).scalars().all()
-    return {batch_key(c.business_date, c.branch_id, c.cashier_id): c for c in rows}
+                                                             CashRetentionCase.business_date.in_(days))
+                             .order_by(CashRetentionCase.covers_until, CashRetentionCase.created_at))).scalars().all()
+    out: dict[str, list[CashRetentionCase]] = defaultdict(list)
+    for c in rows:
+        out[batch_key(c.business_date, c.branch_id, c.cashier_id)].append(c)
+    return out
 
 
-async def _batch_totals(db: AsyncSession, tenant_id: uuid.UUID, zone: str, day: date, branch_id, cashier_id) -> tuple[Decimal, Decimal, Decimal]:
+def _batch_where(tenant_id: uuid.UUID, zone: str, day: date, branch_id, cashier_id, after: datetime | None = None, until: datetime | None = None):
+    where = [OrderPayment.tenant_id == tenant_id, func.lower(OrderPayment.payment_method) == "cash", _business_day(zone) == day,
+             OrderPayment.branch_id == branch_id if branch_id else OrderPayment.branch_id.is_(None),
+             OrderPayment.received_by == cashier_id if cashier_id else OrderPayment.received_by.is_(None)]
+    # Coverage follows when the payment was recorded (not the sale's own time), so a sale synced late can't slip into an older case.
+    if after is not None:
+        where.append(OrderPayment.created_at > after)
+    if until is not None:
+        where.append(OrderPayment.created_at <= until)
+    return where
+
+
+async def _batch_totals(db: AsyncSession, tenant_id: uuid.UUID, zone: str, day: date, branch_id, cashier_id,
+                        after: datetime | None = None, until: datetime | None = None) -> tuple[Decimal, Decimal, Decimal]:
+    """(collected, banked, reserved by pending deposits) for a batch, or the part of it collected in (after, until]."""
     alloc = _allocated(tenant_id)
     row = (await db.execute(select(func.coalesce(func.sum(_collected()), 0), func.coalesce(func.sum(alloc.c.banked), 0),
                                    func.coalesce(func.sum(alloc.c.pending), 0))
                             .select_from(OrderPayment).outerjoin(alloc, alloc.c.payment_id == OrderPayment.id)
-                            .where(OrderPayment.tenant_id == tenant_id, func.lower(OrderPayment.payment_method) == "cash",
-                                   _business_day(zone) == day,
-                                   OrderPayment.branch_id == branch_id if branch_id else OrderPayment.branch_id.is_(None),
-                                   OrderPayment.received_by == cashier_id if cashier_id else OrderPayment.received_by.is_(None)))).one()
+                            .where(*_batch_where(tenant_id, zone, day, branch_id, cashier_id, after, until)))).one()
     return Decimal(row[0]), Decimal(row[1]), Decimal(row[2])
 
 
-def _display(c: CashRetentionCase, outstanding: Decimal, today: date, pol: CashPolicy) -> tuple[str, bool, bool]:
-    """(status shown, overdue, escalated). Overdue comes from the expected date and the balance still held."""
-    overdue = c.status in ("pending_review", "approved", "rejected", "clarification") and outstanding > 0 and c.expected_date < today
-    escalated = overdue and (today - c.expected_date).days >= (pol.escalate_after_days or 0)
-    if c.status in ("reversed", "closed", "draft", "rejected", "clarification"):
-        return c.status, overdue, escalated
-    if overdue:
-        return "overdue", overdue, escalated
-    if c.status == "approved" and outstanding < c.collected:  # part of the batch has been banked
-        return "partially_deposited", overdue, escalated
-    return c.status, overdue, escalated
+async def _case_totals(db: AsyncSession, c: CashRetentionCase, zone: str) -> tuple[Decimal, Decimal, Decimal]:
+    return await _batch_totals(db, c.tenant_id, zone, c.business_date, c.branch_id, c.cashier_id, c.covers_from, c.covers_until)
 
 
-def _case_brief(c: CashRetentionCase, outstanding: Decimal, today: date, pol: CashPolicy) -> dict:
-    shown, overdue, escalated = _display(c, outstanding, today, pol)
-    return {"id": c.id, "reference": c.reference, "status": c.status, "display_status": shown, "overdue": overdue, "escalated": escalated,
+async def _uncovered(db: AsyncSession, tenant_id: uuid.UUID, zone: str, day: date, branch_id, cashier_id,
+                     own: list[CashRetentionCase]) -> Decimal:
+    """Held cash of a batch that no case explains: collected after the last case was opened, not banked or reserved."""
+    after = own[-1].covers_until if own else None
+    collected, banked, pending = await _batch_totals(db, tenant_id, zone, day, branch_id, cashier_id, after=after)
+    return max(collected - banked - pending, ZERO)
+
+
+def _progress(c: CashRetentionCase, outstanding: Decimal) -> str:
+    """Deposit progress of the RETAINED amount: held (none of it deposited), partial, deposited."""
+    if outstanding <= 0:
+        return "deposited"
+    return "partial" if outstanding < c.retained else "held"
+
+
+def _flags(c: CashRetentionCase, outstanding: Decimal, today: date, pol: CashPolicy) -> tuple[bool, bool]:
+    """(overdue, escalated). Overdue: past the expected date with a balance. Escalated: overdue for the configured days, or no
+    independent manager could be assigned."""
+    overdue = c.status == "open" and outstanding > 0 and c.expected_date < today
+    escalated = c.status == "open" and (c.escalated_at is not None or (overdue and (today - c.expected_date).days >= (pol.escalate_after_days or 0)))
+    return overdue, escalated
+
+
+def _case_brief(c: CashRetentionCase, totals: tuple[Decimal, Decimal, Decimal], today: date, pol: CashPolicy) -> dict:
+    collected, banked, _ = totals
+    outstanding = collected - banked
+    overdue, escalated = _flags(c, outstanding, today, pol)
+    return {"id": c.id, "reference": c.reference, "status": c.status, "review_status": c.review_status,
+            "deposit_progress": _progress(c, outstanding), "overdue": overdue, "escalated": escalated,
             "reason": c.reason, "reason_label": REASON_LABELS.get(c.reason, c.reason), "explanation": c.explanation,
-            "expected_date": c.expected_date, "retained": c.retained, "outstanding": outstanding, "needs_review": c.needs_review}
+            "expected_date": c.expected_date, "retained": c.retained, "outstanding": max(outstanding, ZERO),
+            "deposited": max(min(c.retained - outstanding, c.retained), ZERO), "needs_review": c.needs_review}
 
 
 async def _next_ref(db: AsyncSession, model, tenant_id: uuid.UUID, prefix: str) -> str:
@@ -371,30 +428,47 @@ def _json(value):
 
 
 async def _approvers(db: AsyncSession, tenant_id: uuid.UUID, branch_id: uuid.UUID | None) -> list[User]:
-    """People who may review retained cash in this branch: owners, administrators and roles granted cash_deposits:approve."""
+    """People offered to review retained cash in this branch, each once: owners, administrators, and active people whose role is
+    granted cash_deposits:approve and who are assigned to that branch."""
     from app.modules.tenants.models import Permission, Role
     granted = select(Role.id).join(Role.permissions).where(Role.tenant_id == tenant_id, Permission.name == "cash_deposits:approve")
     people = (await db.execute(select(User).where(User.tenant_id == tenant_id, User.is_active.is_(True), or_(
         User.is_superuser.is_(True), func.lower(User.role).in_(("admin", "owner")), User.role_id.in_(granted))).order_by(User.full_name))).scalars().all()
-    out = []
+    out: dict[uuid.UUID, User] = {}
     for p in people:
         if p.is_superuser or (p.role or "").lower() in ("admin", "owner"):
-            out.append(p)
+            out[p.id] = p
             continue
-        ids = p.branch_ids if p.branch_ids is not None else ([p.branch_id] if p.branch_id else None)
-        if ids is None or branch_id is None or str(branch_id) in {str(i) for i in ids}:
-            out.append(p)
-    return out
+        # Only managers assigned to this branch (someone with no branch assignment is not offered for a branch's cash).
+        ids = p.branch_ids if p.branch_ids is not None else ([p.branch_id] if p.branch_id else [])
+        if branch_id is not None and str(branch_id) in {str(i) for i in ids}:
+            out[p.id] = p
+    return list(out.values())
 
 
-async def reviewers(db: AsyncSession, user: User, branch_id: uuid.UUID | None) -> list[dict]:
-    people = await _approvers(db, _tenant(user), branch_id)
-    return [{"id": p.id, "name": p.full_name, "role": p.role} for p in people]
+async def reviewers(db: AsyncSession, user: User, branch_id: uuid.UUID | None, cashier_id: uuid.UUID | None = None) -> list[dict]:
+    """Managers who can review this cash. With independent approval on, the person asking and the cashier are left out."""
+    tenant_id = _tenant(user)
+    pol = await policy(db, tenant_id)
+    excluded = {user.id, cashier_id} if pol.independent_approval else set()
+    people = [p for p in await _approvers(db, tenant_id, branch_id) if p.id not in excluded]
+    from app.modules.tenants.models import Role
+    roles = dict((await db.execute(select(Role.id, Role.name).where(Role.id.in_({p.role_id for p in people if p.role_id})))).all()) if people else {}
+    await db.commit()
+    return [{"id": p.id, "name": p.full_name, "role": roles.get(p.role_id) or (p.role or "").capitalize() or None, "email": p.email} for p in people]
+
+
+def _self(pol: CashPolicy, user: User, c: CashRetentionCase) -> bool:
+    """Independent approval: nobody, owners included, decides on cash they collected or explained."""
+    return bool(pol.independent_approval) and user.id in (c.prepared_by, c.cashier_id)
+
+
+SELF_REVIEW = "You can't approve cash you collected or explained. Another manager must review it."
 
 
 async def _check_retention(db: AsyncSession, user: User, pol: CashPolicy, data, day: date, branch_id, cashier_id, today: date,
-                           retained: Decimal) -> tuple[bool, uuid.UUID | None]:
-    """Validates a retention explanation; returns (needs a manager's review, reviewer)."""
+                           retained: Decimal) -> tuple[bool, uuid.UUID | None, bool]:
+    """Validates a retention explanation; returns (needs a manager's review, reviewer, escalate: no independent manager exists)."""
     if data.reason not in REASONS:
         raise ValidationError("Choose a reason for the cash still held")
     least = max(pol.explanation_min, 20) if data.reason == "other" else pol.explanation_min
@@ -403,62 +477,151 @@ async def _check_retention(db: AsyncSession, user: User, pol: CashPolicy, data, 
     if data.expected_date < today:
         raise ValidationError("The expected deposit date can't be earlier than today")
     needs_review = retained >= (pol.approval_threshold or ZERO)
+    if not needs_review:
+        return False, None, False
+    allowed = {p.id for p in await _approvers(db, user.tenant_id, branch_id)}
+    if pol.independent_approval:
+        allowed -= {user.id, cashier_id}
+        if not allowed:
+            return True, None, True  # nobody independent can review: it waits, escalated to the owner
     reviewer = data.reviewer_id
-    if needs_review:
-        if reviewer is None:
-            raise ValidationError("Choose the manager who will review the cash still held")
-        allowed = {p.id for p in await _approvers(db, user.tenant_id, branch_id)}
-        if reviewer not in allowed:
-            raise ValidationError("The reviewer must be a manager allowed to review retained cash in this branch")
-        if pol.independent_approval and reviewer in {user.id, cashier_id} and len(allowed - {user.id, cashier_id}) > 0:
-            raise ValidationError("Choose another manager: independent review is required for retained cash")
-    return needs_review, reviewer
+    if reviewer is None:
+        raise ValidationError("Choose the manager who will review the cash still held")
+    if reviewer not in allowed:
+        raise ValidationError("Choose another manager: you can't review cash you collected or explained" if reviewer in (user.id, cashier_id)
+                              else "The reviewer must be a manager allowed to review retained cash in this branch")
+    return True, reviewer, False
 
 
 async def _open_case(db: AsyncSession, user: User, pol: CashPolicy, data, key: str, zone: str, client_key: str | None,
                      submit: bool = True, deposit: CashDeposit | None = None) -> CashRetentionCase:
+    """A new case for the batch's held cash that no case explains yet (collected after the last case was opened)."""
     day, branch_id, cashier_id = parse_batch(key)
     tenant_id = user.tenant_id
-    collected, banked, pending = await _batch_totals(db, tenant_id, zone, day, branch_id, cashier_id)
+    own = (await _cases_for(db, tenant_id, [(day, branch_id, cashier_id)])).get(key, [])
+    covers_from = own[-1].covers_until if own else None
+    covers_until = datetime.now(UTC)
+    collected, banked, pending = await _batch_totals(db, tenant_id, zone, day, branch_id, cashier_id, covers_from, covers_until)
     retained = collected - banked - pending
     if retained <= 0:
-        raise ValidationError("All the cash in this batch has been deposited: there is nothing to explain")
+        raise ValidationError("All this cash is deposited or already explained: there is nothing new to explain")
     today = _today(zone)
-    needs_review, reviewer = await _check_retention(db, user, pol, data, day, branch_id, cashier_id, today, retained)
+    needs_review, reviewer, escalate = await _check_retention(db, user, pol, data, day, branch_id, cashier_id, today, retained)
     evidence = data.reason in (pol.evidence_reasons or [])
-    status = "draft" if (not submit or evidence) else ("pending_review" if needs_review else "approved")
+    review_status = "draft" if (not submit or evidence) else ("pending_review" if needs_review else "approved")
     c = CashRetentionCase(tenant_id=tenant_id, reference=await _next_ref(db, CashRetentionCase, tenant_id, "RET"), client_key=client_key,
                           branch_id=branch_id, cashier_id=cashier_id, business_date=day, collected=collected, retained=retained,
-                          reason=data.reason, explanation=data.explanation, expected_date=data.expected_date, reviewer_id=reviewer,
-                          prepared_by=user.id, status=status, needs_review=needs_review)
+                          covers_from=covers_from, covers_until=covers_until, reason=data.reason, explanation=data.explanation,
+                          expected_date=data.expected_date, reviewer_id=reviewer, prepared_by=user.id, status="open",
+                          review_status=review_status, deposit_progress="held", needs_review=needs_review,
+                          escalated_at=datetime.now(UTC) if escalate else None)
     db.add(c)
     await db.flush()
     await _event(db, c, user, "opened", data.explanation, reason=data.reason, retained=retained, collected=collected,
-                 expected_date=data.expected_date, reviewer_id=reviewer, deposit=getattr(deposit, "reference", None))
-    if status == "approved":
+                 expected_date=data.expected_date, reviewer_id=reviewer, deposit=getattr(deposit, "reference", None),
+                 follows=own[-1].reference if own else None)
+    if escalate:
+        await _event(db, c, None, "escalated", "No independent manager can review this cash: the owner must assign one or turn independent approval off")
+    if review_status == "pending_review":
+        await _notify_review(db, c)
+    if review_status == "approved":
         await _event(db, c, None, "approved", "Accepted without review: below the approval threshold", threshold=pol.approval_threshold)
-    elif status == "pending_review":
+    elif review_status == "pending_review":
         await _event(db, c, user, "submitted")
     elif evidence and submit:
         await _event(db, c, user, "note", "Waiting for supporting evidence before it can be submitted")
     return c
 
 
-def _key_of(c: CashRetentionCase) -> str:
-    return batch_key(c.business_date, c.branch_id, c.cashier_id)
+# ── Notifications ────────────────────────────────────────────────────────────
+
+CASE_LINK = "/cash-management/undeposited?case={id}"
+
+
+def _is_admin_person(p: User) -> bool:
+    return bool(p.is_superuser) or (p.role or "").lower() in ("admin", "owner")
+
+
+async def _notify_review(db: AsyncSession, c: CashRetentionCase) -> None:
+    """A case waits for review: its reviewer, or (escalated, no reviewer) the owners and administrators."""
+    from app.modules.notifications.service import notify
+    if c.reviewer_id:
+        people = [c.reviewer_id]
+    else:
+        pol = await policy(db, c.tenant_id)
+        excluded = {c.prepared_by, c.cashier_id} if pol.independent_approval else set()
+        people = [p.id for p in await _approvers(db, c.tenant_id, c.branch_id) if p.id not in excluded and _is_admin_person(p)]
+    await notify(db, c.tenant_id, people, kind="cash_case_review", title=f"Retained cash waiting for your review: {c.reference}",
+                 body=f"{c.retained:,.2f} held · {REASON_LABELS.get(c.reason, c.reason)}. {c.explanation[:140]}",
+                 link=CASE_LINK.format(id=c.id), dedupe_key=f"case-review:{c.id}:{datetime.now(UTC):%Y%m%d%H%M%S%f}")
+
+
+async def _notify_returned(db: AsyncSession, c: CashRetentionCase, decision: str, comment: str | None) -> None:
+    from app.modules.notifications.service import notify
+    what = "rejected" if decision == "rejected" else "needs clarification"
+    await notify(db, c.tenant_id, [c.prepared_by, c.cashier_id], kind=f"cash_case_{decision}", title=f"Retained cash {c.reference} {what}",
+                 body=comment, link=CASE_LINK.format(id=c.id), dedupe_key=f"case-{decision}:{c.id}:{datetime.now(UTC):%Y%m%d%H%M%S%f}")
+
+
+async def notify_overdue(db: AsyncSession, tenant_id: uuid.UUID | None = None) -> int:
+    """Open cases past their expected date with cash still held: the preparer, the cashier and the branch's managers are told,
+    once per expected date (a new date that passes notifies again). Safe to run as often as wanted."""
+    from app.modules.notifications.service import notify
+    stmt = select(CashRetentionCase).where(CashRetentionCase.status == "open", CashRetentionCase.expected_date <= func.current_date())
+    if tenant_id is not None:
+        stmt = stmt.where(CashRetentionCase.tenant_id == tenant_id)
+    sent = 0
+    zones: dict[uuid.UUID, str] = {}
+    for c in (await db.execute(stmt)).scalars().all():
+        if c.tenant_id not in zones:
+            zones[c.tenant_id] = await _zone(db, c.tenant_id)
+        zone = zones[c.tenant_id]
+        if c.expected_date >= _today(zone):
+            continue
+        collected, banked, _ = await _case_totals(db, c, zone)
+        held = collected - banked
+        if held <= 0:
+            continue
+        managers = [p.id for p in await _approvers(db, c.tenant_id, c.branch_id) if not _is_admin_person(p)]
+        sent += await notify(db, c.tenant_id, [c.prepared_by, c.cashier_id, *managers], kind="cash_case_overdue",
+                             title=f"Retained cash overdue: {c.reference}", body=f"{held:,.2f} was expected in the bank by {c.expected_date:%d %b %Y}.",
+                             link=CASE_LINK.format(id=c.id), dedupe_key=f"case-overdue:{c.id}:{c.expected_date.isoformat()}")
+    return sent
+
+
+async def run_overdue_forever() -> None:
+    """The hourly overdue check (started with the app when CASH_NOTIFICATIONS_BACKGROUND is on)."""
+    import asyncio
+
+    from app.core.database import AsyncSessionLocal
+    from app.core.logging import get_logger
+    log = get_logger("cash.overdue")
+    while True:
+        try:
+            async with AsyncSessionLocal() as session:
+                if await notify_overdue(session):
+                    await session.commit()
+        except Exception:
+            log.exception("cash.overdue_check_failed")
+        await asyncio.sleep(max(300, settings.CASH_OVERDUE_INTERVAL_SECONDS))
 
 
 async def _settle(db: AsyncSession, c: CashRetentionCase, zone: str, user: User | None) -> None:
-    """After a deposit or a decision: close a case whose cash is all banked and whose explanation is accepted; reopen a closed
-    case whose deposit was reversed. A zero balance never skips a pending review."""
-    collected, banked, _ = await _batch_totals(db, c.tenant_id, zone, c.business_date, c.branch_id, c.cashier_id)
+    """After a deposit, a reversal or a decision: record the deposit progress; close a case whose retained cash is all deposited
+    and whose explanation is approved; reopen a closed case whose deposit was reversed. A zero balance never skips a review."""
+    collected, banked, _ = await _case_totals(db, c, zone)
     outstanding = collected - banked
-    if c.status == "approved" and outstanding <= 0:
+    c.deposit_progress = _progress(c, outstanding)
+    if c.status == "open" and c.review_status == "approved" and outstanding <= 0:
         c.status, c.closed_at = "closed", datetime.now(UTC)
         await _event(db, c, user, "closed", "All the retained cash has been deposited and confirmed")
     elif c.status == "closed" and outstanding > 0:
-        c.status, c.closed_at = ("pending_review" if c.needs_review else "approved"), None
+        c.status, c.closed_at = "open", None
+        if c.needs_review:
+            c.review_status = "pending_review"
         await _event(db, c, user, "reopened", "A deposit was reversed: cash is held again", outstanding=outstanding)
+        if c.review_status == "pending_review":
+            await _notify_review(db, c)
 
 
 async def _case(db: AsyncSession, user: User, case_id: uuid.UUID, lock: bool = False) -> CashRetentionCase:
@@ -483,8 +646,9 @@ async def open_case(db: AsyncSession, user: User, data) -> dict:
     _guard_batch(user, branch_id, cashier_id)
     pol = await policy(db, tenant_id)
     zone = await _zone(db, tenant_id)
-    if (await _cases_for(db, tenant_id, [(day, branch_id, cashier_id)])).get(data.batch_key):
-        raise ConflictError("This batch already has a retention case: add a note to it instead")
+    own = (await _cases_for(db, tenant_id, [(day, branch_id, cashier_id)])).get(data.batch_key, [])
+    if await _uncovered(db, tenant_id, zone, day, branch_id, cashier_id, own) <= 0:
+        raise ConflictError("The cash held in this batch is already explained: add a note to its case instead")
     c = await _open_case(db, user, pol, data, data.batch_key, zone, data.client_key, submit=data.submit)
     await record_audit(db, tenant_id=tenant_id, actor_user_id=user.id, actor_name=user.full_name, action="cash.case_opened",
                        entity_type="cash_case", entity_id=str(c.id), summary=f"Retained cash {c.reference}: {c.retained} ({REASON_LABELS[c.reason]})")
@@ -501,15 +665,17 @@ def _guard_batch(user: User, branch_id, cashier_id) -> None:
 
 async def submit_case(db: AsyncSession, user: User, case_id: uuid.UUID) -> dict:
     c = await _case(db, user, case_id, lock=True)
-    if c.status != "draft":
+    if c.review_status != "draft" or c.status != "open":
         raise ValidationError("Only a draft can be submitted")
     if c.prepared_by != user.id and not _admin(user):
         raise ForbiddenError("Only the person who prepared it can submit it")
     pol = await policy(db, c.tenant_id)
     if c.reason in (pol.evidence_reasons or []) and not c.evidence_key:
         raise ValidationError(f"Attach supporting evidence: it is required for \"{REASON_LABELS[c.reason]}\"")
-    c.status = "pending_review" if c.needs_review else "approved"
+    c.review_status = "pending_review" if c.needs_review else "approved"
     await _event(db, c, user, "submitted" if c.needs_review else "approved", None if c.needs_review else "Accepted without review: below the approval threshold")
+    if c.review_status == "pending_review":
+        await _notify_review(db, c)
     await _settle(db, c, await _zone(db, c.tenant_id), user)
     await db.commit()
     return await case_detail(db, user, c.id)
@@ -519,24 +685,30 @@ async def decide_case(db: AsyncSession, user: User, case_id: uuid.UUID, data) ->
     if not may_review(user):
         raise ForbiddenError("You don't have permission to review retained cash")
     c = await _case(db, user, case_id, lock=True)
-    if c.status not in ("pending_review", "approved", "rejected", "clarification"):
-        raise ValidationError(f"A {c.status.replace('_', ' ')} case can't be reviewed")
-    if data.action != "approve" and not (data.comment or "").strip():
-        raise ValidationError("Add a comment explaining the decision")
+    if c.status != "open" or c.review_status != "pending_review":
+        raise ValidationError("Only a case waiting for review can be decided")
     pol = await policy(db, c.tenant_id)
-    if pol.independent_approval and user.id in (c.prepared_by, c.cashier_id) and not user.is_superuser:
-        raise ForbiddenError("Independent review is required: someone other than the cashier or preparer must decide")
+    if _self(pol, user, c):
+        raise ForbiddenError(SELF_REVIEW)
+    comment = (data.comment or "").strip() or None
+    if data.action != "approve" and not comment:
+        raise ValidationError("Add a comment explaining the decision")
+    if data.action == "approve" and pol.approve_comment_above is not None and c.retained >= pol.approve_comment_above and not comment:
+        raise ValidationError(f"Add a comment: approving {c.retained:,.2f} or more needs one")
     owner_needed = (pol.manager_limit is not None and c.retained > pol.manager_limit) or \
         (c.expected_date - c.business_date).days > (pol.max_retention_days or 0)
     if data.action == "approve" and owner_needed and not _admin(user):
         raise ForbiddenError("This amount or holding period is above the manager limit: the owner or an administrator must approve it")
-    c.status = {"approve": "approved", "reject": "rejected", "clarify": "clarification"}[data.action]
+    decision = {"approve": "approved", "reject": "rejected", "clarify": "clarification"}[data.action]
+    c.review_status = decision
     c.decided_by, c.decided_at = user.id, datetime.now(UTC)
-    await _event(db, c, user, {"approve": "approved", "reject": "rejected", "clarify": "clarification"}[data.action], (data.comment or "").strip() or None)
-    zone = await _zone(db, c.tenant_id)
-    await _settle(db, c, zone, user)
+    db.add(CashCaseReview(tenant_id=c.tenant_id, case_id=c.id, reviewer_id=user.id, decision=decision, comments=comment, reviewed_at=datetime.now(UTC)))
+    await _event(db, c, user, decision, comment)
+    if decision in ("rejected", "clarification"):
+        await _notify_returned(db, c, decision, comment)
+    await _settle(db, c, await _zone(db, c.tenant_id), user)
     await record_audit(db, tenant_id=c.tenant_id, actor_user_id=user.id, actor_name=user.full_name, action=f"cash.case_{data.action}",
-                       entity_type="cash_case", entity_id=str(c.id), summary=f"Retained cash {c.reference}: {c.status}", changes=_json({"comment": data.comment}))
+                       entity_type="cash_case", entity_id=str(c.id), summary=f"Retained cash {c.reference}: {decision}", changes=_json({"comment": comment}))
     await db.commit()
     return await case_detail(db, user, c.id)
 
@@ -544,64 +716,121 @@ async def decide_case(db: AsyncSession, user: User, case_id: uuid.UUID, data) ->
 async def respond_case(db: AsyncSession, user: User, case_id: uuid.UUID, data) -> dict:
     """A note, a new expected date or the answer to a rejection/clarification. The original explanation is never changed."""
     c = await _case(db, user, case_id, lock=True)
-    if c.status in ("closed", "reversed"):
+    if c.status != "open":
         raise ValidationError("This case is closed")
     if user.id not in (c.prepared_by, c.cashier_id) and not (may_review(user) or _admin(user)):
         raise ForbiddenError("Only the cashier, the preparer or a reviewer can add to this case")
     zone = await _zone(db, c.tenant_id)
+    answering = c.review_status in ("rejected", "clarification")
     if data.expected_date is not None and data.expected_date != c.expected_date:
         if data.expected_date < _today(zone):
             raise ValidationError("The expected deposit date can't be earlier than today")
         await _event(db, c, user, "expected_date", data.comment, before=c.expected_date, after=data.expected_date)
         c.expected_date = data.expected_date
     else:
-        await _event(db, c, user, "response" if c.status in ("rejected", "clarification") else "note", data.comment)
-    if data.resubmit and c.status in ("rejected", "clarification") and user.id in (c.prepared_by, c.cashier_id):
-        c.status = "pending_review"
+        await _event(db, c, user, "response" if answering else "note", data.comment)
+    if data.resubmit and answering and user.id in (c.prepared_by, c.cashier_id):
+        c.review_status = "pending_review"
         await _event(db, c, user, "submitted")
+        await _notify_review(db, c)
     await db.commit()
     return await case_detail(db, user, c.id)
 
 
+def _review_block(user: User, c: CashRetentionCase, pol: CashPolicy) -> str | None:
+    """Why this person can't decide on the case (None: they can, or there is nothing to decide)."""
+    if c.status != "open" or c.review_status != "pending_review":
+        return None
+    if not may_review(user):
+        return "Waiting for a manager's review"
+    if _self(pol, user, c):
+        return SELF_REVIEW
+    return None
+
+
+async def _case_collections(db: AsyncSession, user: User, c: CashRetentionCase, zone: str) -> list[dict]:
+    stmt, _, _ = await _base(db, user)
+    rows = (await db.execute(stmt.where(*_batch_where(c.tenant_id, zone, c.business_date, c.branch_id, c.cashier_id, c.covers_from, c.covers_until))
+                             .order_by(OrderPayment.paid_at))).all()
+    people, places = await _names(db, c.tenant_id, {r.received_by for r in rows}, {r.branch_id for r in rows})
+    return [_row(r, people, places) for r in rows]
+
+
+async def batch_summary(db: AsyncSession, user: User, key: str) -> dict | None:
+    """One batch's collected / deposited / held, from the same calculation as the batch rows, the dashboard and the reports."""
+    day, branch_id, cashier_id = parse_batch(key)
+    rows = await _batches(db, user, {"start": day, "end": day, "branch_id": branch_id, "cashier_id": cashier_id})
+    return next((b for b in rows if b["key"] == key), None)
+
+
 async def case_detail(db: AsyncSession, user: User, case_id: uuid.UUID) -> dict:
     c = await _case(db, user, case_id)
+    batch = await batch_summary(db, user, _key_of(c))
     zone = await _zone(db, c.tenant_id)
     pol = await policy(db, c.tenant_id)
-    collected, banked, pending = await _batch_totals(db, c.tenant_id, zone, c.business_date, c.branch_id, c.cashier_id)
+    totals = await _case_totals(db, c, zone)
+    collected, banked, pending = totals
     events = (await db.execute(select(CashCaseEvent).where(CashCaseEvent.case_id == c.id).order_by(CashCaseEvent.created_at, CashCaseEvent.id))).scalars().all()
-    people, places = await _names(db, c.tenant_id, {c.cashier_id, c.prepared_by, c.reviewer_id, c.decided_by}, {c.branch_id})
-    filters = {"start": c.business_date, "end": c.business_date, "branch_id": c.branch_id, "cashier_id": c.cashier_id}
-    regs = (await collections(db, user, filters, 0, 500)) if c.cashier_id else {"items": []}
-    deps = await _deposits_for_batch(db, c)
+    reviews = (await db.execute(select(CashCaseReview).where(CashCaseReview.case_id == c.id).order_by(CashCaseReview.reviewed_at))).scalars().all()
+    people, places = await _names(db, c.tenant_id, {c.cashier_id, c.prepared_by, c.reviewer_id, c.decided_by} | {r.reviewer_id for r in reviews}, {c.branch_id})
+    deps = await _deposits_for_case(db, c, zone)
+    regs = await _case_collections(db, user, c, zone)
     today = _today(zone)
+    block = _review_block(user, c, pol)
     await db.commit()
-    return {**_case_brief(c, collected - banked, today, pol), "branch_id": c.branch_id, "branch": places.get(c.branch_id),
+    return {**_case_brief(c, totals, today, pol), "branch_id": c.branch_id, "branch": places.get(c.branch_id),
             "cashier_id": c.cashier_id, "cashier": people.get(c.cashier_id), "business_date": c.business_date, "collected": collected,
             "banked": banked, "pending": pending, "prepared_by": people.get(c.prepared_by), "reviewer_id": c.reviewer_id,
             "reviewer": people.get(c.reviewer_id), "decided_by": people.get(c.decided_by), "decided_at": c.decided_at,
             "created_at": c.created_at, "closed_at": c.closed_at, "age_days": (today - c.business_date).days,
+            "covers_from": c.covers_from, "covers_until": c.covers_until,
             "evidence": {"name": c.evidence_name, "type": c.evidence_type} if c.evidence_key else None,
             "evidence_required": c.reason in (pol.evidence_reasons or []),
+            "comment_required_from": pol.approve_comment_above,
             "events": [{"id": e.id, "kind": e.kind, "actor": e.actor_name, "comment": e.comment, "data": e.data, "at": e.created_at} for e in events],
-            "collections": regs["items"], "deposits": deps,
-            "can": {"review": may_review(user) and c.status in ("pending_review", "approved", "rejected", "clarification")
-                    and not (pol.independent_approval and user.id in (c.prepared_by, c.cashier_id) and not user.is_superuser),
-                    "respond": c.status not in ("closed", "reversed") and (user.id in (c.prepared_by, c.cashier_id) or may_review(user)),
-                    "submit": c.status == "draft" and (c.prepared_by == user.id or _admin(user))}}
+            "reviews": [{"id": r.id, "reviewer": people.get(r.reviewer_id), "decision": r.decision, "comments": r.comments, "reviewed_at": r.reviewed_at} for r in reviews],
+            "collections": regs, "deposits": deps, "review_blocked": block,
+            "batch": {"key": _key_of(c), "collected": batch["collected"], "banked": batch["banked"], "pending": batch["pending"],
+                      "outstanding": batch["outstanding"], "collections": batch["collections"], "cases": batch["cases"],
+                      "unexplained": batch["unexplained"]} if batch else None,
+            "can": {"review": c.status == "open" and c.review_status == "pending_review" and may_review(user) and not _self(pol, user, c),
+                    "respond": c.status == "open" and (user.id in (c.prepared_by, c.cashier_id) or may_review(user)),
+                    "submit": c.status == "open" and c.review_status == "draft" and (c.prepared_by == user.id or _admin(user))}}
 
 
-async def _deposits_for_batch(db: AsyncSession, c: CashRetentionCase) -> list[dict]:
-    zone = await _zone(db, c.tenant_id)
-    payments = select(OrderPayment.id).where(OrderPayment.tenant_id == c.tenant_id, func.lower(OrderPayment.payment_method) == "cash",
-                                             _business_day(zone) == c.business_date,
-                                             OrderPayment.branch_id == c.branch_id if c.branch_id else OrderPayment.branch_id.is_(None),
-                                             OrderPayment.received_by == c.cashier_id if c.cashier_id else OrderPayment.received_by.is_(None))
+async def _deposits_for_case(db: AsyncSession, c: CashRetentionCase, zone: str) -> list[dict]:
+    payments = select(OrderPayment.id).where(*_batch_where(c.tenant_id, zone, c.business_date, c.branch_id, c.cashier_id, c.covers_from, c.covers_until))
     rows = (await db.execute(select(CashDeposit, func.sum(CashDepositAllocation.amount))
                              .join(CashDepositAllocation, CashDepositAllocation.deposit_id == CashDeposit.id)
                              .where(CashDepositAllocation.payment_id.in_(payments)).group_by(CashDeposit.id)
                              .order_by(CashDeposit.created_at))).all()
     return [{"id": d.id, "reference": d.reference, "deposit_date": d.deposit_date, "status": d.status, "amount": d.amount,
              "for_batch": Decimal(part), "bank_reference": d.bank_reference} for d, part in rows]
+
+
+def _match(brief: dict, wanted: str | None) -> bool:
+    """Status filter: "review:<status>", "progress:<progress>", "overdue", "open", "closed" (or a review status alone)."""
+    if not wanted or wanted == "all":
+        return True
+    if wanted == "overdue":
+        return brief["overdue"]
+    if wanted in ("open", "closed", "reversed"):
+        return brief["status"] == wanted
+    kind, _, value = wanted.partition(":")
+    if kind == "progress":
+        return brief["deposit_progress"] == value and brief["status"] != "reversed"
+    if kind == "review":
+        return brief["review_status"] == value and brief["status"] == "open"
+    return brief["review_status"] == wanted and brief["status"] == "open"
+
+
+def _count_keys(brief: dict) -> list[str]:
+    keys = ["all", brief["status"], f"progress:{brief['deposit_progress']}"]
+    if brief["status"] == "open":
+        keys.append(f"review:{brief['review_status']}")
+    if brief["overdue"]:
+        keys.append("overdue")
+    return keys
 
 
 async def cases(db: AsyncSession, user: User, filters: dict, offset: int, limit: int) -> dict:
@@ -631,18 +860,17 @@ async def cases(db: AsyncSession, user: User, filters: dict, offset: int, limit:
     people, places = await _names(db, tenant_id, {c.cashier_id for c in rows} | {c.reviewer_id for c in rows} | {c.prepared_by for c in rows},
                                   {c.branch_id for c in rows})
     for c in rows:
-        collected, banked, _ = await _batch_totals(db, tenant_id, zone, c.business_date, c.branch_id, c.cashier_id)
-        brief = _case_brief(c, collected - banked, today, pol)
-        counts["all"] += 1
-        counts[brief["display_status"]] += 1
-        if brief["display_status"] != brief["status"]:
-            counts[brief["status"]] += 1
-        if filters.get("status") and filters["status"] not in (brief["status"], brief["display_status"]):
+        totals = await _case_totals(db, c, zone)
+        brief = _case_brief(c, totals, today, pol)
+        for key in _count_keys(brief):
+            counts[key] += 1
+        if not _match(brief, filters.get("status")):
             continue
-        out.append({**brief, "next_action": _next_action(user, c, brief, pol), "branch": places.get(c.branch_id), "cashier": people.get(c.cashier_id), "cashier_id": c.cashier_id,
+        out.append({**brief, "next_action": _next_action(user, c, brief, pol), "review_blocked": _review_block(user, c, pol),
+                    "branch": places.get(c.branch_id), "cashier": people.get(c.cashier_id), "cashier_id": c.cashier_id,
                     "reviewer": people.get(c.reviewer_id), "reviewer_id": c.reviewer_id, "prepared_by": people.get(c.prepared_by),
                     "prepared_by_id": c.prepared_by, "business_date": c.business_date,
-                    "collected": collected, "banked": banked, "age_days": (today - c.business_date).days, "created_at": c.created_at})
+                    "collected": totals[0], "banked": totals[1], "age_days": (today - c.business_date).days, "created_at": c.created_at})
     await db.commit()
     return {"items": out[offset:offset + limit], "total": len(out), "counts": dict(counts)}
 
@@ -650,18 +878,25 @@ async def cases(db: AsyncSession, user: User, filters: dict, offset: int, limit:
 def _next_action(user: User, c: CashRetentionCase, brief: dict, pol: CashPolicy) -> str | None:
     """What should happen next on a case, for the person looking at it (None: nothing is waiting)."""
     mine = user.id in (c.cashier_id, c.prepared_by)
-    if c.status in ("closed", "reversed"):
+    if c.status != "open":
         return None
-    if c.status == "draft":
+    if c.review_status == "draft":
         return "Submit for review" if mine else "Waiting for the preparer"
-    if c.status in ("rejected", "clarification"):
+    if c.review_status in ("rejected", "clarification"):
         return "Answer the reviewer" if mine else "Waiting for the cashier"
-    if c.status == "pending_review":
-        independent_block = pol.independent_approval and mine and not user.is_superuser
-        return "Review" if may_review(user) and not independent_block else "Waiting for review"
+    if c.review_status == "pending_review":
+        if brief["escalated"] and c.reviewer_id is None:
+            return "Assign an independent reviewer" if _admin(user) else "Escalated: waiting for the owner"
+        return "Review" if may_review(user) and not _self(pol, user, c) else "Waiting for review"
     if brief["outstanding"] > 0:
         return "Deposit overdue cash" if brief["overdue"] else "Deposit by the expected date"
     return None
+
+
+def pending_summary(rows: list[dict]) -> dict:
+    """The one rule for "pending approval": open cases waiting on a review step (draft, pending review, clarification)."""
+    waiting = [c for c in rows if c["status"] == "open" and c["review_status"] in ("draft", "pending_review", "clarification")]
+    return {"count": len(waiting), "amount": sum((Decimal(c["outstanding"]) for c in waiting), ZERO)}
 
 
 # ── Deposits ─────────────────────────────────────────────────────────────────
@@ -711,6 +946,9 @@ async def create_deposit(db: AsyncSession, user: User, data) -> dict:
     branch_id = next(iter(branches))
     for r in rows:
         _guard_batch(user, r.branch_id, r.received_by)
+    first_day = min(r.business_date for r in rows)
+    if data.deposit_date < first_day:  # banking cash before it was taken would show the till short and the bank long on those days
+        raise ValidationError(f"The deposit date ({data.deposit_date:%d %b %Y}) is before the cash was collected ({first_day:%d %b %Y})")
     available = sum((Decimal(r.collected) - Decimal(r.banked) - Decimal(r.pending) for r in rows), ZERO)
     amount = Decimal(data.amount).quantize(CENT)
     if amount > available:
@@ -725,30 +963,39 @@ async def create_deposit(db: AsyncSession, user: User, data) -> dict:
         if take > 0:
             plan.append((r, take))
             left -= take
-    touched: dict[str, Decimal] = defaultdict(lambda: ZERO)
-    for r, take in plan:
-        touched[batch_key(r.business_date, r.branch_id, r.received_by)] += take
-    for r in rows:
-        touched.setdefault(batch_key(r.business_date, r.branch_id, r.received_by), ZERO)
-    open_cases = await _cases_for(db, tenant_id, [parse_batch(k) for k in touched])
+    taken = {r.id: take for r, take in plan}
+    keys = {batch_key(r.business_date, r.branch_id, r.received_by) for r in rows}
+    live = await _cases_for(db, tenant_id, [parse_batch(k) for k in keys])
+    # Held cash no case explains (collected after the batch's last case was opened) and still held after this deposit needs a
+    # new explanation: an earlier case never takes on new cash.
     remaining: dict[str, Decimal] = {}
-    for key, take in touched.items():
+    for key in keys:
         day, b, cashier = parse_batch(key)
-        collected, banked, pending = await _batch_totals(db, tenant_id, zone, day, b, cashier)
-        remaining[key] = collected - banked - pending - take
-    unexplained = [k for k, rest in remaining.items() if rest > 0 and k not in open_cases]
+        cutoff = live[key][-1].covers_until if live.get(key) else None
+        batch_stmt, _, _ = await _base(db, user, {"start": day, "end": day, "branch_id": b, "cashier_id": cashier})
+        left_over = ZERO
+        for p in (await db.execute(batch_stmt)).all():
+            if p.received_by != cashier or p.branch_id != b or (cutoff is not None and p.recorded_at <= cutoff):
+                continue
+            left_over += Decimal(p.collected) - Decimal(p.banked) - Decimal(p.pending) - taken.get(p.id, ZERO)
+        remaining[key] = left_over
+    unexplained = [k for k, rest in remaining.items() if rest > 0]
     if unexplained and data.retention is None:
         held = sum((remaining[k] for k in unexplained), ZERO)
-        raise ValidationError(f"{held:,.2f} of this cash stays undeposited: give the reason, an explanation, the expected deposit date and the reviewing manager")
+        raise ValidationError(f"{held:,.2f} of this cash stays undeposited and is not explained yet: give the reason, an explanation, the expected deposit date and the reviewing manager")
     for key in unexplained:  # every check before anything is written
         day, b, cashier = parse_batch(key)
         await _check_retention(db, user, pol, data.retention, day, b, cashier, today, remaining[key])
 
+    # The till handover a deposit banks, when Till Management is on. The routes check it belongs to this business (Undeposited
+    # Funds itself never reads till data).
+    handover_id = getattr(data, "handover_id", None)
     confirm_now = may_confirm(user) or not pol.confirm_deposits
     deposit = CashDeposit(tenant_id=tenant_id, reference=await _next_ref(db, CashDeposit, tenant_id, "DEP"), client_key=data.client_key,
                           branch_id=branch_id, deposit_date=data.deposit_date, cash_account_id=cash.id, bank_account_id=bank.id, amount=amount,
                           bank_reference=(data.bank_reference or "").strip() or None, notes=(data.notes or "").strip() or None,
-                          status="pending", created_by=user.id)
+                          status="pending", created_by=user.id, handover_id=handover_id,
+                          created_at=datetime.now(UTC))  # the same clock as till sessions, which count the deposits made during a shift
     db.add(deposit)
     await db.flush()
     for r, take in plan:
@@ -756,15 +1003,16 @@ async def create_deposit(db: AsyncSession, user: User, data) -> dict:
     await db.flush()
     if confirm_now:
         await _post(db, user, deposit, bank, cash)
+    # The cases whose cash this deposit banks get it in their history; their progress is recalculated.
+    for key, own in live.items():
+        for c in own:
+            part = sum((t for r, t in plan if batch_key(r.business_date, r.branch_id, r.received_by) == key
+                        and (c.covers_from is None or r.recorded_at > c.covers_from) and r.recorded_at <= c.covers_until), ZERO)
+            if part > 0:
+                await _event(db, c, user, "deposit", data.notes, deposit=deposit.reference, amount=part, status=deposit.status)
+                await _settle(db, c, zone, user)
     for key in unexplained:
         await _open_case(db, user, pol, data.retention, key, zone, None, deposit=deposit)
-    for key, c in open_cases.items():
-        if touched[key] > 0:
-            await _event(db, c, user, "deposit", data.notes, deposit=deposit.reference, amount=touched[key], status=deposit.status)
-            if data.retention is not None and data.retention.expected_date != c.expected_date and data.retention.expected_date >= today:
-                await _event(db, c, user, "expected_date", data.retention.explanation, before=c.expected_date, after=data.retention.expected_date)
-                c.expected_date = data.retention.expected_date
-            await _settle(db, c, zone, user)
     await record_audit(db, tenant_id=tenant_id, actor_user_id=user.id, actor_name=user.full_name, action="cash.deposit",
                        entity_type="cash_deposit", entity_id=str(deposit.id),
                        summary=f"Deposit {deposit.reference}: {amount:,.2f} to {bank.name} ({deposit.status})",
@@ -793,12 +1041,18 @@ async def _deposit(db: AsyncSession, user: User, deposit_id: uuid.UUID, lock: bo
 
 
 async def _cases_of_deposit(db: AsyncSession, d: CashDeposit) -> list[CashRetentionCase]:
+    """The cases whose cash (by coverage) this deposit banks."""
     zone = await _zone(db, d.tenant_id)
-    keys = (await db.execute(select(_business_day(zone), OrderPayment.branch_id, OrderPayment.received_by).distinct()
+    paid = (await db.execute(select(_business_day(zone), OrderPayment.branch_id, OrderPayment.received_by, OrderPayment.created_at)
                              .join(CashDepositAllocation, CashDepositAllocation.payment_id == OrderPayment.id)
                              .where(CashDepositAllocation.deposit_id == d.id))).all()
-    found = await _cases_for(db, d.tenant_id, [tuple(k) for k in keys])
-    return list(found.values())
+    found = await _cases_for(db, d.tenant_id, list({(r[0], r[1], r[2]) for r in paid}))
+    out: dict[uuid.UUID, CashRetentionCase] = {}
+    for day, branch, cashier, at in paid:
+        for c in found.get(batch_key(day, branch, cashier), []):
+            if (c.covers_from is None or at > c.covers_from) and at <= c.covers_until:
+                out[c.id] = c
+    return list(out.values())
 
 
 async def decide_deposit(db: AsyncSession, user: User, deposit_id: uuid.UUID, data) -> dict:
@@ -827,7 +1081,9 @@ async def decide_deposit(db: AsyncSession, user: User, deposit_id: uuid.UUID, da
             raise ValidationError("Say why the deposit is reversed")
         from app.modules.accounting.service.transaction import reverse_journal
         original = await db.get(Transaction, d.transaction_id)
-        rev = await reverse_journal(db, tenant_id, user.id, original, f"Deposit {d.reference} reversed: {reason}")
+        ref = f" (bank ref {d.bank_reference})" if d.bank_reference else ""
+        text_ = f"Reversal of {d.reference}{ref} — reason: {reason}"
+        rev = await reverse_journal(db, tenant_id, user.id, original, reason, description=text_, line_text=text_)
         d.status, d.decided_reason, d.reversal_transaction_id = "reversed", reason, rev.id
         d.reversed_by, d.reversed_at = user.id, datetime.now(UTC)
     await db.flush()
@@ -851,7 +1107,7 @@ async def deposit_detail(db: AsyncSession, user: User, deposit_id: uuid.UUID) ->
     people, places = await _names(db, d.tenant_id, {d.created_by, d.confirmed_by, d.reversed_by} | {p.received_by for _, p, _ in rows}, {d.branch_id})
     refs = dict((await db.execute(select(Transaction.id, Transaction.reference).where(
         Transaction.id.in_([i for i in (d.transaction_id, d.reversal_transaction_id) if i])))).all()) if d.transaction_id else {}
-    cases_ = [{"id": c.id, "reference": c.reference, "status": c.status} for c in await _cases_of_deposit(db, d)]
+    cases_ = [{"id": c.id, "reference": c.reference, "status": c.status, "review_status": c.review_status} for c in await _cases_of_deposit(db, d)]
     await db.commit()
     return {"id": d.id, "reference": d.reference, "status": d.status, "branch_id": d.branch_id, "branch": places.get(d.branch_id),
             "deposit_date": d.deposit_date, "amount": d.amount, "bank_account_id": d.bank_account_id, "bank_account": accounts.get(d.bank_account_id),
@@ -943,7 +1199,7 @@ async def attach_slip(db: AsyncSession, user: User, deposit_id: uuid.UUID, conte
 
 async def attach_evidence(db: AsyncSession, user: User, case_id: uuid.UUID, content: bytes, filename: str) -> dict:
     c = await _case(db, user, case_id, lock=True)
-    if c.status in ("closed", "reversed") or user.id not in (c.prepared_by, c.cashier_id) and not _admin(user):
+    if c.status != "open" or user.id not in (c.prepared_by, c.cashier_id) and not _admin(user):
         raise ForbiddenError("You can't add evidence to this case")
     c.evidence_key, c.evidence_type = await _store(c.tenant_id, content)
     c.evidence_name = Path(filename).name[:255] or "evidence"
@@ -1027,7 +1283,7 @@ async def review_reconciliation(db: AsyncSession, user: User, rec_id: uuid.UUID,
     if row.status != "submitted":
         raise ValidationError(f"This reconciliation is already {row.status.replace('_', ' ')}")
     pol = await policy(db, tenant_id)
-    if pol.independent_approval and row.prepared_by == user.id and not user.is_superuser:
+    if pol.independent_approval and row.prepared_by == user.id:
         raise ForbiddenError("Independent sign-off is required: someone other than the preparer must review it")
     if data.action == "return" and not (data.comment or "").strip():
         raise ValidationError("Say what needs to be checked again")
@@ -1084,7 +1340,7 @@ async def reconciliations(db: AsyncSession, user: User, filters: dict, offset: i
                        "counted": r.counted, "variance": r.variance, "deposit_reference": r.deposit_reference, "explanation": r.explanation,
                        "status": r.status, "prepared_by": people.get(r.prepared_by), "reviewed_by": people.get(r.reviewed_by),
                        "reviewed_at": r.reviewed_at, "review_comment": r.review_comment, "created_at": r.created_at,
-                       "can_review": may_confirm(user) and r.status == "submitted" and not (pol.independent_approval and r.prepared_by == user.id and not user.is_superuser)}
+                       "can_review": may_confirm(user) and r.status == "submitted" and not (pol.independent_approval and r.prepared_by == user.id)}
                       for r in rows], "total": total}
 
 
@@ -1101,13 +1357,14 @@ def band_label(age: int, bands: list[int]) -> str:
 
 async def dashboard(db: AsyncSession, user: User, start: date, end: date) -> dict:
     tenant_id = _tenant(user)
+    await notify_overdue(db, tenant_id)  # cheap and idempotent; the hourly background check covers people who don't open it
     zone = await _zone(db, tenant_id)
     pol = await policy(db, tenant_id)
     today = _today(zone)
     period = await _batches(db, user, {"start": start, "end": end})
     held = await _batches(db, user, {"open": True})
     case_rows = (await cases(db, user, {}, 0, 1000))["items"]
-    live = [c for c in case_rows if c["status"] not in ("closed", "reversed")]
+    live = [c for c in case_rows if c["status"] == "open"]
     dep = await deposits(db, user, {"start": today, "end": today}, 0, 100)
     recent = await deposits(db, user, {}, 0, 8)
     by_branch: dict = defaultdict(lambda: {"collected": ZERO, "banked": ZERO, "outstanding": ZERO})
@@ -1121,17 +1378,18 @@ async def dashboard(db: AsyncSession, user: User, start: date, end: date) -> dic
         for bucket, key, name in ((by_branch, b["branch_id"], b["branch"]), (by_cashier, b["cashier_id"], b["cashier"])):
             bucket[key]["name"] = name or "Unassigned"
             bucket[key]["outstanding"] += b["outstanding"]
-    pending = [c for c in live if c["status"] in ("pending_review", "clarification", "draft")]
+    pending = [c for c in live if c["review_status"] in ("draft", "pending_review", "clarification")]
+    summary = pending_summary(case_rows)
     overdue = [c for c in live if c["overdue"]]
     result = {
         "period": {"start": start, "end": end}, "today": today, "tracking_from": pol.tracking_from, "can": capabilities(user),
         "kpis": {"collected": sum((b["collected"] for b in period), ZERO), "collections": sum(b["collections"] for b in period),
                  "undeposited": sum((b["outstanding"] for b in held), ZERO), "batches_held": len(held),
-                 "pending_approval": sum((c["outstanding"] for c in pending), ZERO), "pending_count": len(pending),
+                 "pending_approval": summary["amount"], "pending_count": summary["count"],
                  "overdue": sum((c["outstanding"] for c in overdue), ZERO), "overdue_count": len(overdue),
                  "deposits_today": sum((d["amount"] for d in dep["items"] if d["status"] == "confirmed"), ZERO),
                  "deposits_today_count": len([d for d in dep["items"] if d["status"] == "confirmed"]),
-                 "unexplained": sum((b["outstanding"] for b in held if b["needs_explanation"]), ZERO),
+                 "unexplained": sum((b["unexplained"] for b in held if b["needs_explanation"]), ZERO),
                  "unexplained_count": len([b for b in held if b["needs_explanation"]])},
         "by_branch": sorted(({"id": k, **v} for k, v in by_branch.items()), key=lambda r: -r["outstanding"]),
         "by_cashier": sorted(({"id": k, **v} for k, v in by_cashier.items()), key=lambda r: -r["outstanding"])[:12],
@@ -1167,7 +1425,13 @@ async def _activity(db: AsyncSession, user: User, recent_deposits: list[dict]) -
             c = refs[e.case_id]
             feed.append({"kind": "decision", "at": e.created_at, "title": f"{c['reference']} {'clarification requested' if e.kind == 'clarification' else e.kind}",
                          "who": e.actor_name or "Automatic", "branch": c["branch"], "amount": c["retained"], "status": e.kind, "ref": c["id"]})
-    for r_ in (await reconciliations(db, user, {}, 0, 4))["items"]:
+    for d in (await deposits(db, user, {"status": "reversed"}, 0, 4))["items"]:
+        row = await db.get(CashDeposit, d["id"])
+        ref = f" (bank ref {row.bank_reference})" if row.bank_reference else ""
+        feed.append({"kind": "reversal", "at": row.reversed_at or d["created_at"], "title": f"Reversal of {d['reference']}{ref}",
+                     "who": (await _names(db, tenant_id, {row.reversed_by}, set()))[0].get(row.reversed_by), "branch": d["branch"],
+                     "amount": d["amount"], "status": "reversed", "detail": row.decided_reason, "ref": d["id"]})
+    for r_ in ((await reconciliations(db, user, {}, 0, 4))["items"] if settings.FEATURE_TILL_MANAGEMENT else []):
         feed.append({"kind": "reconciliation", "at": r_["created_at"], "title": f"Cash count {r_['reference']}", "who": r_["prepared_by"],
                      "branch": r_["branch"], "amount": r_["variance"], "status": r_["status"], "ref": None})
     feed.sort(key=lambda x: x["at"], reverse=True)
@@ -1184,26 +1448,31 @@ async def collection_detail(db: AsyncSession, user: User, payment_id: uuid.UUID)
     item = _row(row, people, places)
     allocations = (await db.execute(select(CashDepositAllocation.amount, CashDeposit).join(CashDeposit, CashDeposit.id == CashDepositAllocation.deposit_id)
                                     .where(CashDepositAllocation.payment_id == payment_id).order_by(CashDeposit.created_at))).all()
-    case_row = (await _cases_for(db, user.tenant_id, [(row.business_date, row.branch_id, row.received_by)])).get(item["batch"])
+    own = (await _cases_for(db, user.tenant_id, [(row.business_date, row.branch_id, row.received_by)])).get(item["batch"], [])
+    case_row = next((c for c in own if (c.covers_from is None or row.recorded_at > c.covers_from) and row.recorded_at <= c.covers_until), None)
     today = _today(zone)
-    batch_collected, batch_banked, _ = (await _batch_totals(db, user.tenant_id, zone, row.business_date, row.branch_id, row.received_by)) if case_row else (ZERO, ZERO, ZERO)
+    totals = await _case_totals(db, case_row, zone) if case_row else None
     await db.commit()
     return {**item, "deposits": [{"id": d.id, "reference": d.reference, "deposit_date": d.deposit_date, "status": d.status, "amount": amount,
                                   "bank_reference": d.bank_reference} for amount, d in allocations],
-            "case": _case_brief(case_row, batch_collected - batch_banked, today, pol) if case_row else None}
+            "case": _case_brief(case_row, totals, today, pol) if case_row else None}
 
 
 async def inbox(db: AsyncSession, user: User) -> dict:
     case_rows = (await cases(db, user, {}, 0, 1000))["items"]
     pol = await policy(db, _tenant(user))
     me = user.id
-    to_review = [c for c in case_rows if c["status"] == "pending_review" and may_review(user)
-                 and not (pol.independent_approval and me in (c["cashier_id"], c["prepared_by_id"]) and not user.is_superuser)]
-    mine = [c for c in case_rows if c["status"] in ("rejected", "clarification", "draft") and me in (c["cashier_id"], c["prepared_by_id"])]
+    open_ = [c for c in case_rows if c["status"] == "open"]
+    to_review = [c for c in open_ if c["review_status"] == "pending_review" and may_review(user)
+                 and not (pol.independent_approval and me in (c["cashier_id"], c["prepared_by_id"]))]
+    mine = [c for c in open_ if c["review_status"] in ("rejected", "clarification", "draft") and me in (c["cashier_id"], c["prepared_by_id"])]
     deps = (await deposits(db, user, {"status": "pending"}, 0, 100))["items"] if may_confirm(user) else []
-    recs = (await reconciliations(db, user, {"status": "submitted"}, 0, 100))["items"] if may_confirm(user) else []
+    recs = (await reconciliations(db, user, {"status": "submitted"}, 0, 100))["items"] if may_confirm(user) and settings.FEATURE_TILL_MANAGEMENT else []
     await db.commit()
-    return {"review": to_review, "mine": mine, "deposits": deps, "reconciliations": recs, "can": capabilities(user)}
+    await db.commit()
+    return {"review": to_review, "mine": mine, "deposits": deps, "reconciliations": recs, "can": capabilities(user),
+            "tills": [], "my_tills": [], "acknowledgements": [], "pending": pending_summary(case_rows),
+            "waiting": len(to_review) + len(mine) + len(deps) + len(recs)}
 
 
 async def report(db: AsyncSession, user: User, kind: str, filters: dict) -> dict:
@@ -1214,23 +1483,29 @@ async def report(db: AsyncSession, user: User, kind: str, filters: dict) -> dict
     today = _today(zone)
     if kind == "aging":
         rows = []
-        for b in await _batches(db, user, {k: filters.get(k) for k in ("start", "end", "branch_id", "cashier_id")}):
-            c = b["case"]
-            if b["outstanding"] <= 0 and (c is None or c["status"] in ("closed", "reversed")) and filters.get("status") not in ("closed",):
+        scope = {k: filters.get(k) for k in ("start", "end", "branch_id", "cashier_id")}
+        for c in (await cases(db, user, scope, 0, 100000))["items"]:
+            if c["status"] != "open" and filters.get("status") not in ("all", "closed", "progress:deposited"):
                 continue
-            row = {"batch": b["key"], "case": c["reference"] if c else None, "case_id": c["id"] if c else None, "business_date": b["business_date"],
-                   "branch": b["branch"], "cashier": b["cashier"], "collected": b["collected"], "banked": b["banked"], "outstanding": b["outstanding"],
-                   "reason": c["reason_label"] if c else "Not explained", "reason_code": c["reason"] if c else "none",
-                   "explanation": c["explanation"] if c else None, "expected_date": c["expected_date"] if c else None,
-                   "age_days": b["age_days"], "band": band_label(b["age_days"], bands),
-                   "status": c["display_status"] if c else ("unexplained" if b["needs_explanation"] else "held"), "overdue": bool(c and c["overdue"])}
-            if filters.get("reason") and row["reason_code"] != filters["reason"]:
-                continue
-            if filters.get("status") and row["status"] != filters["status"]:
-                continue
-            if filters.get("band") and row["band"] != filters["band"]:
+            row = {"batch": f"{c['id']}", "case": c["reference"], "case_id": c["id"], "business_date": c["business_date"], "branch": c["branch"],
+                   "cashier": c["cashier"], "collected": c["retained"], "banked": c["deposited"], "outstanding": c["outstanding"],
+                   "reason": c["reason_label"], "reason_code": c["reason"], "explanation": c["explanation"], "expected_date": c["expected_date"],
+                   "age_days": c["age_days"], "band": band_label(c["age_days"], bands), "status": c["status"], "review_status": c["review_status"],
+                   "deposit_progress": c["deposit_progress"], "overdue": c["overdue"], "escalated": c["escalated"]}
+            if filters.get("status") and not _match(c, filters["status"]):
                 continue
             rows.append(row)
+        if not filters.get("status") or filters["status"] == "unexplained":
+            for b in await _batches(db, user, scope):
+                if b["unexplained"] <= 0:
+                    continue
+                rows.append({"batch": b["key"], "case": None, "case_id": None, "business_date": b["business_date"], "branch": b["branch"],
+                             "cashier": b["cashier"], "collected": b["unexplained"], "banked": ZERO, "outstanding": b["unexplained"],
+                             "reason": "Not explained", "reason_code": "none", "explanation": None, "expected_date": None, "age_days": b["age_days"],
+                             "band": band_label(b["age_days"], bands), "status": "unexplained" if b["needs_explanation"] else "held",
+                             "review_status": None, "deposit_progress": "held", "overdue": False, "escalated": False})
+        rows = [r for r in rows if (not filters.get("reason") or r["reason_code"] == filters["reason"]) and (not filters.get("band") or r["band"] == filters["band"])]
+        rows.sort(key=lambda r: (-r["age_days"], r["branch"] or ""))
         last = await _last_actions(db, tenant_id, [r["case_id"] for r in rows if r["case_id"]])
         for r in rows:
             r["last_action"] = last.get(r["case_id"])

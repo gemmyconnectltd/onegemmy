@@ -3,7 +3,7 @@ import uuid
 from datetime import date
 from typing import Literal
 
-from fastapi import APIRouter, File, Query, UploadFile
+from fastapi import APIRouter, Depends, File, Query, UploadFile
 from fastapi.responses import FileResponse
 
 from app.core.deps import CurrentUser, DbSession
@@ -11,19 +11,40 @@ from app.core.exceptions import ValidationError
 from app.core.pagination import PageQuery
 from app.core.response import paginated_response, success_response
 from app.modules.accounting.schemas.cash_control import (
+    Acknowledge,
     CaseCreate,
     CaseDecision,
     CaseResponse,
     DepositCreate,
     DepositDecision,
+    MovementCreate,
     PolicyUpdate,
     ReconciliationCreate,
     ReconciliationReview,
+    TillClose,
+    TillOpen,
+    TillRespond,
+    TillReview,
 )
 from app.modules.accounting.service import cash_control as service
+from app.modules.accounting.service import cash_tills
 from app.modules.accounting.service.workspace import encoded
 
 router = APIRouter(prefix="/accounting/cash-control", tags=["Accounting - Undeposited funds"])
+
+TILL_REPORTS = ("till_sessions", "till_variances", "handovers", "reconciliations")
+
+
+def till_management_on() -> None:
+    """Till Management (tills, cash movements, cash counts against the books) is behind FEATURE_TILL_MANAGEMENT: off, its
+    endpoints don't exist (404) and Undeposited Funds works on its own."""
+    from app.core.config import settings
+    from app.core.exceptions import NotFoundError
+    if not settings.FEATURE_TILL_MANAGEMENT:
+        raise NotFoundError("Not found")
+
+
+TillOn = Depends(till_management_on)
 
 
 def _filters(branch_id=None, cashier_id=None, start=None, end=None, search=None, status=None, reason=None, band=None, open_only=False) -> dict:
@@ -84,6 +105,9 @@ async def deposits(db: DbSession, user: CurrentUser, page: PageQuery, branch_id:
 
 @router.post("/deposits", status_code=201)
 async def create_deposit(data: DepositCreate, db: DbSession, user: CurrentUser):
+    if data.handover_id is not None:  # banking a till handover: only with Till Management on, and only this business's handover
+        till_management_on()
+        await cash_tills.check_handover(db, user, data.handover_id)
     return _ok(await service.create_deposit(db, user, data), message="Deposit recorded", status_code=201)
 
 
@@ -156,16 +180,22 @@ async def evidence(case_id: uuid.UUID, db: DbSession, user: CurrentUser):
 
 
 @router.get("/reviewers")
-async def reviewers(db: DbSession, user: CurrentUser, branch_id: uuid.UUID | None = None):
-    return _ok(await service.reviewers(db, user, branch_id))
+async def reviewers(db: DbSession, user: CurrentUser, branch_id: uuid.UUID | None = None, cashier_id: uuid.UUID | None = None):
+    return _ok(await service.reviewers(db, user, branch_id, cashier_id))
 
 
 @router.get("/inbox")
 async def inbox(db: DbSession, user: CurrentUser):
-    return _ok(await service.inbox(db, user))
+    from app.core.config import settings
+    data = await service.inbox(db, user)
+    if settings.FEATURE_TILL_MANAGEMENT:
+        extra = await cash_tills.inbox_extras(db, user)
+        data.update(extra)
+        data["waiting"] += sum(len(v) for v in extra.values())
+    return _ok(data)
 
 
-@router.get("/reconciliations")
+@router.get("/reconciliations", dependencies=[TillOn])
 async def reconciliations(db: DbSession, user: CurrentUser, page: PageQuery, branch_id: uuid.UUID | None = None, start: date | None = None,
                           end: date | None = None, status: Literal["submitted", "signed_off", "returned"] | None = None):
     data = await service.reconciliations(db, user, _filters(branch_id, None, start, end, None, status), page.offset, page.limit)
@@ -173,26 +203,31 @@ async def reconciliations(db: DbSession, user: CurrentUser, page: PageQuery, bra
     return paginated_response(items=encoded(data["items"]), total=data["total"], page=page.page, page_size=page.page_size, message="Cash reconciliations")
 
 
-@router.get("/reconciliations/preview")
+@router.get("/reconciliations/preview", dependencies=[TillOn])
 async def reconciliation_preview(db: DbSession, user: CurrentUser, as_of: date, branch_id: uuid.UUID | None = None, cash_account_id: uuid.UUID | None = None):
     return _ok(await service.reconciliation_preview(db, user, branch_id, as_of, cash_account_id))
 
 
-@router.post("/reconciliations", status_code=201)
+@router.post("/reconciliations", status_code=201, dependencies=[TillOn])
 async def create_reconciliation(data: ReconciliationCreate, db: DbSession, user: CurrentUser):
     return _ok(await service.create_reconciliation(db, user, data), message="Cash count recorded", status_code=201)
 
 
-@router.post("/reconciliations/{rec_id}/review")
+@router.post("/reconciliations/{rec_id}/review", dependencies=[TillOn])
 async def review_reconciliation(rec_id: uuid.UUID, data: ReconciliationReview, db: DbSession, user: CurrentUser):
     return _ok(await service.review_reconciliation(db, user, rec_id, data))
 
 
 @router.get("/reports/{kind}")
-async def report(kind: Literal["aging", "deposits", "approvals", "branches", "cashiers", "reconciliations"], db: DbSession, user: CurrentUser,
+async def report(kind: Literal["aging", "deposits", "approvals", "branches", "cashiers", "reconciliations", "till_sessions", "till_variances", "handovers"], db: DbSession, user: CurrentUser,
                  branch_id: uuid.UUID | None = None, cashier_id: uuid.UUID | None = None, start: date | None = None, end: date | None = None,
                  status: str | None = Query(None, max_length=30), reason: str | None = Query(None, max_length=30), band: str | None = Query(None, max_length=30)):
-    return _ok(await service.report(db, user, kind, _filters(branch_id, cashier_id, start, end, None, status, reason, band)))
+    filters = _filters(branch_id, cashier_id, start, end, None, status, reason, band)
+    if kind in TILL_REPORTS:
+        till_management_on()
+        if kind != "reconciliations":
+            return _ok(await cash_tills.report(db, user, kind, filters))
+    return _ok(await service.report(db, user, kind, filters))
 
 
 @router.get("/policy")
@@ -203,3 +238,73 @@ async def get_policy(db: DbSession, user: CurrentUser):
 @router.put("/policy")
 async def update_policy(data: PolicyUpdate, db: DbSession, user: CurrentUser):
     return _ok(await service.update_policy(db, user, data), message="Retention policy saved")
+
+
+# ── Till Management ──────────────────────────────────────────────────────────
+
+@router.get("/tills/overview", dependencies=[TillOn])
+async def till_overview(db: DbSession, user: CurrentUser):
+    return _ok(await cash_tills.till_overview(db, user))
+
+
+@router.get("/tills/options", dependencies=[TillOn])
+async def till_options(db: DbSession, user: CurrentUser):
+    return _ok(await cash_tills.till_options(db, user))
+
+
+@router.get("/tills", dependencies=[TillOn])
+async def tills(db: DbSession, user: CurrentUser, page: PageQuery, status: Literal["open", "closed"] | None = None, branch_id: uuid.UUID | None = None,
+                cashier_id: uuid.UUID | None = None, review: Literal["none", "pending_review", "approved", "rejected", "clarification"] | None = None,
+                variance: bool = False, start: date | None = None, end: date | None = None):
+    data = await cash_tills.sessions(db, user, {"status": status, "branch_id": branch_id, "cashier_id": cashier_id, "review": review, "variance": variance,
+                                                "start": start, "end": end}, page.offset, page.limit)
+    return paginated_response(items=encoded(data["items"]), total=data["total"], page=page.page, page_size=page.page_size, message="Till sessions")
+
+
+@router.post("/tills", status_code=201, dependencies=[TillOn])
+async def open_till(data: TillOpen, db: DbSession, user: CurrentUser):
+    return _ok(await cash_tills.open_session(db, user, data), message="Till opened", status_code=201)
+
+
+@router.get("/tills/{session_id}", dependencies=[TillOn])
+async def till(session_id: uuid.UUID, db: DbSession, user: CurrentUser):
+    return _ok(await cash_tills.session_detail(db, user, session_id))
+
+
+@router.post("/tills/{session_id}/movements", status_code=201, dependencies=[TillOn])
+async def till_movement(session_id: uuid.UUID, data: MovementCreate, db: DbSession, user: CurrentUser):
+    return _ok(await cash_tills.record_movement(db, user, session_id, data), message="Cash movement recorded", status_code=201)
+
+
+@router.post("/tills/{session_id}/close", dependencies=[TillOn])
+async def close_till(session_id: uuid.UUID, data: TillClose, db: DbSession, user: CurrentUser):
+    return _ok(await cash_tills.close_session(db, user, session_id, data), message="Till closed")
+
+
+@router.post("/tills/{session_id}/review", dependencies=[TillOn])
+async def review_till(session_id: uuid.UUID, data: TillReview, db: DbSession, user: CurrentUser):
+    return _ok(await cash_tills.review_session(db, user, session_id, data))
+
+
+@router.post("/tills/{session_id}/respond", dependencies=[TillOn])
+async def respond_till(session_id: uuid.UUID, data: TillRespond, db: DbSession, user: CurrentUser):
+    return _ok(await cash_tills.respond_session(db, user, session_id, data))
+
+
+@router.get("/movements", dependencies=[TillOn])
+async def movements(db: DbSession, user: CurrentUser, page: PageQuery, kind: Literal["float_in", "drop", "handover"] | None = None,
+                    ack_status: Literal["pending", "acknowledged", "disputed"] | None = None, branch_id: uuid.UUID | None = None,
+                    start: date | None = None, end: date | None = None, waiting_for_me: bool = False):
+    data = await cash_tills.movements(db, user, {"kind": kind, "ack_status": ack_status, "branch_id": branch_id, "start": start, "end": end,
+                                                 "waiting_for_me": waiting_for_me}, page.offset, page.limit)
+    return paginated_response(items=encoded(data["items"]), total=data["total"], page=page.page, page_size=page.page_size, message="Cash movements")
+
+
+@router.post("/movements/{movement_id}/acknowledge", dependencies=[TillOn])
+async def acknowledge(movement_id: uuid.UUID, data: Acknowledge, db: DbSession, user: CurrentUser):
+    return _ok(await cash_tills.acknowledge(db, user, movement_id, data))
+
+
+@router.get("/movements/{movement_id}/payments", dependencies=[TillOn])
+async def handover_payments(movement_id: uuid.UUID, db: DbSession, user: CurrentUser):
+    return _ok(await cash_tills.handover_payments(db, user, movement_id))

@@ -450,9 +450,12 @@ async def post_journal(
 
 
 async def reverse_journal(db: AsyncSession, tenant_id: uuid.UUID, user_id: uuid.UUID, original: Transaction, reason: str,
-                          posting_date: date | None = None) -> Transaction:
-    """A reversing journal: the same accounts with debits and credits swapped, linked to the original by reference.
-    The original stays exactly as posted, so the history shows both the mistake and its correction."""
+                          posting_date: date | None = None, description: str | None = None, line_label: str | None = None,
+                          line_text: str | None = None) -> Transaction:
+    """A reversing journal: the same accounts with debits and credits swapped, linked to the original (reversal_of_id and
+    reference). The original stays exactly as posted, so the history shows both the mistake and its correction.
+    `description` / `line_label` / `line_text` let the caller name what is reversed (e.g. a cash deposit, its bank reference and
+    the reason): `line_text` is the whole line description, as the General Ledger shows it."""
     lines = (await db.execute(select(TransactionLine, Account).join(Account, Account.id == TransactionLine.account_id)
                               .where(TransactionLine.transaction_id == original.id))).all()
     if not lines:
@@ -460,11 +463,14 @@ async def reverse_journal(db: AsyncSession, tenant_id: uuid.UUID, user_id: uuid.
     prior = await db.scalar(select(Transaction).where(Transaction.tenant_id == tenant_id, Transaction.client_reference == f"rev:{original.id}"))
     if prior is not None:
         raise ConflictError(f"Journal {original.reference} has already been reversed")
-    return await post_journal(
-        db, tenant_id, user_id, type="reversal", description=f"Reversal of {original.reference}: {reason}"[:500],
+    label = line_label or "Reversal"
+    txn = await post_journal(
+        db, tenant_id, user_id, type="reversal", description=(description or f"Reversal of {original.reference}: {reason}")[:500],
         posting_date=posting_date, branch_id=original.branch_id, order_id=original.order_id, return_id=original.return_id, client_reference=f"rev:{original.id}",
-        lines=[(account.code, account.name, "credit" if line.type == "debit" else "debit", line.amount, f"Reversal: {line.description or account.name}")
+        lines=[(account.code, account.name, "credit" if line.type == "debit" else "debit", line.amount, line_text or f"{label}: {line.description or account.name}")
                for line, account in lines])
+    txn.reversal_of_id = original.id
+    return txn
 
 
 async def create_return_transaction(

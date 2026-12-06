@@ -137,6 +137,12 @@ class Settings(BaseSettings):
 
     # Businesses messaging their own customers (app/modules/messaging). Unset providers = that channel is "not set up".
     MESSAGING_BACKGROUND: bool = True  # run the delivery + automations worker in this process
+    # ── Cash management ──────────────────────────────────────────────────────────────────────────────────────────
+    # Till Management (till sessions, cash in/out, handovers, cash counts against the books). Off: those APIs answer 404 and
+    # Undeposited Funds works on its own. The frontend reads NEXT_PUBLIC_FEATURE_TILL_MANAGEMENT for the same switch.
+    FEATURE_TILL_MANAGEMENT: bool = False
+    CASH_NOTIFICATIONS_BACKGROUND: bool = True  # hourly check that notifies people about overdue retained cash
+    CASH_OVERDUE_INTERVAL_SECONDS: int = 3600
     # Outside production, messages only go to these phone numbers / emails (comma-separated); everyone else is skipped, so a local or
     # staging copy of real customer data can never text or email real people.
     MESSAGING_TEST_RECIPIENTS: str = ""

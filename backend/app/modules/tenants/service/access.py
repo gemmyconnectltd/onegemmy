@@ -43,7 +43,7 @@ def resource_home() -> dict[str, str]:
 
 # Resource names are the stable permission identifiers; people read these instead.
 _LABELS = {"pos": "Point of sale", "rfq": "Requests for quotation", "bom": "Bills of materials", "mrp": "Material planning", "tax": "Tax", "hr": "HR",
-           "credit": "Credit sales", "discounts": "Discounts & promotions", "cash_deposits": "Undeposited funds"}
+           "credit": "Credit sales", "discounts": "Discounts & promotions", "cash_deposits": "Cash management"}
 
 # What a permission really allows, where the plain action word would not say it ("Credit sales: Create" is selling on credit).
 _ACTION_LABELS = {

@@ -30,6 +30,7 @@ from app.modules.inventory.routes import inventory_router
 from app.modules.manufacturing.routes import manufacturing_router
 from app.modules.marketing.routes import public_router as marketing_public_router
 from app.modules.marketing.routes import router as marketing_router
+from app.modules.notifications.routes import router as notifications_router
 from app.modules.procurement.routes import procurement_router
 from app.modules.repairs.routes import router as repairs_router
 from app.modules.sales.routes import sales_router
@@ -43,6 +44,7 @@ from app.modules.traffic.routes import public_router as traffic_public_router
 api_router = APIRouter(prefix="/api/v1")
 api_router.include_router(billing_admin_router)
 api_router.include_router(approvals_router)
+api_router.include_router(notifications_router, prefix="/tenants")
 api_router.include_router(billing_public_router)
 api_router.include_router(billing_tenant_router)
 api_router.include_router(billing_callback_router)

@@ -61,6 +61,10 @@ class CashPolicy(TimestampMixin, Base):
     # Deposits made by people who can't confirm them wait for finance to check them against the bank.
     confirm_deposits: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     aging_bands: Mapped[list] = mapped_column(JSONB, nullable=False, default=lambda: [1, 3, 7, 14])
+    # Approving cash held at or above this amount needs a comment (None: a comment is always optional).
+    approve_comment_above: Mapped[Decimal | None] = mapped_column(Numeric(14, 2), nullable=True)
+    # A till closed with a difference at or above this amount waits for a manager (0: every difference is reviewed).
+    till_variance_threshold: Mapped[Decimal] = mapped_column(Numeric(14, 2), nullable=False, default=0)
     updated_by: Mapped[uuid.UUID | None] = _user_fk()
 
 
@@ -86,6 +90,8 @@ class CashDeposit(UUIDPKMixin, TenantScopedMixin, TimestampMixin, Base):
     transaction_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("accounting_transactions.id", ondelete="SET NULL"), nullable=True)
     reversal_transaction_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("accounting_transactions.id", ondelete="SET NULL"), nullable=True)
     decided_reason: Mapped[str | None] = mapped_column(Text, nullable=True)  # why it was rejected or reversed
+    # The handover this cash came from, when a deposit banks cash handed over at a till's close (keeps the chain).
+    handover_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("cash_movements.id", ondelete="SET NULL"), nullable=True)
     reversed_by: Mapped[uuid.UUID | None] = _user_fk()
     reversed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     __table_args__ = (
@@ -124,8 +130,16 @@ class CashRetentionCase(UUIDPKMixin, TenantScopedMixin, TimestampMixin, Base):
     expected_date: Mapped[date] = mapped_column(Date, nullable=False)  # the current expected deposit date (history in events)
     reviewer_id: Mapped[uuid.UUID | None] = _user_fk()
     prepared_by: Mapped[uuid.UUID | None] = _user_fk()
-    # draft | pending_review | approved | rejected | clarification | closed | reversed
-    status: Mapped[str] = mapped_column(String(16), nullable=False, default="pending_review")
+    # The cash this case explains: the batch's collections in (covers_from, covers_until]. Cash collected later is not part of
+    # it, so a closed or approved case never takes on new cash; that cash needs its own case.
+    covers_from: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    covers_until: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    status: Mapped[str] = mapped_column(String(16), nullable=False, default="open")  # lifecycle: open | closed | reversed
+    # draft | pending_review | approved | rejected | clarification
+    review_status: Mapped[str] = mapped_column(String(16), nullable=False, default="pending_review")
+    # held | partial (some of the retained amount deposited) | deposited
+    deposit_progress: Mapped[str] = mapped_column(String(12), nullable=False, default="held")
+    escalated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     needs_review: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
     decided_by: Mapped[uuid.UUID | None] = _user_fk()
     decided_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
@@ -136,8 +150,7 @@ class CashRetentionCase(UUIDPKMixin, TenantScopedMixin, TimestampMixin, Base):
     __table_args__ = (
         Index("uq_cash_cases_tenant_reference", "tenant_id", "reference", unique=True),
         Index("uq_cash_cases_tenant_client", "tenant_id", "client_key", unique=True, postgresql_where="client_key IS NOT NULL"),
-        Index("uq_cash_cases_open_batch", "tenant_id", "branch_id", "cashier_id", "business_date", unique=True,
-              postgresql_where="status <> 'reversed'"),
+        Index("ix_cash_cases_batch", "tenant_id", "business_date", "branch_id", "cashier_id"),
         Index("ix_cash_cases_tenant_status", "tenant_id", "status"),
     )
 
@@ -154,6 +167,17 @@ class CashCaseEvent(UUIDPKMixin, TenantScopedMixin, Base):
     data: Mapped[dict | None] = mapped_column(JSONB, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
     __table_args__ = (Index("ix_cash_case_events_case", "case_id", "created_at"),)
+
+
+class CashCaseReview(UUIDPKMixin, TenantScopedMixin, Base):
+    """One review decision on a retention case: who, what, why and when."""
+    __tablename__ = "cash_case_reviews"
+    case_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("cash_retention_cases.id", ondelete="CASCADE"), nullable=False)
+    reviewer_id: Mapped[uuid.UUID | None] = _user_fk()
+    decision: Mapped[str] = mapped_column(String(16), nullable=False)  # approved | rejected | clarification
+    comments: Mapped[str | None] = mapped_column(Text, nullable=True)
+    reviewed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+    __table_args__ = (Index("ix_cash_case_reviews_case", "case_id", "reviewed_at"),)
 
 
 class CashReconciliation(UUIDPKMixin, TenantScopedMixin, TimestampMixin, Base):
@@ -178,4 +202,68 @@ class CashReconciliation(UUIDPKMixin, TenantScopedMixin, TimestampMixin, Base):
     __table_args__ = (
         Index("uq_cash_recs_tenant_reference", "tenant_id", "reference", unique=True),
         Index("uq_cash_recs_tenant_client", "tenant_id", "client_key", unique=True, postgresql_where="client_key IS NOT NULL"),
+    )
+
+
+class CashTillSession(UUIDPKMixin, TenantScopedMixin, TimestampMixin, Base):
+    """One cashier's shift at one till. It posts nothing: its expected cash is worked out from records that already exist (the
+    cashier's cash sales, cash refunds and cash-paid expenses in the branch during the shift, their deposits) plus the cash
+    moved in and out of the till (CashMovement). Closing records the count and the variance; a variance is reviewed, never
+    adjusted away."""
+    __tablename__ = "cash_till_sessions"
+    reference: Mapped[str] = mapped_column(String(30), nullable=False)
+    client_key: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    branch_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("branches.id", ondelete="SET NULL"), nullable=True)
+    till_label: Mapped[str] = mapped_column(String(80), nullable=False)
+    cashier_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id", ondelete="RESTRICT"), nullable=False)
+    opened_by: Mapped[uuid.UUID | None] = _user_fk()
+    opened_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    opening_float: Mapped[Decimal] = mapped_column(Numeric(14, 2), nullable=False, default=0)
+    status: Mapped[str] = mapped_column(String(12), nullable=False, default="open")  # open | closed
+    closed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    closed_by: Mapped[uuid.UUID | None] = _user_fk()
+    expected_cash: Mapped[Decimal | None] = mapped_column(Numeric(14, 2), nullable=True)  # snapshot at close
+    counted_cash: Mapped[Decimal | None] = mapped_column(Numeric(14, 2), nullable=True)
+    variance: Mapped[Decimal | None] = mapped_column(Numeric(14, 2), nullable=True)  # counted - expected
+    variance_reason: Mapped[str | None] = mapped_column(Text, nullable=True)
+    summary: Mapped[dict | None] = mapped_column(JSONB, nullable=True)  # the components of the expected cash at close
+    # none (no variance to review) | pending_review | approved | rejected | clarification
+    review_status: Mapped[str] = mapped_column(String(16), nullable=False, default="none")
+    reviewed_by: Mapped[uuid.UUID | None] = _user_fk()
+    reviewed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    review_comment: Mapped[str | None] = mapped_column(Text, nullable=True)
+    __table_args__ = (
+        Index("uq_cash_tills_tenant_reference", "tenant_id", "reference", unique=True),
+        Index("uq_cash_tills_tenant_client", "tenant_id", "client_key", unique=True, postgresql_where="client_key IS NOT NULL"),
+        Index("uq_cash_tills_open_cashier", "tenant_id", "cashier_id", unique=True, postgresql_where="status = 'open'"),
+        Index("ix_cash_tills_tenant_branch_status", "tenant_id", "branch_id", "status"),
+    )
+
+
+class CashMovement(UUIDPKMixin, TenantScopedMixin, TimestampMixin, Base):
+    """Cash changing hands, never changing the books (it stays Cash on Hand): float_in (cash given to a till), drop (cash taken
+    out of a till during the shift) and handover (the counted cash at close). The receiving side acknowledges what it got;
+    a difference stays visible in reconciliation."""
+    __tablename__ = "cash_movements"
+    reference: Mapped[str] = mapped_column(String(30), nullable=False)
+    client_key: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    session_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("cash_till_sessions.id", ondelete="SET NULL"), nullable=True)
+    branch_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("branches.id", ondelete="SET NULL"), nullable=True)
+    kind: Mapped[str] = mapped_column(String(12), nullable=False)  # float_in | drop | handover
+    amount: Mapped[Decimal] = mapped_column(Numeric(14, 2), nullable=False)
+    from_user_id: Mapped[uuid.UUID | None] = _user_fk()
+    to_user_id: Mapped[uuid.UUID | None] = _user_fk()
+    to_location: Mapped[str | None] = mapped_column(String(80), nullable=True)  # e.g. "Safe" when it goes to a place, not a person
+    reason: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_by: Mapped[uuid.UUID | None] = _user_fk()
+    ack_status: Mapped[str] = mapped_column(String(12), nullable=False, default="pending")  # pending | acknowledged | disputed
+    acknowledged_by: Mapped[uuid.UUID | None] = _user_fk()
+    acknowledged_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    acknowledged_amount: Mapped[Decimal | None] = mapped_column(Numeric(14, 2), nullable=True)
+    ack_note: Mapped[str | None] = mapped_column(Text, nullable=True)
+    __table_args__ = (
+        Index("uq_cash_movements_tenant_reference", "tenant_id", "reference", unique=True),
+        Index("uq_cash_movements_tenant_client", "tenant_id", "client_key", unique=True, postgresql_where="client_key IS NOT NULL"),
+        Index("ix_cash_movements_session", "session_id"),
+        Index("ix_cash_movements_tenant_ack", "tenant_id", "ack_status"),
     )
