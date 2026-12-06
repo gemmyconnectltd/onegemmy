@@ -1,6 +1,6 @@
 import type React from "react";
 import type { LucideIcon } from "lucide-react";
-import { Activity, ArrowLeftRight, Award, BarChart2, BookOpen, Building2, CalendarClock, CalendarDays, ChartColumnIncreasing, ClipboardCheck, ClipboardList, Clock, CreditCard, Crown, DollarSign, Factory, FileText, Hammer, HandCoins, Handshake, Landmark, Layers, LayoutDashboard, LifeBuoy, ListChecks, ListOrdered, Mail, Megaphone, Package, Receipt, ReceiptText, RotateCcw, ScanLine, Settings, ShoppingBag, ShoppingCart, Sparkles, Star, Tag, Target, TrendingUp, Truck, UserCheck, UserCog, UserPlus, Users, Wallet, Warehouse } from "lucide-react";
+import { Activity, ArrowLeftRight, Award, Banknote, BarChart2, BookOpen, Building2, CalendarClock, CalendarDays, ChartColumnIncreasing, ClipboardCheck, ClipboardList, Clock, CreditCard, Crown, DollarSign, Factory, FileText, Hammer, HandCoins, Handshake, Landmark, Layers, LayoutDashboard, LifeBuoy, ListChecks, ListOrdered, Mail, Megaphone, Package, Receipt, ReceiptText, RotateCcw, ScanLine, Settings, ShoppingBag, ShoppingCart, Sparkles, Star, Tag, Target, TrendingUp, Truck, UserCheck, UserCog, UserPlus, Users, Wallet, Warehouse } from "lucide-react";
 
 export type ModuleKey =
   | "debts" | "expenses" | "sales" | "services" | "accounting" | "hr" | "crm" | "procurement"
@@ -19,7 +19,7 @@ export interface NavConfigItem {
   activeFor?: string[];
   /** Heading the item sits under in the second sidebar (long lists are grouped). */
   group?: string;
-  /** Permission the user needs to see this item (e.g. "users:read"). Owners always pass. */
+  /** Permission the user needs to see this item (e.g. "users:read"; "a|b" = either). Owners always pass. */
   requires?: string;
   feature?: string;
 }
@@ -32,6 +32,7 @@ export const ACCOUNTING_NAV = [
   { href: "/accounting/receivables", label: "Accounts Receivable", icon: Users, group: "Money in and out", requires: "accounts_receivable:read" },
   { href: "/accounting/payables", label: "Accounts Payable", icon: Truck, group: "Money in and out", requires: "accounts_payable:read" },
   { href: "/accounting/cash-bank", label: "Cash & Bank", icon: Landmark, group: "Money in and out", requires: "banking:read" },
+  { href: "/accounting/undeposited", label: "Undeposited Funds", icon: Banknote, group: "Money in and out", requires: "cash_deposits:create|cash_deposits:read|cash_deposits:approve|banking:approve" },
   { href: "/accounting/assets", label: "Fixed Assets", icon: Building2, group: "Assets and payroll", requires: "fixed_assets:read" },
   { href: "/accounting/payroll", label: "Payroll", icon: Wallet, group: "Assets and payroll", requires: "payroll:read" },
   { href: "/accounting/tax", label: "Tax Management", icon: ReceiptText, group: "Compliance and reports", requires: "tax:read" },
@@ -265,5 +266,5 @@ export function firstAllowedHref(
 
 /** Second-sidebar links the user may see (those with `requires` need that permission). */
 export function visibleModuleLinks(module: ModuleKey, can: (permission: string) => boolean = () => true, features?: Record<string, boolean>): NavConfigItem[] {
-  return MODULE_NAV[module].filter(link => (!link.requires || can(link.requires)) && (!link.feature || features?.[link.feature] === true));
+  return MODULE_NAV[module].filter(link => (!link.requires || link.requires.split("|").some(can)) && (!link.feature || features?.[link.feature] === true));
 }

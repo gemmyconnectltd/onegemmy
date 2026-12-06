@@ -25,3 +25,7 @@ accounting_router.include_router(debt_router)
 from app.modules.accounting.routes.expense_workspace import router as expense_workspace_router
 
 accounting_router.include_router(expense_workspace_router)
+
+from app.modules.accounting.routes.cash_control import router as cash_control_router
+
+accounting_router.include_router(cash_control_router)

@@ -37,11 +37,14 @@ _PERMISSION_RESOURCES = [
     # figures are removed from every inventory, sales and report response. cost_prices:update = enter or change a purchase
     # price. Owners and administrators always have both; by default only the Operations Manager role gets them too.
     "cost_prices",
+    # Undeposited funds: cash_deposits:create = bank one's own till cash and explain cash still held; read = see every
+    # collection in one's branches; approve = review retained cash; update = set the retention policy.
+    "cash_deposits",
 ]
 _PERMISSION_ACTIONS = ["create", "read", "update", "delete", "approve"]
 _READ_ONLY_RESOURCES = frozenset({"reports"})
 # Granted on purpose only: never part of the everyone-can-view/edit baseline or the generic Member/Viewer templates.
-_EXPLICIT_RESOURCES = frozenset({"reports", "branch_prices", "cost_prices"})
+_EXPLICIT_RESOURCES = frozenset({"reports", "branch_prices", "cost_prices", "cash_deposits"})
 
 
 def _permission_actions_for(resource: str) -> tuple[str, ...]:
@@ -51,6 +54,8 @@ def _permission_actions_for(resource: str) -> tuple[str, ...]:
         return ("manage",)
     if resource == "cost_prices":
         return ("read", "update")
+    if resource == "cash_deposits":
+        return ("read", "create", "update", "approve")
     return (*_PERMISSION_ACTIONS, *(
         ["activate", "apply", "promotions", "coupons", "analytics", "settings"]
         if resource == "discounts" else []
@@ -70,10 +75,12 @@ _ADMIN_ONLY_RESOURCES = {"tenants", "users", "roles", "permissions", "credit", "
 _CRUD = ("create", "read", "update")
 FOCUSED_ROLES: dict[str, tuple[str, dict[str, tuple[str, ...]]]] = {
     "Cashier": ("Runs the till: sells, takes payment and looks up products and customers. No finance or admin access.", {
+        "cash_deposits": ("create",),
         "pos": _CRUD, "orders": ("create", "read"), "invoices": ("read",), "items": ("read",), "stock": ("read",), "pricing": ("read",),
         "contacts": ("create", "read"), "returns": ("read",),
     }),
     "Accountant": ("Keeps the books: accounting, expenses, tax, banking and payables/receivables. Can approve finance entries; can't change inventory or staff.", {
+        "cash_deposits": ("read", "create"),
         "chart_of_accounts": _CRUD, "journal_entries": (*_CRUD, "approve"), "accounts_payable": (*_CRUD, "approve"), "accounts_receivable": (*_CRUD, "approve"),
         "banking": _CRUD, "fixed_assets": _CRUD, "budgeting": _CRUD, "tax": _CRUD, "expenses": (*_CRUD, "approve"), "invoices": _CRUD,
         "orders": ("read",), "items": ("read",), "contacts": ("read",), "vendors": ("read",), "purchase_orders": ("read",), "payroll": ("read",),
@@ -110,6 +117,7 @@ FOCUSED_ROLES: dict[str, tuple[str, dict[str, tuple[str, ...]]]] = {
     }),
     # ── Finance ──
     "Finance Manager": ("Leads finance: all accounting, banking, budgets and tax, with approval of entries, expenses and payments. No HR or user management.", {
+        "cash_deposits": ("read", "create", "approve"),
         "chart_of_accounts": (*_CRUD, "approve"), "journal_entries": (*_CRUD, "approve"), "accounts_payable": (*_CRUD, "approve"), "accounts_receivable": (*_CRUD, "approve"),
         "banking": (*_CRUD, "approve"), "fixed_assets": (*_CRUD, "approve"), "budgeting": (*_CRUD, "approve"), "expenses": (*_CRUD, "approve"), "tax": (*_CRUD, "approve"),
         "invoices": _CRUD, "orders": ("read",), "items": ("read",), "contacts": ("read",), "vendors": ("read",), "purchase_orders": ("read",), "payroll": ("read",),
@@ -146,11 +154,13 @@ FOCUSED_ROLES: dict[str, tuple[str, dict[str, tuple[str, ...]]]] = {
     }),
     # ── Retail and sales ──
     "Store Manager": ("Runs one store: sales, returns, stock and receiving, and the staff on the till. No finance books or HR.", {
+        "cash_deposits": ("read", "create", "approve"),
         "orders": (*_CRUD, "approve"), "pos": _CRUD, "invoices": ("read",), "returns": (*_CRUD, "approve"), "pricing": ("read",), "items": ("read",),
         "stock": _CRUD, "warehouses": ("read",), "goods_receipt": _CRUD, "contacts": _CRUD, "requisitions": ("create", "read"),
         "branch_prices": ("manage",),
     }),
     "Cashier Supervisor": ("Supervises the tills: cashiers' sales, refunds and day-end checks. Approves returns and refunds.", {
+        "cash_deposits": ("read", "create"),
         "pos": _CRUD, "orders": _CRUD, "returns": (*_CRUD, "approve"), "invoices": ("read",), "items": ("read",), "stock": ("read",), "contacts": _CRUD,
     }),
     "Sales Supervisor": ("Supervises the sales team and its orders, quotes and pipeline. Doesn't approve returns or change prices.", {
@@ -196,12 +206,14 @@ FOCUSED_ROLES: dict[str, tuple[str, dict[str, tuple[str, ...]]]] = {
         "credit": ("read", "update", "approve"), "accounts_receivable": ("read", "update"), "orders": ("read",), "contacts": ("read", "update"), "invoices": ("read",),
     }),
     "Treasury Officer": ("Handles cash and bank records within the accounts they are given. Transfers still need a finance approver.", {
+        "cash_deposits": ("read", "create"),
         "banking": _CRUD, "chart_of_accounts": ("read",), "accounts_receivable": ("read",), "accounts_payable": ("read",), "expenses": ("read",),
     }),
     "Tax Officer": ("Prepares and reviews tax records and reports. No journals or payments.", {
         "tax": _CRUD, "invoices": ("read",), "orders": ("read",), "expenses": ("read",), "chart_of_accounts": ("read",), "journal_entries": ("read",),
     }),
     "Financial Controller": ("Oversees accounting controls: reviews and approves journals, reconciliations, budgets and expenses. Doesn't enter daily transactions.", {
+        "cash_deposits": ("read", "approve"),
         "chart_of_accounts": ("read", "update", "approve"), "journal_entries": ("read", "approve"), "banking": ("read", "approve"), "budgeting": ("read", "approve"),
         "expenses": ("read", "approve"), "accounts_payable": ("read",), "accounts_receivable": ("read",), "fixed_assets": ("read",), "tax": ("read",), "payroll": ("read",),
     }),
@@ -245,12 +257,14 @@ FOCUSED_ROLES: dict[str, tuple[str, dict[str, tuple[str, ...]]]] = {
     }),
     # ── Administration, IT and compliance ──
     "Operations Manager": ("Coordinates operations across sales, stock, purchasing, production and business reports, and manages cost prices. Approves operational requests; no finance books, HR or user management.", {
+        "cash_deposits": ("read", "approve"),
         "orders": ("read", "update", "approve"), "returns": ("read", "approve"), "stock": ("read", "approve"), "purchase_orders": ("read", "approve"),
         "requisitions": ("read", "approve"), "work_orders": ("read", "approve"), "items": ("read",), "warehouses": ("read",), "goods_receipt": ("read",),
         "contacts": ("read",), "services": ("read",), "tickets": ("read",), "reports": ("read",),
         "cost_prices": ("read", "update"),  # purchase prices are managed centrally by operations
     }),
     "Compliance Officer": ("Reviews records, policies and exceptions across the business. Read-only.", {
+        "cash_deposits": ("read",),
         "chart_of_accounts": ("read",), "journal_entries": ("read",), "banking": ("read",), "expenses": ("read",), "tax": ("read",), "accounts_payable": ("read",),
         "accounts_receivable": ("read",), "orders": ("read",), "returns": ("read",), "purchase_orders": ("read",), "stock": ("read",), "items": ("read",),
         "employees": ("read",), "attendance": ("read",), "leave": ("read",), "payroll": ("read",), "tickets": ("read",),
@@ -290,9 +304,10 @@ def default_role_permissions(permissions: list[Permission]) -> dict[str, list[Pe
         "Member": [p for p in operational if p.action in {"create", "read", "update"}],
         "Viewer": [p for p in operational if p.action == "read"],
         "Owner/CEO": permissions,
-        "General Manager": [p for p in permissions if p.resource not in {"roles", "permissions", "billing", "tenants", "cost_prices"}],
+        "General Manager": [p for p in permissions if p.resource not in {"roles", "permissions", "billing", "tenants", "cost_prices"}
+                            and p.name != "cash_deposits:update"],
         "Branch Manager": [p for p in operational if p.resource not in {"bom", "routing", "mrp", "work_orders", "shop_floor", "quality", "costing", "branches"}]
-                          + [p for p in permissions if p.name == "branch_prices:manage"],  # their own branch only (checked by the route)
+                          + [p for p in permissions if p.name in ("branch_prices:manage", "cash_deposits:read", "cash_deposits:create", "cash_deposits:approve")],  # their own branch only (checked by the route)
         "Factory Manager": [p for p in permissions if p.resource in {"bom", "routing", "mrp", "work_orders", "shop_floor", "quality", "costing", "stock", "items", "warehouses"}],
     }
     for name, (_, grants) in FOCUSED_ROLES.items():

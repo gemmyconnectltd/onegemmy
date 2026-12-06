@@ -83,7 +83,7 @@ const MODULE_RESOURCES: Record<string, string[]> = {
   debts: ["accounts_receivable", "accounts_payable"],
   accounting: [
     "invoices", "chart_of_accounts", "journal_entries", "accounts_payable",
-    "accounts_receivable", "banking", "fixed_assets", "budgeting", "tax",
+    "accounts_receivable", "banking", "fixed_assets", "budgeting", "tax", "cash_deposits",
   ],
   procurement: ["vendors", "requisitions", "rfq", "purchase_orders", "goods_receipt", "contracts"],
   hr: ["employees", "organization", "recruitment", "attendance", "leave", "payroll", "performance"],

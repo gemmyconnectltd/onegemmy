@@ -56,6 +56,8 @@ WRITE_ACTIONS: dict[str, frozenset[str]] = {
 PATH_RESOURCES: list[tuple[re.Pattern[str], tuple[str, ...]]] = [
     (re.compile(r"^/sales/customers"), ("contacts", "accounts")),
     (re.compile(r"^/sales/deals"), ("opportunities",)),
+    # Undeposited funds: cashiers bank their own till cash and explain what they hold; finance confirms (checked in the service).
+    (re.compile(r"^/accounting/cash-control"), ("cash_deposits", "banking")),
 ]
 
 # Exact permission(s) (any one of) for specific endpoints — evaluated before the coarse module rule.
@@ -115,6 +117,8 @@ READ_ALSO: list[tuple[re.Pattern[str], tuple[str, ...]]] = [
     (re.compile(r"^/hr/employees"), ("services", "appointments", "queue", "service_commissions", "orders", "pos")),
     (re.compile(r"^/sales/customers"), ("services", "appointments", "queue", "accounts_receivable", "accounts_payable", "repairs", "items")),
     (re.compile(r"^/accounting/tax/rates"), ("orders", "pos", "invoices", "items")),
+    # Undeposited funds: a cashier allowed to bank their own till cash reads its screens without other accounting access.
+    (re.compile(r"^/accounting/cash-control"), ("cash_deposits",)),
     # The till and the sales screens read discount settings and prices to show a cart; only managing rules needs discounts permissions.
     (re.compile(r"^/sales/discounts"), ("pos", "orders", "pricing")),
 ]

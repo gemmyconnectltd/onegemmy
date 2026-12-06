@@ -43,7 +43,7 @@ def resource_home() -> dict[str, str]:
 
 # Resource names are the stable permission identifiers; people read these instead.
 _LABELS = {"pos": "Point of sale", "rfq": "Requests for quotation", "bom": "Bills of materials", "mrp": "Material planning", "tax": "Tax", "hr": "HR",
-           "credit": "Credit sales", "discounts": "Discounts & promotions"}
+           "credit": "Credit sales", "discounts": "Discounts & promotions", "cash_deposits": "Undeposited funds"}
 
 # What a permission really allows, where the plain action word would not say it ("Credit sales: Create" is selling on credit).
 _ACTION_LABELS = {
@@ -54,9 +54,11 @@ _ACTION_LABELS = {
     ("branch_prices", "manage"): "Manage branch prices",
     ("cost_prices", "read"): "See cost prices",
     ("cost_prices", "update"): "Change cost prices",
+    ("cash_deposits", "create"): "Bank own till cash", ("cash_deposits", "read"): "See all till cash in their branches",
+    ("cash_deposits", "approve"): "Review retained cash", ("cash_deposits", "update"): "Set the cash retention policy",
 }
 # Resources that belong to no module's access list but are used inside one: shown there, where people look for them.
-_SHOWN_UNDER = {"credit": "sales", "cost_prices": "inventory"}
+_SHOWN_UNDER = {"credit": "sales", "cost_prices": "inventory", "cash_deposits": "accounting"}
 
 
 def _label(resource: str) -> str:
