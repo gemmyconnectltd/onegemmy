@@ -7,8 +7,10 @@ import type { SingleResponse } from "./types";
  *  Money comes back as decimal strings. */
 export type Money = string;
 export type Reason = "bank_closed" | "security" | "operating_cash" | "banking_challenge" | "other";
-export type CaseStatus = "draft" | "pending_review" | "approved" | "rejected" | "clarification" | "closed" | "reversed";
-export type CaseDisplay = CaseStatus | "overdue" | "partially_deposited";
+/** A case's lifecycle; its review and its deposit progress are separate (Overdue is worked out from the date and balance). */
+export type CaseStatus = "open" | "closed" | "reversed";
+export type ReviewStatus = "draft" | "pending_review" | "approved" | "rejected" | "clarification";
+export type DepositProgress = "held" | "partial" | "deposited";
 export type DepositStatus = "pending" | "confirmed" | "rejected" | "reversed";
 export type CollectionStatus = "held" | "partly_banked" | "reserved" | "banked" | "reversed";
 
@@ -16,6 +18,7 @@ export interface Can { sees_all: boolean; deposit: boolean; confirm: boolean; re
 export interface Policy {
   tracking_from: string; approval_threshold: Money; manager_limit: Money | null; max_retention_days: number; escalate_after_days: number;
   explanation_min: number; evidence_reasons: Reason[]; independent_approval: boolean; confirm_deposits: boolean; aging_bands: number[];
+  approve_comment_above: Money | null; till_variance_threshold: Money;
 }
 export interface Options {
   deposit_accounts: { id: string; name: string; kind: string }[]; cash_accounts: { id: string; name: string }[];
@@ -28,21 +31,23 @@ export interface Collection {
   status: CollectionStatus; batch: string;
 }
 export interface CaseBrief {
-  id: string; reference: string; status: CaseStatus; display_status: CaseDisplay; overdue: boolean; escalated: boolean; reason: Reason;
-  reason_label: string; explanation: string; expected_date: string; retained: Money; outstanding: Money; needs_review: boolean;
+  id: string; reference: string; status: CaseStatus; review_status: ReviewStatus; deposit_progress: DepositProgress; overdue: boolean; escalated: boolean;
+  reason: Reason; reason_label: string; explanation: string; expected_date: string; retained: Money; outstanding: Money; deposited: Money; needs_review: boolean;
 }
 export interface Batch {
   key: string; business_date: string; branch_id: string | null; branch: string | null; cashier_id: string | null; cashier: string | null;
   collections: number; collected: Money; banked: Money; pending: Money; outstanding: Money; available: Money; first_at: string; last_at: string;
-  age_days: number; case: CaseBrief | null; needs_explanation: boolean;
+  age_days: number; case: CaseBrief | null; cases: number; needs_explanation: boolean;
+  /** Held cash no case explains yet (collected after the batch's last case was opened). */
+  unexplained: Money;
 }
 export interface CollectionDetail extends Collection {
   deposits: { id: string; reference: string; deposit_date: string; status: DepositStatus; amount: Money; bank_reference: string | null }[];
   case: CaseBrief | null;
 }
-export interface Activity { kind: "collection" | "deposit" | "decision" | "reconciliation"; at: string; title: string; who: string | null; branch: string | null; amount: Money; status?: string; ref: string | null }
+export interface Activity { kind: "collection" | "deposit" | "decision" | "reconciliation" | "reversal"; detail?: string | null; at: string; title: string; who: string | null; branch: string | null; amount: Money; status?: string; ref: string | null }
 export interface CaseRow extends CaseBrief {
-  next_action: string | null;
+  next_action: string | null; review_blocked: string | null;
   branch: string | null; cashier: string | null; cashier_id: string | null; reviewer: string | null; reviewer_id: string | null;
   prepared_by: string | null; prepared_by_id: string | null; business_date: string; collected: Money; banked: Money; age_days: number; created_at: string;
 }
@@ -51,7 +56,9 @@ export interface CaseDetail extends CaseBrief {
   branch_id: string | null; branch: string | null; cashier_id: string | null; cashier: string | null; business_date: string; collected: Money; banked: Money;
   pending: Money; prepared_by: string | null; reviewer_id: string | null; reviewer: string | null; decided_by: string | null; decided_at: string | null;
   created_at: string; closed_at: string | null; age_days: number; evidence: { name: string; type: string } | null; evidence_required: boolean;
-  events: CaseEvent[]; collections: Collection[];
+  events: CaseEvent[]; collections: Collection[]; covers_from: string | null; covers_until: string;
+  reviews: { id: string; reviewer: string | null; decision: "approved" | "rejected" | "clarification"; comments: string | null; reviewed_at: string }[];
+  review_blocked: string | null; comment_required_from: Money | null;
   deposits: { id: string; reference: string; deposit_date: string; status: DepositStatus; amount: Money; for_batch: Money; bank_reference: string | null }[];
   can: { review: boolean; respond: boolean; submit: boolean };
 }
@@ -64,7 +71,7 @@ export interface DepositDetail {
   bank_account_id: string; bank_account: string | null; cash_account: string | null; bank_reference: string | null; notes: string | null;
   created_by: string | null; created_at: string; confirmed_by: string | null; confirmed_at: string | null; reversed_by: string | null;
   reversed_at: string | null; reason: string | null; journal: string | null; reversal_journal: string | null; slip: { name: string; type: string } | null;
-  cases: { id: string; reference: string; status: CaseStatus }[];
+  cases: { id: string; reference: string; status: CaseStatus; review_status: ReviewStatus }[];
   allocations: { payment_id: string; receipt: string; sale: string; paid_at: string; cashier: string | null; amount: Money }[];
   can: { confirm: boolean; reject: boolean; reverse: boolean; attach: boolean };
 }
@@ -83,14 +90,22 @@ export interface Dashboard {
   pending: CaseRow[]; overdue: CaseRow[]; upcoming: CaseRow[]; unexplained: Batch[]; recent_deposits: DepositRow[]; recent_batches: Batch[];
   activity: Activity[];
 }
-export interface Inbox { review: CaseRow[]; mine: CaseRow[]; deposits: DepositRow[]; reconciliations: Reconciliation[]; can: Can }
-export interface Filters { batch?: string; branch_id?: string; cashier_id?: string; start?: string; end?: string; search?: string; status?: string; reason?: string; band?: string; open_only?: boolean }
+export interface Inbox { review: CaseRow[]; mine: CaseRow[]; deposits: DepositRow[]; reconciliations: Reconciliation[]; can: Can;
+  /** Till closings with a difference to review, the cashier's own closings sent back, and cash waiting for this person's acknowledgement. */
+  tills: TillSession[]; my_tills: TillSession[]; acknowledgements: CashMove[];
+  /** The one "pending approval" figure: open cases waiting on a review step. */
+  pending: { count: number; amount: Money };
+  /** Everything waiting on this person (the Approvals badge). */
+  waiting: number }
+export interface Filters { variance?: boolean; batch?: string; branch_id?: string; cashier_id?: string; start?: string; end?: string; search?: string; status?: string; reason?: string; band?: string; open_only?: boolean }
 export interface Paged<T, S = Record<string, Money>> { items: T[]; total: number; page: number; page_size: number; summary?: S }
-export type ReportKind = "aging" | "deposits" | "approvals" | "branches" | "cashiers" | "reconciliations";
+export type ReportKind = "aging" | "deposits" | "approvals" | "branches" | "cashiers" | "reconciliations" | "till_sessions" | "till_variances" | "handovers";
 export interface RetentionInput { reason: Reason; explanation: string; expected_date: string; reviewer_id?: string | null }
 export interface DepositInput {
   client_key: string; payment_ids?: string[]; batch_keys?: string[]; amount: string; bank_account_id: string; cash_account_id?: string | null;
   deposit_date: string; bank_reference?: string; notes?: string; retention?: RetentionInput | null;
+  /** The till handover this cash came from (keeps the chain from the till to the bank). */
+  handover_id?: string | null;
 }
 
 const base = "/tenants/accounting/cash-control";
@@ -120,7 +135,7 @@ export const cashControlApi = {
   respondCase: (id: string, body: { comment: string; expected_date?: string | null; resubmit?: boolean }) => post<CaseDetail>(`${base}/cases/${id}/notes`, body),
   attachEvidence: (id: string, file: File) => upload(`${base}/cases/${id}/evidence`, file),
   evidence: (id: string, name: string) => downloadFile(`${base}/cases/${id}/evidence`, name),
-  reviewers: (branchId?: string | null) => request<SingleResponse<{ id: string; name: string; role: string | null }[]>>(`${base}/reviewers${qs({ branch_id: branchId ?? undefined })}`),
+  reviewers: (branchId?: string | null, cashierId?: string | null) => request<SingleResponse<{ id: string; name: string; role: string | null; email: string }[]>>(`${base}/reviewers${qs({ branch_id: branchId ?? undefined, cashier_id: cashierId ?? undefined })}`),
   inbox: () => request<SingleResponse<Inbox>>(`${base}/inbox`),
   reconciliations: (f: Filters, page: number, pageSize: number) => request<SingleResponse<Paged<Reconciliation>>>(`${base}/reconciliations${params(f, { page, page_size: pageSize })}`),
   preview: (asOf: string, branchId?: string | null) => request<SingleResponse<{ cash_account_id: string; cash_account: string; system_balance: Money; undeposited: Money; deposits_confirmed: Money; deposits: DepositRow[] }>>(`${base}/reconciliations/preview${qs({ as_of: asOf, branch_id: branchId ?? undefined })}`),
@@ -146,9 +161,14 @@ export const useCashDeposit = (id: string | null) => useQuery({ queryKey: [...KE
 export const useCashCases = (f: Filters, page: number, pageSize: number) =>
   useQuery({ queryKey: [...KEY, "cases", f, page, pageSize], queryFn: () => cashControlApi.cases(f, page, pageSize).then(r => r.data), placeholderData: keepPreviousData });
 export const useCashCase = (id: string | null) => useQuery({ queryKey: [...KEY, "case", id], queryFn: () => cashControlApi.case(id!).then(r => r.data), enabled: !!id });
-export const useCashReviewers = (branchId: string | null | undefined, enabled = true) =>
-  useQuery({ queryKey: [...KEY, "reviewers", branchId], queryFn: () => cashControlApi.reviewers(branchId).then(r => r.data), enabled });
+export const useCashReviewers = (branchId: string | null | undefined, enabled = true, cashierId?: string | null) =>
+  useQuery({ queryKey: [...KEY, "reviewers", branchId, cashierId], queryFn: () => cashControlApi.reviewers(branchId, cashierId).then(r => r.data), enabled });
 export const useCashInbox = () => useQuery({ queryKey: [...KEY, "inbox"], queryFn: () => cashControlApi.inbox().then(r => r.data) });
+/** The shared pending-approval selector (badge, overview KPI): one query, refreshed by every cash change. */
+export const usePendingSummary = () => {
+  const q = useCashInbox();
+  return { pending: q.data?.pending, waiting: q.data?.waiting ?? 0, loading: q.isLoading };
+};
 export const useCashReconciliations = (f: Filters, page: number, pageSize: number) =>
   useQuery({ queryKey: [...KEY, "reconciliations", f, page, pageSize], queryFn: () => cashControlApi.reconciliations(f, page, pageSize).then(r => r.data), placeholderData: keepPreviousData });
 export const useCashPreview = (asOf: string, branchId: string | null | undefined, enabled: boolean) =>
@@ -172,3 +192,60 @@ export function useCashMutation<A, R>(fn: (args: A) => Promise<R>) {
 
 /** One key per submit: a double click or a retried request is recognised by the server and never records twice. */
 export const newClientKey = () => (typeof crypto !== "undefined" && "randomUUID" in crypto ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(36).slice(2)}`);
+
+// ── Till Management ──────────────────────────────────────────────────────────
+export interface TillFigures {
+  opening_float: Money; cash_sales: Money; cash_sales_count: number; cash_refunds: Money; cash_refunds_count: number; cash_expenses: Money;
+  cash_expenses_count: number; deposits: Money; deposits_count: number; cash_in: Money; cash_in_pending: Money; drops: Money; expected: Money;
+}
+export type TillReview = "none" | "pending_review" | "approved" | "rejected" | "clarification";
+export interface TillSession {
+  id: string; reference: string; till: string; branch_id: string | null; branch: string | null; cashier_id: string; cashier: string | null;
+  opened_at: string; opened_by: string | null; opening_float: Money; status: "open" | "closed"; closed_at: string | null; closed_by: string | null;
+  expected: Money; counted: Money | null; variance: Money | null; variance_reason: string | null; review_status: TillReview;
+  reviewed_by: string | null; reviewed_at: string | null; review_comment: string | null; figures: Partial<TillFigures>;
+}
+export type MovementKind = "float_in" | "drop" | "handover";
+export interface CashMove {
+  id: string; reference: string; kind: MovementKind; kind_label: string; amount: Money; session_id: string | null; from: string | null; to: string | null;
+  to_location: string | null; reason: string | null; created_by: string | null; created_at: string; ack_status: "pending" | "acknowledged" | "disputed";
+  acknowledged_by: string | null; acknowledged_at: string | null; acknowledged_amount: Money | null; ack_note: string | null; difference: Money | null;
+  waiting_for: string | null; can_acknowledge: boolean; branch?: string | null; till?: string | null; session_reference?: string | null;
+}
+export interface TillDetail extends TillSession {
+  live: TillFigures; movements: CashMove[]; sales: { id: string; receipt: string; sale: string; at: string; amount: Money }[]; payment_ids: string[];
+  deposits_from_handover: { id: string; reference: string; amount: Money; status: DepositStatus; handover_id: string }[];
+  review_blocked: string | null; can: { move: boolean; close: boolean; review: boolean; respond: boolean };
+}
+export interface TillOverview {
+  can: Can; open: TillSession[]; review: TillSession[]; variances: TillSession[]; handovers_pending: CashMove[];
+  kpis: { open_tills: number; cash_in_tills: Money; cash_sales_open: Money; pending_closures: number; variance_total: Money; variances: number;
+          pending_handovers: number; pending_handover_amount: Money };
+}
+export interface TillOptions { people: { id: string; name: string; email: string; branch_ids: string[] | null }[]; till_labels: string[]; me: string; can_open_for_others: boolean }
+export interface TillFilters { status?: "open" | "closed"; branch_id?: string; cashier_id?: string; review?: TillReview; variance?: boolean; start?: string; end?: string }
+
+export const tillApi = {
+  overview: () => request<SingleResponse<TillOverview>>(`${base}/tills/overview`),
+  options: () => request<SingleResponse<TillOptions>>(`${base}/tills/options`),
+  list: (f: TillFilters, page: number, pageSize: number) => request<SingleResponse<Paged<TillSession>>>(`${base}/tills${params(f as Filters, { page, page_size: pageSize })}`),
+  get: (id: string) => request<SingleResponse<TillDetail>>(`${base}/tills/${id}`),
+  open: (body: { client_key: string; till_label: string; branch_id?: string | null; cashier_id?: string | null; opening_float: string }) => post<TillDetail>(`${base}/tills`, body),
+  move: (id: string, body: { client_key: string; kind: "float_in" | "drop"; amount: string; from_user_id?: string | null; to_user_id?: string | null; to_location?: string | null; reason: string }) =>
+    post<TillDetail>(`${base}/tills/${id}/movements`, body),
+  close: (id: string, body: { counted: string; variance_reason?: string | null; handover?: { amount: string; to_user_id?: string | null; to_location?: string | null; note?: string | null } | null }) =>
+    post<TillDetail>(`${base}/tills/${id}/close`, body),
+  review: (id: string, action: "approve" | "reject" | "clarify", comment?: string) => post<TillDetail>(`${base}/tills/${id}/review`, { action, comment }),
+  respond: (id: string, comment: string) => post<TillDetail>(`${base}/tills/${id}/respond`, { comment }),
+  movements: (f: { kind?: MovementKind; ack_status?: string; branch_id?: string; start?: string; end?: string; waiting_for_me?: boolean }, page: number, pageSize: number) =>
+    request<SingleResponse<Paged<CashMove>>>(`${base}/movements${params(f as Filters, { page, page_size: pageSize })}`),
+  acknowledge: (id: string, amount: string, note?: string) => post<CashMove>(`${base}/movements/${id}/acknowledge`, { amount, note }),
+  handoverPayments: (id: string) => request<SingleResponse<{ handover_id: string; reference: string; amount: Money; available: Money; payment_ids: string[]; session: string; till: string; cashier: string | null; branch_id: string | null }>>(`${base}/movements/${id}/payments`),
+};
+export const useTillOverview = (enabled = true) => useQuery({ queryKey: [...KEY, "tills", "overview"], queryFn: () => tillApi.overview().then(r => r.data), enabled });
+export const useTillOptions = () => useQuery({ queryKey: [...KEY, "tills", "options"], queryFn: () => tillApi.options().then(r => r.data), staleTime: 60_000 });
+export const useTills = (f: TillFilters, page: number, pageSize: number) =>
+  useQuery({ queryKey: [...KEY, "tills", "list", f, page, pageSize], queryFn: () => tillApi.list(f, page, pageSize).then(r => r.data), placeholderData: keepPreviousData });
+export const useTill = (id: string | null) => useQuery({ queryKey: [...KEY, "tills", "one", id], queryFn: () => tillApi.get(id!).then(r => r.data), enabled: !!id });
+export const useMovements = (f: Parameters<typeof tillApi.movements>[0], page: number, pageSize: number, enabled = true) =>
+  useQuery({ queryKey: [...KEY, "movements", f, page, pageSize], queryFn: () => tillApi.movements(f, page, pageSize).then(r => r.data), enabled, placeholderData: keepPreviousData });

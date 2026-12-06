@@ -2,30 +2,45 @@
 
 import { Suspense, useState, type ReactNode } from "react";
 import { useSearchParams } from "next/navigation";
-import { Amount, CaseBadge, DepositBadge, Empty, FilterBar, PersonPicker, ReportActions, caseLabel, dateTime, shortDate, useCashMoney, useRecordLinks, type Column, PeriodField } from "@/components/cash/shared";
+import { Amount, CaseBadge, DepositBadge, Empty, FilterBar, PersonPicker, ReportActions, dateTime, progressLabel, reviewLabel, shortDate, useCashMoney, useRecordLinks, type Column, PeriodField } from "@/components/cash/shared";
 import { Field, Select } from "@/components/ui/Form";
 import { LoadError, Skeleton } from "@/components/ui/LoadState";
 import { TableWrap } from "@/components/ui/Table";
-import { useCashOptions, useCashReport, type CaseDisplay, type DepositRow, type Filters, type Reconciliation, type ReportKind } from "@/lib/api/cashControl";
+import { AckBadge, TillBadge } from "@/components/cash/TillDrawers";
+import { useCashOptions, useCashReport, type CashMove, type TillSession, type CaseStatus, type DepositProgress, type DepositRow, type ReviewStatus, type Filters, type Reconciliation, type ReportKind } from "@/lib/api/cashControl";
 import { ALL_TIME, periodLabel, periodRange, type PeriodValue } from "@/lib/period";
 import { cn } from "@/lib/utils";
+import { tillManagementEnabled } from "@/lib/features";
+
 
 export default function CashReportsPage() {
   return <Suspense fallback={null}><Reports /></Suspense>;
 }
 
-const KINDS: { kind: ReportKind; title: string; about: string }[] = [
+const ALL_KINDS: { kind: ReportKind; title: string; about: string }[] = [
+  { kind: "till_sessions", title: "Till sessions by cashier", about: "Every shift: opening, sales, expected and counted" },
+  { kind: "till_variances", title: "Till closing variances", about: "Closings where the count differed" },
+  { kind: "handovers", title: "Cash handover history", about: "Cash in, cash out and handovers, and what was confirmed" },
   { kind: "aging", title: "Undeposited funds by reason & aging", about: "Cash still held, why, and for how long" },
-  { kind: "branches", title: "Cash retention by branch", about: "Collected, deposited and held per branch" },
-  { kind: "cashiers", title: "Cash retention by cashier", about: "Who holds cash, and for how long" },
+  { kind: "branches", title: "Cash collections by branch", about: "Collected, deposited and held per branch" },
+  { kind: "cashiers", title: "Cashier cash accountability", about: "Who holds cash, and for how long" },
   { kind: "deposits", title: "Deposit history", about: "Every deposit and its status" },
   { kind: "approvals", title: "Retention approval history", about: "Every review decision and comment" },
   { kind: "reconciliations", title: "Reconciliation variances", about: "Cash counts against the books" },
 ];
-const STATUSES: CaseDisplay[] = ["pending_review", "clarification", "rejected", "approved", "partially_deposited", "overdue", "closed", "draft"];
+const TILL_KINDS: ReportKind[] = ["till_sessions", "till_variances", "handovers", "reconciliations"];
+const KINDS = ALL_KINDS.filter((k) => tillManagementEnabled || !TILL_KINDS.includes(k.kind));
+
+const STATUSES: { value: string; label: string }[] = [
+  { value: "review:pending_review", label: "Pending review" }, { value: "review:clarification", label: "Clarification required" },
+  { value: "review:rejected", label: "Rejected" }, { value: "review:approved", label: "Approved" }, { value: "progress:held", label: "Held" },
+  { value: "progress:partial", label: "Partially deposited" }, { value: "overdue", label: "Overdue" }, { value: "closed", label: "Closed (fully deposited)" },
+  { value: "unexplained", label: "Not explained" },
+];
 
 interface AgingRow { batch: string; case: string | null; case_id: string | null; business_date: string; branch: string | null; cashier: string | null; collected: string; banked: string;
-  outstanding: string; reason: string; explanation: string | null; expected_date: string | null; age_days: number; band: string; status: CaseDisplay | "unexplained" | "held"; overdue: boolean;
+  outstanding: string; reason: string; explanation: string | null; expected_date: string | null; age_days: number; band: string; status: CaseStatus | "unexplained" | "held"; review_status: ReviewStatus | null; deposit_progress: DepositProgress;
+  overdue: boolean; escalated: boolean;
   last_action: { kind: string; by: string | null; at: string } | null }
 interface Aging { rows: AgingRow[]; bands: { band: string; outstanding: string }[]; reasons: { reason: string; outstanding: string }[]; total: string; overdue: string }
 interface AccRow { id: string | null; name: string; collected: string; banked: string; outstanding: string; overdue: string; batches: number; unexplained: number; last_count?: string; last_variance?: string }
@@ -74,7 +89,8 @@ function Reports() {
       { label: "Cashier", value: (r) => r.cashier }, { label: "Collected", value: (r) => r.collected, numeric: true }, { label: "Deposited to date", value: (r) => r.banked, numeric: true },
       { label: "Outstanding", value: (r) => r.outstanding, numeric: true }, { label: "Reason", value: (r) => r.reason }, { label: "Explanation", value: (r) => r.explanation },
       { label: "Expected", value: (r) => r.expected_date }, { label: "Age (days)", value: (r) => r.age_days, numeric: true }, { label: "Aging band", value: (r) => r.band },
-      { label: "Status", value: (r) => (r.status === "unexplained" ? "Not explained" : r.status === "held" ? "Today's cash" : caseLabel(r.status)) },
+      { label: "Review", value: (r) => (r.status === "unexplained" ? "Not explained" : r.status === "held" ? "Today's cash" : r.review_status ? reviewLabel(r.review_status) : "") },
+      { label: "Deposit progress", value: (r) => progressLabel(r.deposit_progress) }, { label: "Overdue", value: (r) => (r.overdue ? "Yes" : "") },
       { label: "Last action", value: (r) => (r.last_action ? `${r.last_action.kind} by ${r.last_action.by ?? "system"} ${r.last_action.at}` : "") }];
     actions = <ReportActions title={meta.title} subtitle={subtitle} rows={rows} columns={cols} filename="undeposited-funds-aging.csv" totals={[{ label: "Total held", value: money(data.total) }, { label: "Overdue", value: money(data.overdue) }]} />;
     figures = (
@@ -98,7 +114,7 @@ function Reports() {
             <td className="text-right"><Amount value={r.outstanding} tone={r.overdue ? "overdue" : "held"} /></td>
             <td className="max-w-64"><span className="font-medium">{r.reason}</span>{r.explanation && <span className="block truncate text-xs text-muted" title={r.explanation}>{r.explanation}</span>}</td>
             <td className="whitespace-nowrap">{shortDate(r.expected_date)}</td><td className="text-right tabular-nums">{r.age_days}d<span className="block text-[11px] text-muted">{r.band}</span></td>
-            <td>{r.status === "unexplained" ? <span className="text-xs font-semibold text-(--warning)">Not explained</span> : r.status === "held" ? <span className="text-xs text-muted">Today&apos;s cash</span> : <CaseBadge status={r.status} />}</td>
+            <td>{r.status === "unexplained" ? <span className="text-xs font-semibold text-(--warning)">Not explained</span> : r.status === "held" ? <span className="text-xs text-muted">Today&apos;s cash</span> : <CaseBadge c={{ status: r.status as CaseStatus, review_status: r.review_status ?? "approved", deposit_progress: r.deposit_progress, overdue: r.overdue, escalated: r.escalated }} />}</td>
             <td className="text-xs text-muted">{r.last_action ? `${DECISION[r.last_action.kind] ?? r.last_action.kind.replace("_", " ")} · ${r.last_action.by ?? "System"} · ${dateTime(r.last_action.at)}` : "—"}</td></tr>))}</tbody>
         <tfoot><tr className="font-semibold"><td colSpan={3}>Total</td><td className="text-right tabular-nums">{money(sum(rows, (r) => r.collected))}</td><td className="text-right tabular-nums">{money(sum(rows, (r) => r.banked))}</td><td className="text-right tabular-nums">{money(data.total)}</td><td colSpan={5} /></tr></tfoot>
       </table></TableWrap>
@@ -122,6 +138,46 @@ function Reports() {
           <td className="text-right tabular-nums">{r.unexplained}</td>{kind === "branches" && <td>{r.last_count ? <>{shortDate(r.last_count)} <span className={cn("tabular-nums", Number(r.last_variance) !== 0 && "text-(--error)")}>· {money(r.last_variance)}</span></> : <span className="text-muted">Never counted</span>}</td>}</tr>)}</tbody>
         <tfoot><tr className="font-semibold"><td>Total</td><td className="text-right tabular-nums">{sum(rows, (r) => r.batches)}</td><td className="text-right tabular-nums">{money(c)}</td><td className="text-right tabular-nums">{money(b)}</td>
           <td className="text-right tabular-nums">{money(sum(rows, (r) => r.outstanding))}</td><td className="text-right tabular-nums">{money(sum(rows, (r) => r.overdue))}</td><td className="text-right tabular-nums">{sum(rows, (r) => r.unexplained)}</td>{kind === "branches" && <td />}</tr></tfoot>
+      </table></TableWrap>
+    );
+  } else if (data && (kind === "till_sessions" || kind === "till_variances")) {
+    const rows = (data.items ?? []) as TillSession[];
+    const cols: Column<TillSession>[] = [{ label: "Session", value: (r) => r.reference }, { label: "Till", value: (r) => r.till }, { label: "Branch", value: (r) => r.branch },
+      { label: "Cashier", value: (r) => r.cashier }, { label: "Opened", value: (r) => r.opened_at }, { label: "Closed", value: (r) => r.closed_at },
+      { label: "Opening cash", value: (r) => r.opening_float, numeric: true }, { label: "Cash sales", value: (r) => r.figures.cash_sales ?? "", numeric: true },
+      { label: "Expected", value: (r) => r.expected, numeric: true }, { label: "Counted", value: (r) => r.counted ?? "", numeric: true },
+      { label: "Difference", value: (r) => r.variance ?? "", numeric: true }, { label: "Explanation", value: (r) => r.variance_reason }, { label: "Review", value: (r) => r.review_status }];
+    const net = sum(rows, (r) => r.variance ?? 0);
+    actions = <ReportActions title={meta.title} subtitle={subtitle} rows={rows} columns={cols} filename={`${kind.replace("_", "-")}.csv`} totals={[{ label: "Net difference", value: money(net) }]} />;
+    figures = <Figures items={[{ label: "Sessions", value: rows.length }, { label: "Cash sales", value: money(sum(rows, (r) => r.figures.cash_sales ?? 0)) },
+      { label: "Net difference", value: money(net), tone: net !== 0 ? "error" : "success" }, { label: "Closings with a difference", value: rows.filter((r) => Number(r.variance ?? 0) !== 0).length }]} />;
+    table = !rows.length ? <Empty>No till sessions match these filters.</Empty> : (
+      <TableWrap><table>
+        <thead><tr><th>Till</th><th>Cashier</th><th>Opened</th><th className="text-right">Opening</th><th className="text-right">Cash sales</th><th className="text-right">Expected</th><th className="text-right">Counted</th><th className="text-right">Difference</th><th>Status</th></tr></thead>
+        <tbody>{rows.map((t) => <tr key={t.id} className={cn("cursor-pointer", Number(t.variance ?? 0) !== 0 && "bg-(--error)/5")} onClick={() => links.openTill(t.id)}>
+          <td><span className="font-semibold">{t.till}</span><span className="block font-mono text-[11px] text-muted">{t.reference} · {t.branch ?? ""}</span></td><td>{t.cashier ?? "—"}</td><td className="whitespace-nowrap">{dateTime(t.opened_at)}</td>
+          <td className="text-right tabular-nums">{money(t.opening_float)}</td><td className="text-right tabular-nums">{money(t.figures.cash_sales)}</td><td className="text-right tabular-nums">{money(t.expected)}</td>
+          <td className="text-right tabular-nums">{t.counted != null ? money(t.counted) : "—"}</td><td className={cn("text-right tabular-nums font-semibold", Number(t.variance ?? 0) !== 0 && "text-(--error)")}>{t.variance == null ? "—" : money(t.variance)}</td>
+          <td><TillBadge status={t.status} review={t.review_status} variance={t.variance} /></td></tr>)}</tbody>
+        <tfoot><tr className="font-semibold"><td colSpan={4}>Total</td><td className="text-right tabular-nums">{money(sum(rows, (r) => r.figures.cash_sales ?? 0))}</td><td className="text-right tabular-nums">{money(sum(rows, (r) => r.expected))}</td>
+          <td className="text-right tabular-nums">{money(sum(rows, (r) => r.counted ?? 0))}</td><td className="text-right tabular-nums">{money(net)}</td><td /></tr></tfoot>
+      </table></TableWrap>
+    );
+  } else if (data && kind === "handovers") {
+    const rows = (data.items ?? []) as CashMove[];
+    const cols: Column<CashMove>[] = [{ label: "Movement", value: (r) => r.reference }, { label: "Kind", value: (r) => r.kind_label }, { label: "From", value: (r) => r.from }, { label: "To", value: (r) => r.to },
+      { label: "Till", value: (r) => r.till ?? "" }, { label: "When", value: (r) => r.created_at }, { label: "Sent", value: (r) => r.amount, numeric: true },
+      { label: "Received", value: (r) => r.acknowledged_amount ?? "", numeric: true }, { label: "Difference", value: (r) => r.difference ?? "", numeric: true }, { label: "Status", value: (r) => r.ack_status }];
+    actions = <ReportActions title={meta.title} subtitle={subtitle} rows={rows} columns={cols} filename="cash-handovers.csv" />;
+    figures = <Figures items={[{ label: "Movements", value: rows.length }, { label: "Cash handed over", value: money(sum(rows.filter((r) => r.kind === "handover"), (r) => r.amount)) },
+      { label: "Waiting for acknowledgement", value: rows.filter((r) => r.ack_status === "pending").length, tone: rows.some((r) => r.ack_status === "pending") ? "warning" : undefined },
+      { label: "Differences", value: money(sum(rows, (r) => r.difference ?? 0)), tone: rows.some((r) => r.ack_status === "disputed") ? "error" : undefined }]} />;
+    table = !rows.length ? <Empty>No cash has changed hands in this period.</Empty> : (
+      <TableWrap><table>
+        <thead><tr><th>Movement</th><th>From → to</th><th>Till</th><th>When</th><th className="text-right">Sent</th><th className="text-right">Received</th><th>Status</th></tr></thead>
+        <tbody>{rows.map((m) => <tr key={m.id}><td><span className="font-medium">{m.kind_label}</span><span className="block font-mono text-[11px] text-muted">{m.reference}</span></td>
+          <td>{m.from ?? "—"} → {m.to ?? "—"}</td><td>{m.till ?? "—"}</td><td className="whitespace-nowrap">{dateTime(m.created_at)}</td><td className="text-right tabular-nums">{money(m.amount)}</td>
+          <td className={cn("text-right tabular-nums", m.ack_status === "disputed" && "font-semibold text-(--error)")}>{m.acknowledged_amount != null ? money(m.acknowledged_amount) : "—"}</td><td><AckBadge status={m.ack_status} /></td></tr>)}</tbody>
       </table></TableWrap>
     );
   } else if (data && kind === "deposits") {
@@ -192,10 +248,10 @@ function Reports() {
         <FilterBar active={filtered} onClear={clear}>
           <PeriodField label="Business day" value={period} onChange={setPeriod} className="w-full sm:w-auto" />
           <Field label="Branch" className="w-full sm:w-40"><Select value={branch} onChange={(e) => setBranch(e.target.value)}><option value="">All branches</option>{options.data?.branches.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}</Select></Field>
-          {(kind === "aging" || kind === "cashiers" || kind === "approvals") && <div className="w-full sm:w-52"><PersonPicker label="Cashier" value={cashier} onChange={setCashier} people={options.data?.cashiers ?? []} allLabel="All cashiers" /></div>}
+          {(kind === "aging" || kind === "cashiers" || kind === "approvals" || kind === "till_sessions" || kind === "till_variances") && <div className="w-full sm:w-52"><PersonPicker label="Cashier" value={cashier} onChange={setCashier} people={options.data?.cashiers ?? []} allLabel="All cashiers" /></div>}
           {kind === "aging" && <>
             <Field label="Reason" className="w-full sm:w-48"><Select value={reason} onChange={(e) => setReason(e.target.value)}><option value="">All reasons</option>{options.data?.reasons.map((r) => <option key={r.value} value={r.value}>{r.label}</option>)}<option value="none">Not explained</option></Select></Field>
-            <Field label="Status" className="w-full sm:w-48"><Select value={status} onChange={(e) => setStatus(e.target.value)}><option value="">Any status</option>{STATUSES.map((s) => <option key={s} value={s}>{caseLabel(s)}</option>)}<option value="unexplained">Not explained</option></Select></Field>
+            <Field label="Status" className="w-full sm:w-48"><Select value={status} onChange={(e) => setStatus(e.target.value)}><option value="">Any open status</option><option value="all">All (incl. closed)</option>{STATUSES.map((s) => <option key={s.value} value={s.value}>{s.label}</option>)}</Select></Field>
             <Field label="Age" className="w-full sm:w-36"><Select value={band} onChange={(e) => setBand(e.target.value)}><option value="">Any age</option>{data?.bands?.map((b) => <option key={b.band} value={b.band}>{b.band}</option>)}</Select></Field>
           </>}
         </FilterBar>

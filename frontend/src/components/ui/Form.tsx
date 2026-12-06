@@ -2,6 +2,7 @@
 
 import { Children, cloneElement, isValidElement, useId } from "react";
 import type { ComponentProps, ReactNode, SelectHTMLAttributes, TextareaHTMLAttributes } from "react";
+import { confirmDiscard } from "@/lib/feedback";
 import { hasUnsavedChanges } from "@/lib/unsavedChanges";
 import { Button } from "./Button";
 
@@ -80,7 +81,7 @@ export function FormFooter({
 }) {
   return (
     <div className="flex items-center gap-2">
-      <Button type="button" variant="secondary" disabled={busy} onClick={(e) => { const dialog = e.currentTarget.closest<HTMLElement>('[role="dialog"]'); if (!dialog || (dialog.dataset.workspaceDirty !== "true" && !hasUnsavedChanges(dialog)) || window.confirm("Discard unsaved changes?")) onCancel(); }} className="flex-1">
+      <Button type="button" variant="secondary" disabled={busy} onClick={(e) => { const dialog = e.currentTarget.closest<HTMLElement>('[role="dialog"]'); if (!dialog || (dialog.dataset.workspaceDirty !== "true" && !hasUnsavedChanges(dialog))) { onCancel(); return; } void confirmDiscard().then((ok) => { if (ok) onCancel(); }); }} className="flex-1">
         {cancelLabel}
       </Button>
       <Button type="submit" variant="primary" color={color} disabled={disabled} loading={busy} loadingLabel={busyLabel} className="flex-1">

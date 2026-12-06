@@ -10,10 +10,11 @@ import { SearchSelect } from "@/components/ui/SearchSelect";
 import { useAppConfig } from "@/lib/appConfig";
 import { formatMoney } from "@/lib/money";
 import { cn } from "@/lib/utils";
-import type { CaseDisplay, CaseEvent, Can, CollectionStatus, DepositStatus } from "@/lib/api/cashControl";
+import { toCsv, type CsvColumn } from "@/lib/cashPlan";
+import type { CaseBrief, CaseEvent, CollectionStatus, DepositProgress, DepositStatus, ReviewStatus } from "@/lib/api/cashControl";
 import type { PeriodValue } from "@/lib/period";
 
-export const CASH_BASE = "/accounting/undeposited";
+export const CASH_BASE = "/cash-management";
 
 // ── Formatting ───────────────────────────────────────────────────────────────
 
@@ -29,7 +30,10 @@ export const dateTime = (value: string | null | undefined) =>
 export const todayISO = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
 export const addDays = (iso: string, days: number) => { const d = new Date(`${iso}T00:00:00Z`); d.setUTCDate(d.getUTCDate() + days); return d.toISOString().slice(0, 10); };
 export const plural = (n: number, word: string, many = `${word}s`) => `${n} ${n === 1 ? word : many}`;
+/** A case's or batch's age: "Today", "1 day", "3 days" (never "Today old"). */
 export const daysLabel = (n: number) => (n <= 0 ? "Today" : n === 1 ? "1 day" : `${n} days`);
+/** When something happened, relative to today: "today", "1 day ago", "3 days ago". */
+export const agoLabel = (n: number) => (n <= 0 ? "today" : n === 1 ? "1 day ago" : `${n} days ago`);
 
 // ── Status ───────────────────────────────────────────────────────────────────
 
@@ -40,15 +44,26 @@ export function Badge({ tone, children }: { tone: Tone; children: ReactNode }) {
   return <span className={`pesaa-badge ${TONE[tone]}`}><span className="h-1 w-1 rounded-full bg-current" aria-hidden /><span className="whitespace-nowrap">{children}</span></span>;
 }
 
-const CASE: Record<CaseDisplay, [string, Tone]> = {
+const REVIEW: Record<ReviewStatus, [string, Tone]> = {
   draft: ["Draft", "neutral"], pending_review: ["Pending review", "warning"], approved: ["Approved", "success"], rejected: ["Rejected", "error"],
-  clarification: ["Clarification required", "warning"], partially_deposited: ["Partially deposited", "warning"], overdue: ["Overdue", "error"],
-  closed: ["Fully deposited", "success"], reversed: ["Reversed", "neutral"],
+  clarification: ["Clarification required", "warning"],
 };
-export const caseLabel = (s: CaseDisplay) => CASE[s]?.[0] ?? s;
-export function CaseBadge({ status, escalated }: { status: CaseDisplay; escalated?: boolean }) {
-  const [label, tone] = CASE[status] ?? [status, "neutral"];
-  return <span className="inline-flex flex-wrap items-center gap-1.5"><Badge tone={tone}>{label}</Badge>{escalated && <Badge tone="error">Escalated</Badge>}</span>;
+const PROGRESS: Record<DepositProgress, [string, Tone]> = { held: ["Held", "warning"], partial: ["Partially deposited", "warning"], deposited: ["Fully deposited", "success"] };
+export const reviewLabel = (s: ReviewStatus) => REVIEW[s]?.[0] ?? s;
+export const progressLabel = (s: DepositProgress) => PROGRESS[s]?.[0] ?? s;
+export function ReviewBadge({ status }: { status: ReviewStatus }) { const [l, t] = REVIEW[status] ?? [status, "neutral"]; return <Badge tone={t}>{l}</Badge>; }
+export function ProgressBadge({ status }: { status: DepositProgress }) { const [l, t] = PROGRESS[status] ?? [status, "neutral"]; return <Badge tone={t}>{l}</Badge>; }
+
+/** A case's state at a glance: its review and its deposit progress side by side, with Overdue and Escalated when they apply. */
+export function CaseBadge({ c }: { c: Pick<CaseBrief, "status" | "review_status" | "deposit_progress" | "overdue" | "escalated"> }) {
+  if (c.status === "reversed") return <Badge tone="neutral">Reversed</Badge>;
+  if (c.status === "closed") return <Badge tone="success">Closed · fully deposited</Badge>;
+  return (
+    <span className="inline-flex flex-wrap items-center gap-1.5">
+      <ReviewBadge status={c.review_status} /><ProgressBadge status={c.deposit_progress} />
+      {c.overdue && <Badge tone="error">Overdue</Badge>}{c.escalated && <Badge tone="error">Escalated</Badge>}
+    </span>
+  );
 }
 const DEPOSIT: Record<DepositStatus, [string, Tone]> = {
   pending: ["Waiting for finance", "warning"], confirmed: ["Confirmed", "success"], rejected: ["Rejected", "error"], reversed: ["Reversed", "neutral"],
@@ -70,51 +85,22 @@ export function Amount({ value, tone, className }: { value: string | number; ton
 
 // ── Navigation ───────────────────────────────────────────────────────────────
 
-export const TABS: { href: string; label: string; show?: (can: Can) => boolean }[] = [
-  { href: CASH_BASE, label: "Overview" },
-  { href: `${CASH_BASE}/collections`, label: "Cash Collections" },
-  { href: `${CASH_BASE}/deposits`, label: "Deposits" },
-  { href: `${CASH_BASE}/retained`, label: "Retained Cash" },
-  { href: `${CASH_BASE}/approvals`, label: "Approvals" },
-  { href: `${CASH_BASE}/reconciliation`, label: "Reconciliation", show: (c) => c.reconcile },
-  { href: `${CASH_BASE}/reports`, label: "Reports", show: (c) => c.sees_all },
-  { href: `${CASH_BASE}/settings`, label: "Settings", show: (c) => c.configure },
-];
-
-export function CashTabs({ can, badges }: { can?: Can; badges?: Record<string, number> }) {
-  const pathname = usePathname();
-  return (
-    <nav aria-label="Undeposited funds" className="no-scrollbar -mx-1 flex overflow-x-auto border-b border-border px-1">
-      {TABS.filter((t) => !t.show || (can && t.show(can))).map((t) => {
-        const on = t.href === CASH_BASE ? pathname === CASH_BASE : pathname.startsWith(t.href);
-        const badge = badges?.[t.href];
-        return (
-          <Link key={t.href} href={t.href} aria-current={on ? "page" : undefined}
-            className={cn("inline-flex items-center gap-1.5 whitespace-nowrap border-b-2 px-3.5 py-3 text-[13px] font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-accent",
-              on ? "border-accent text-accent" : "border-transparent text-muted hover:border-border hover:text-foreground")}>
-            {t.label}{!!badge && <span className="rounded-full bg-(--warning)/15 px-1.5 text-[11px] font-bold text-(--warning) tabular-nums">{badge}</span>}
-          </Link>
-        );
-      })}
-    </nav>
-  );
-}
-
 /** Records open over any page of the section from ?collection= / ?deposit= / ?case=, so every record has a link and Back closes it. */
 export function useRecordLinks() {
   const router = useRouter();
   const pathname = usePathname();
   const params = useSearchParams();
-  const open = (kind: "collection" | "deposit" | "case", id: string | null) => {
+  const open = (kind: "collection" | "deposit" | "case" | "till", id: string | null) => {
     const next = new URLSearchParams(params.toString());
-    ["collection", "deposit", "case"].forEach((k) => next.delete(k));
+    ["collection", "deposit", "case", "till"].forEach((k) => next.delete(k));
     if (id) next.set(kind, id);
     const q = next.toString();
     router.push(q ? `${pathname}?${q}` : pathname, { scroll: false });
   };
   return {
-    collection: params.get("collection"), deposit: params.get("deposit"), case: params.get("case"),
+    collection: params.get("collection"), deposit: params.get("deposit"), case: params.get("case"), till: params.get("till"),
     openCollection: (id: string | null) => open("collection", id), openDeposit: (id: string | null) => open("deposit", id), openCase: (id: string | null) => open("case", id),
+    openTill: (id: string | null) => open("till", id),
   };
 }
 
@@ -266,12 +252,7 @@ export function PersonPicker({ label, value, onChange, people, placeholder = "Se
 
 // ── Export and print ─────────────────────────────────────────────────────────
 
-export interface Column<T> { label: string; value: (row: T) => string | number | null | undefined; numeric?: boolean }
-
-export function toCsv<T>(rows: T[], columns: Column<T>[]): string {
-  const cell = (v: unknown) => { const s = v === null || v === undefined ? "" : String(v); return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
-  return [columns.map((c) => cell(c.label)).join(","), ...rows.map((r) => columns.map((c) => cell(c.value(r))).join(","))].join("\n");
-}
+export interface Column<T> extends CsvColumn<T> { numeric?: boolean }
 
 function save(text: string, filename: string) {
   const url = URL.createObjectURL(new Blob([text], { type: "text/csv;charset=utf-8" }));

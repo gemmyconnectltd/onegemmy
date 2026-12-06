@@ -86,6 +86,8 @@ export type SaleResult = {
   /** The customer on the sale, so the success screen can link to their account. */
   customerId?: string | null;
   payment: PaymentMethod;
+  /** Each method and amount of a sale paid in several ways (a split); absent or a single entry otherwise. */
+  tenders?: { method: string; amount: number }[];
   customerName: string;
   /** The customer's taxpayer number, printed on the receipt when recorded. */
   customerTin?: string | null;

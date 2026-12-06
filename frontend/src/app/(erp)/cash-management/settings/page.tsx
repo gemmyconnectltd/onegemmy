@@ -44,6 +44,7 @@ function PolicyForm({ initial, reasons }: { initial: Policy; reasons: { value: R
     setError("");
     try {
       await save.mutateAsync({ approval_threshold: p.approval_threshold || "0", manager_limit: p.manager_limit ? p.manager_limit : null,
+        approve_comment_above: p.approve_comment_above ? p.approve_comment_above : null, till_variance_threshold: p.till_variance_threshold || "0",
         max_retention_days: p.max_retention_days, escalate_after_days: p.escalate_after_days, explanation_min: p.explanation_min, evidence_reasons: p.evidence_reasons,
         independent_approval: p.independent_approval, confirm_deposits: p.confirm_deposits, aging_bands: parsed, tracking_from: p.tracking_from });
       setSaved(true);
@@ -55,12 +56,19 @@ function PolicyForm({ initial, reasons }: { initial: Policy; reasons: { value: R
       <FormSection title="Approval" description="When retained cash needs a manager, and how far a manager can go.">
         <MoneyField label="Review cash held from" currency={currency} value={p.approval_threshold} onChange={(v) => set({ approval_threshold: v })}
           hint="Cash held at or above this amount waits for a manager. 0 means every case is reviewed." />
+        <MoneyField label="Comment required to approve from" currency={currency} value={p.approve_comment_above ?? ""} onChange={(v) => set({ approve_comment_above: v || null })}
+          hint="Approving cash held at or above this amount needs a comment. Leave empty to keep comments optional." />
         <MoneyField label="Manager approval limit" currency={currency} value={p.manager_limit ?? ""} onChange={(v) => set({ manager_limit: v || null })}
           hint="Above this amount only the owner or an administrator can approve. Leave empty for no limit." />
         <FormRow><Switch checked={p.independent_approval} onChange={(v) => set({ independent_approval: v })} title="Independent approval"
           description="Nobody approves cash they collected or explained, or signs off their own cash count." /></FormRow>
         <FormRow><Switch checked={p.confirm_deposits} onChange={(v) => set({ confirm_deposits: v })} title="Finance confirms deposits"
           description="Deposits by people without banking approval wait until finance checks them against the bank, then reach the books." /></FormRow>
+      </FormSection>
+
+      <FormSection title="Till closing" description="When a till is closed with a difference between the count and the expected cash.">
+        <MoneyField label="Review differences from" currency={currency} value={p.till_variance_threshold} onChange={(v) => set({ till_variance_threshold: v })}
+          hint="A closing difference at or above this amount waits for a manager. 0 means every difference is reviewed; every difference is always explained." />
       </FormSection>
 
       <FormSection title="Holding period" description="How long cash may stay in the till before it needs attention.">

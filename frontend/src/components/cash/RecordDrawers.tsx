@@ -11,7 +11,8 @@ import { ReasonDialog } from "@/components/ui/ReasonDialog";
 import { apiErrorMessage } from "@/lib/api/errors";
 import { cashControlApi, useCashCase, useCashCollection, useCashDeposit, useCashMutation, type CaseDetail } from "@/lib/api/cashControl";
 import { DepositDrawer } from "./DepositDrawer";
-import { Amount, CaseBadge, CollectionBadge, DepositBadge, DepositedBar, Timeline, dateTime, daysLabel, plural, shortDate, todayISO, useCashMoney, useRecordLinks } from "./shared";
+import { TillView } from "./TillDrawers";
+import { Amount, CaseBadge, CollectionBadge, DepositBadge, DepositedBar, Timeline, dateTime, daysLabel, plural, progressLabel, reviewLabel, shortDate, todayISO, useCashMoney, useRecordLinks } from "./shared";
 
 /** Collection, deposit and retained-cash details, opened from ?collection= / ?deposit= / ?case= on any page of the section. */
 export function RecordDrawers() {
@@ -20,6 +21,11 @@ export function RecordDrawers() {
     <>
       {links.collection && <CollectionDrawer id={links.collection} onClose={() => links.openCollection(null)} onOpenDeposit={links.openDeposit} onOpenCase={links.openCase} />}
       {links.deposit && <DepositDetailDrawer id={links.deposit} onClose={() => links.openDeposit(null)} onOpenCase={links.openCase} />}
+      {links.till && (
+        <Drawer open onClose={() => links.openTill(null)} size="wide" title="Till session">
+          <div className="p-4 sm:p-5"><TillView id={links.till} onOpenDeposit={links.openDeposit} /></div>
+        </Drawer>
+      )}
       {links.case && (
         <Drawer open onClose={() => links.openCase(null)} size="wide" title="Retained cash">
           <div className="p-4 sm:p-5"><CaseView id={links.case} onOpenDeposit={links.openDeposit} /></div>
@@ -91,7 +97,7 @@ function CollectionDrawer({ id, onClose, onOpenDeposit, onOpenCase }: { id: stri
           {c.case && <Section title="Retained cash for this batch">
             <button type="button" onClick={() => onOpenCase(c.case!.id)} className="flex w-full items-center justify-between gap-3 rounded-xl border border-border px-3 py-2.5 text-left hover:bg-surface">
               <span><span className="font-mono text-xs font-semibold">{c.case.reference}</span><span className="block text-xs text-muted">{c.case.reason_label} · expected {shortDate(c.case.expected_date)}</span></span>
-              <span className="flex flex-col items-end gap-1"><Amount value={c.case.outstanding} tone={c.case.overdue ? "overdue" : "held"} /><CaseBadge status={c.case.display_status} /></span></button>
+              <span className="flex flex-col items-end gap-1"><Amount value={c.case.outstanding} tone={c.case.overdue ? "overdue" : "held"} /><CaseBadge c={c.case} /></span></button>
           </Section>}
         </div>)}</div>
     </Drawer>
@@ -174,11 +180,13 @@ function CaseBody({ c, onOpenDeposit }: { c: CaseDetail; onOpenDeposit: (id: str
   const [depositing, setDepositing] = useState(false);
   const [error, setError] = useState("");
   const outstanding = Number(c.outstanding);
-  const answering = c.status === "rejected" || c.status === "clarification";
+  const answering = c.status === "open" && (c.review_status === "rejected" || c.review_status === "clarification");
+  const commentNeeded = c.comment_required_from != null && Number(c.retained) >= Number(c.comment_required_from);
 
   const act = async (action: "approve" | "reject" | "clarify") => {
     setError("");
     if (action !== "approve" && comment.trim().length < 3) { setError("Add a comment for the cashier"); return; }
+    if (action === "approve" && commentNeeded && comment.trim().length < 3) { setError(`Add a comment: approving ${money(c.comment_required_from)} or more needs one`); return; }
     try { await decide.mutateAsync({ action, comment: comment.trim() || undefined }); setComment(""); setDecision(null); } catch (e) { setError(apiErrorMessage(e)); }
   };
   const answer = async () => {
@@ -190,7 +198,7 @@ function CaseBody({ c, onOpenDeposit }: { c: CaseDetail; onOpenDeposit: (id: str
     <div className="space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div><p className="font-mono text-xs font-semibold text-muted">{c.reference}</p><p className="text-sm font-semibold">{c.cashier ?? "Unassigned"} · {c.branch ?? "No branch"}</p></div>
-        <CaseBadge status={c.display_status} escalated={c.escalated} />
+        <CaseBadge c={c} />
       </div>
 
       <Hero label={outstanding > 0 ? "Still held" : "All deposited"} value={money(c.outstanding)} tone={c.overdue ? "overdue" : outstanding > 0 ? "held" : "clear"}>
@@ -199,6 +207,8 @@ function CaseBody({ c, onOpenDeposit }: { c: CaseDetail; onOpenDeposit: (id: str
       </Hero>
 
       <dl className="grid grid-cols-2 gap-4 sm:grid-cols-3">
+        <Fact label="Review">{reviewLabel(c.review_status)}</Fact>
+        <Fact label="Deposit progress">{progressLabel(c.deposit_progress)} · {money(c.deposited)} of {money(c.retained)}</Fact>
         <Fact label="Reason">{c.reason_label}</Fact>
         <Fact label="Expected deposit">{shortDate(c.expected_date)}{c.overdue && <span className="text-(--error)"> · overdue</span>}</Fact>
         <Fact label="Age">{daysLabel(c.age_days)}</Fact>
@@ -217,7 +227,10 @@ function CaseBody({ c, onOpenDeposit }: { c: CaseDetail; onOpenDeposit: (id: str
 
       {c.can.submit && <Button onClick={() => submit.mutateAsync(undefined).catch((e) => setError(apiErrorMessage(e)))} loading={submit.isPending}>Submit for review</Button>}
 
-      {c.can.review && c.status !== "approved" && (
+      {c.review_blocked && c.status === "open" && c.review_status === "pending_review" && (
+        <p role="note" className="rounded-xl border border-border bg-surface px-4 py-3 text-sm text-muted">{c.review_blocked}{c.escalated && !c.reviewer ? " This case is escalated to the owner." : ""}</p>
+      )}
+      {c.can.review && (
         <section className="space-y-3 rounded-xl border border-accent/40 bg-accent/5 p-4 sm:p-5" aria-label="Decision">
           <h3 className="text-sm font-semibold">Your decision</h3>
           {decision ? (
@@ -230,11 +243,16 @@ function CaseBody({ c, onOpenDeposit }: { c: CaseDetail; onOpenDeposit: (id: str
               </div>
             </>
           ) : (
+            <>
+            <Field label={commentNeeded ? "Comment" : "Comment (optional)"} required={commentNeeded}
+              hint={commentNeeded ? `Required: approving ${money(c.comment_required_from)} or more needs a comment` : "Kept in the case history with your decision"}>
+              <Textarea rows={2} value={comment} maxLength={2000} onChange={(e) => setComment(e.target.value)} /></Field>
             <div className="flex flex-wrap gap-2">
               <Button onClick={() => act("approve")} loading={decide.isPending && decide.variables?.action === "approve"} loadingLabel="Approving…"><Check aria-hidden />Approve</Button>
               <Button variant="secondary" onClick={() => setDecision("clarify")}><HelpCircle aria-hidden />Request clarification</Button>
               <Button variant="destructive" onClick={() => setDecision("reject")}><X aria-hidden />Reject</Button>
             </div>
+            </>
           )}
         </section>
       )}
@@ -262,7 +280,11 @@ function CaseBody({ c, onOpenDeposit }: { c: CaseDetail; onOpenDeposit: (id: str
               className={`-mb-px border-b-2 pb-2 text-xs font-semibold ${tab === k ? "border-accent text-accent" : "border-transparent text-muted hover:text-foreground"}`}>{label}</button>))}
         </div>
         <div className="pt-4">
-          {tab === "history" ? <Timeline events={c.events} />
+          {tab === "history" ? <div className="space-y-4">
+              {c.reviews.length > 0 && <ul className="divide-y divide-border rounded-xl border border-border" aria-label="Review decisions">{c.reviews.map((rv) => (
+                <li key={rv.id} className="px-3 py-2.5 text-sm"><span className="font-semibold">{rv.decision === "clarification" ? "Clarification requested" : rv.decision === "approved" ? "Approved" : "Rejected"}</span>
+                  <span className="text-muted"> · {rv.reviewer ?? "—"} · {dateTime(rv.reviewed_at)}</span>{rv.comments && <span className="mt-0.5 block">{rv.comments}</span>}</li>))}</ul>}
+              <Timeline events={c.events} /></div>
             : tab === "deposits" ? (c.deposits.length ? <ul className="divide-y divide-border rounded-xl border border-border">{c.deposits.map((d) => (
               <li key={d.id}><button type="button" onClick={() => onOpenDeposit(d.id)} className="flex w-full items-center justify-between gap-3 px-3 py-2.5 text-left hover:bg-surface">
                 <span><span className="font-mono text-xs font-semibold">{d.reference}</span><span className="block text-xs text-muted">{shortDate(d.deposit_date)}{d.bank_reference ? ` · ${d.bank_reference}` : ""}</span></span>

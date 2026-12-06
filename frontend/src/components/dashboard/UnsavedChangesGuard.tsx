@@ -1,6 +1,8 @@
 "use client";
 import { useEffect } from "react";
+import { useRouter } from "next/navigation";
 import { queryClient } from "@/lib/api/queryClient";
+import { confirmDiscard } from "@/lib/feedback";
 import { hasUnsavedChanges } from "@/lib/unsavedChanges";
 
 function snapshot(form: HTMLFormElement) {
@@ -13,6 +15,12 @@ function snapshot(form: HTMLFormElement) {
 }
 /** Protect real editing forms; filter bars outside forms do not become dirty. A successful persistent form can dispatch reset. */
 export function UnsavedChangesGuard() {
+  const router = useRouter();
+  useEffect(() => {
+    const go = (e: Event) => router.push((e as CustomEvent<string>).detail);
+    window.addEventListener("pesaa:navigate", go);
+    return () => window.removeEventListener("pesaa:navigate", go);
+  }, [router]);
   useEffect(() => {
     const initial = new WeakMap<HTMLFormElement, string>();
     let submitting: HTMLFormElement | null = null;
@@ -38,8 +46,14 @@ export function UnsavedChangesGuard() {
       if (!link || link.target === "_blank" || link.hasAttribute("download")) return;
       const next = new URL(link.href, location.href);
       if (next.origin !== location.origin || (next.pathname === location.pathname && next.search === location.search) || !hasUnsavedChanges()) return;
-      if (!window.confirm("Leave this page and discard unsaved changes?")) { e.preventDefault(); e.stopPropagation(); }
-      else document.querySelectorAll<HTMLElement>('[data-workspace-dirty="true"]').forEach((node) => { delete node.dataset.workspaceDirty; });
+      // Ask in the app's own dialog; the click is held and replayed as a navigation when the person confirms.
+      e.preventDefault(); e.stopPropagation();
+      const href = next.pathname + next.search + next.hash;
+      void confirmDiscard("Leave this page and discard unsaved changes?").then((ok) => {
+        if (!ok) return;
+        document.querySelectorAll<HTMLElement>('[data-workspace-dirty="true"]').forEach((node) => { delete node.dataset.workspaceDirty; });
+        window.dispatchEvent(new CustomEvent("pesaa:navigate", { detail: href }));
+      });
     };
     document.addEventListener("click", navigate, true);
     const unload = (e: BeforeUnloadEvent) => { if (hasUnsavedChanges()) { e.preventDefault(); e.returnValue = ""; } };

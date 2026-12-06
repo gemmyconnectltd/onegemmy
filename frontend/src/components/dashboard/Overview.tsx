@@ -74,7 +74,7 @@ function BranchPicker() {
   if (user?.branchId || items.length < 2) return null;
   return (
     <Select aria-label="Branch" value={activeBranchId ?? ""} className="w-auto! min-w-40"
-      onChange={(e) => { if (confirmWorkspaceChange()) setActiveBranchId(e.target.value || null); }}>
+      onChange={(e) => { const v = e.target.value || null; void confirmWorkspaceChange().then((ok) => { if (ok) setActiveBranchId(v); }); }}>
       <option value="">All branches</option>
       {items.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
     </Select>

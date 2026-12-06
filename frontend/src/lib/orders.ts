@@ -58,6 +58,7 @@ export function orderToSale(o: ApiOrder): SaleResult {
     backendOrderId: o.id,
     branchName: o.branch_name ?? null,
     payment,
+    tenders: (o.payments ?? []).filter((p) => p.status !== "Reversed" && p.payment_method).map((p) => ({ method: String(p.payment_method), amount: Number(p.amount) })),
     customerName: o.customer?.name ?? "Walk-in",
     customerTin: o.customer?.tin ?? null,
     notes: o.notes ?? "",

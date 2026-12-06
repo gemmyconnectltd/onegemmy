@@ -7,16 +7,82 @@ import { Field, Input, Select, Textarea } from "@/components/ui/Form";
 import { FileDropzone, FormActions, FormErrorSummary, FormRow, FormSection, MoneyField } from "@/components/ui/FormKit";
 import { useAppConfig } from "@/lib/appConfig";
 import { apiErrorMessage } from "@/lib/api/errors";
-import { cashControlApi, newClientKey, useCashBatches, useCashCollections, useCashMutation, useCashOptions, type Batch, type Collection, type DepositDetail } from "@/lib/api/cashControl";
+import { planDeposit } from "@/lib/cashPlan";
+import { cashControlApi, newClientKey, useCashBatches, useCashCollections, useCashMutation, useCashOptions, useCashReviewers, type Batch, type Collection, type DepositDetail } from "@/lib/api/cashControl";
 import { emptyRetention, RetentionFields, retentionProblem, type RetentionDraft } from "./RetentionFields";
 import { dateTime, plural, shortDate, todayISO, useCashMoney } from "./shared";
 
 /** Bank till cash in one focused step: choose the cash (whole batches or single receipts), the account and the amount, then review.
  *  Cash left in a batch is explained in the same form. Allocation follows the server: oldest cash first. */
-export function DepositDrawer({ open, onClose, initialBatches = [], onDone }: {
-  open: boolean; onClose: () => void; initialBatches?: string[]; onDone?: (deposit: DepositDetail) => void;
+/** The cash of one till handover, banked as one deposit that names the handover (keeps the chain from the till to the bank). */
+export interface HandoverPreset { id: string; reference: string; paymentIds: string[]; available: number; branchId: string | null }
+
+export function DepositDrawer({ open, onClose, initialBatches = [], onDone, handover }: {
+  open: boolean; onClose: () => void; initialBatches?: string[]; onDone?: (deposit: DepositDetail) => void; handover?: HandoverPreset;
 }) {
-  return open ? <DepositForm onClose={onClose} initialBatches={initialBatches} onDone={onDone} /> : null;
+  if (!open) return null;
+  return handover ? <HandoverDepositForm preset={handover} onClose={onClose} onDone={onDone} /> : <DepositForm onClose={onClose} initialBatches={initialBatches} onDone={onDone} />;
+}
+
+function HandoverDepositForm({ preset, onClose, onDone }: { preset: HandoverPreset; onClose: () => void; onDone?: (d: DepositDetail) => void }) {
+  const money = useCashMoney();
+  const { currency } = useAppConfig();
+  const options = useCashOptions();
+  const [clientKey] = useState(newClientKey);
+  const [amountText, setAmountText] = useState<string | null>(null);
+  const [account, setAccount] = useState("");
+  const [date, setDate] = useState(todayISO());
+  const [reference, setReference] = useState("");
+  const [slips, setSlips] = useState<File[]>([]);
+  const [retention, setRetention] = useState<RetentionDraft>(emptyRetention);
+  const [error, setError] = useState("");
+  const reviewers = useCashReviewers(preset.branchId, true);
+  const save = useCashMutation(async ({ body, slip, evidence }: { body: Parameters<typeof cashControlApi.createDeposit>[0]; slip?: File; evidence?: File | null }) => {
+    const deposit = (await cashControlApi.createDeposit(body)).data;
+    if (slip) await cashControlApi.attachSlip(deposit.id, slip).catch(() => undefined);
+    if (evidence) for (const c of deposit.cases.filter((x) => x.review_status === "draft")) { await cashControlApi.attachEvidence(c.id, evidence); await cashControlApi.submitCase(c.id); }
+    return deposit;
+  });
+  const amount = amountText === null ? preset.available : n(amountText || 0);
+  const held = Math.max(preset.available - amount, 0);
+  const accountId = account || options.data?.deposit_accounts[0]?.id || "";
+  const over = amount > preset.available + 0.004;
+  const problem = !preset.paymentIds.length ? "The sales cash of this handover has already been deposited" : !accountId ? "There is no bank or mobile-money account yet"
+    : !(amount > 0) ? "Enter the amount deposited" : over ? `At most ${money(preset.available)} of sales cash is left in this handover`
+    : held > 0.004 ? retentionProblem(retention, options.data, held, (reviewers.data?.length ?? 1) > 0) : null;
+  const submit = async () => {
+    if (problem || save.isPending) return;
+    setError("");
+    try {
+      const deposit = await save.mutateAsync({ body: { client_key: clientKey, payment_ids: preset.paymentIds, amount: amount.toFixed(2), bank_account_id: accountId, deposit_date: date,
+        bank_reference: reference.trim() || undefined, handover_id: preset.id,
+        retention: held > 0.004 && retention.reason ? { reason: retention.reason, explanation: retention.explanation.trim(), expected_date: retention.expected_date, reviewer_id: retention.reviewer_id || null } : null },
+        slip: slips[0], evidence: retention.evidence });
+      onDone?.(deposit);
+      onClose();
+    } catch (cause) { setError(apiErrorMessage(cause)); }
+  };
+  return (
+    <Drawer open onClose={onClose} side="center" size="wide" title={`Deposit the cash of ${preset.reference}`} description="Sales cash handed over at a till's close, taken to the bank"
+      footer={<form onSubmit={(e) => { e.preventDefault(); void submit(); }} className="space-y-2">
+        <p className="text-sm">Depositing <span className={`font-bold tabular-nums ${over ? "text-(--error)" : "text-(--success)"}`}>{money(amount || 0)}</span>{held > 0.004 && <span className="text-muted"> · still held <span className="font-semibold text-(--warning)">{money(held)}</span></span>}</p>
+        {problem && !error && <p role="status" className="text-xs text-muted">{problem}</p>}
+        <FormActions onCancel={onClose} submitLabel="Record deposit" busyLabel="Recording…" busy={save.isPending} disabled={!!problem} />
+      </form>}>
+      <div className="space-y-5 p-4 sm:p-5">
+        <FormErrorSummary errors={error} />
+        <p className="rounded-xl border border-border bg-surface p-4 text-sm"><span className="font-semibold">{money(preset.available)}</span> of sales cash from {plural(preset.paymentIds.length, "cash sale")} in this handover is still to be deposited. Opening cash and other cash in the handover are not sales cash and are not counted here.</p>
+        <FormSection variant="plain" columns={3} title="Deposit details">
+          <Field label="Deposited into" required><Select value={accountId} onChange={(e) => setAccount(e.target.value)}>{options.data?.deposit_accounts.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}</Select></Field>
+          <MoneyField label="Amount" required currency={currency} value={amountText ?? preset.available.toFixed(2)} onChange={setAmountText} />
+          <Field label="Deposit date" required><Input type="date" max={todayISO()} value={date} onChange={(e) => setDate(e.target.value)} /></Field>
+          <Field label="Bank reference"><Input value={reference} maxLength={100} onChange={(e) => setReference(e.target.value)} /></Field>
+          <FormRow><FileDropzone label="Deposit slip (optional)" files={slips} onChange={setSlips} maxFiles={1} accept={["application/pdf", "image/png", "image/jpeg", "image/webp"]} /></FormRow>
+        </FormSection>
+        {held > 0.004 && <RetentionFields value={retention} onChange={setRetention} options={options.data} held={held} branchId={preset.branchId} />}
+      </div>
+    </Drawer>
+  );
 }
 
 const n = (v: string | number | null | undefined) => Number(v ?? 0);
@@ -58,7 +124,18 @@ function DepositForm({ onClose, initialBatches, onDone }: { onClose: () => void;
   const [slips, setSlips] = useState<File[]>([]);
   const [retention, setRetention] = useState<RetentionDraft>(emptyRetention);
   const [error, setError] = useState("");
-  const save = useCashMutation(cashControlApi.createDeposit);
+  // The deposit, its slip and any evidence are one save, so the counts and lists refresh once everything is recorded.
+  const save = useCashMutation(async ({ body, slip, evidence }: { body: Parameters<typeof cashControlApi.createDeposit>[0]; slip?: File; evidence?: File | null }) => {
+    const deposit = (await cashControlApi.createDeposit(body)).data;
+    if (slip) await cashControlApi.attachSlip(deposit.id, slip).catch(() => undefined);
+    if (evidence) {
+      for (const c of deposit.cases.filter((x) => x.review_status === "draft")) {
+        await cashControlApi.attachEvidence(c.id, evidence);
+        await cashControlApi.submitCase(c.id);
+      }
+    }
+    return deposit;
+  });
 
   const open = (batches.data ?? []).filter((b) => n(b.available) > 0).sort((a, b) => a.first_at.localeCompare(b.first_at));
   const pickedList = Object.values(picked);
@@ -72,21 +149,21 @@ function DepositForm({ onClose, initialBatches, onDone }: { onClose: () => void;
   const amount = amountText === null ? available : n(amountText || 0);
   const accountId = account || options.data?.deposit_accounts[0]?.id || "";
   // Oldest cash first, as the server allocates; a batch keeps whatever this deposit does not take.
-  const left = chosen.map((x, i) => {
-    const earlier = chosen.slice(0, i).reduce((s, y) => s + y.amount, 0);
-    const take = Math.min(x.amount, Math.max(amount - earlier, 0));
-    return { batch: x.batch, held: n(x.batch.available) - take };
-  });
-  const unexplained = left.filter((l) => l.held > 0.004 && !l.batch.case);
-  const held = unexplained.reduce((s, l) => s + l.held, 0);
-  const remaining = left.reduce((s, l) => s + l.held, 0);
+  // Held cash no case explains (the newest cash of a batch) is banked last, so what stays of it after this deposit needs a reason.
+  const plan = planDeposit(chosen.map((x) => ({ key: x.batch.key, amount: x.amount, available: n(x.batch.available), unexplained: n(x.batch.unexplained) })), amount);
+  const left = plan.rows.map((r, i) => ({ batch: chosen[i].batch, held: r.held, unexplained: r.unexplained }));
+  const held = plan.unexplained;
+  const heldCashier = left.find((l) => l.unexplained > 0.004)?.batch.cashier_id ?? null;
+  const reviewers = useCashReviewers(branchId, held > 0.004, heldCashier);
+  const remaining = plan.remaining;
+  const over = amount > available + 0.004;
 
   const problem = !chosen.length ? "Choose the cash to deposit"
     : !accountId ? "There is no bank or mobile-money account yet: add one in Cash & Bank"
     : !(amount > 0) ? "Enter the amount deposited"
-    : amount > available + 0.004 ? `At most ${money(available)} can be deposited from the cash chosen`
+    : over ? `At most ${money(available)} can be deposited from the cash chosen`
     : date > todayISO() ? "The deposit date can't be in the future"
-    : held > 0.004 ? retentionProblem(retention, options.data, held) : null;
+    : held > 0.004 ? retentionProblem(retention, options.data, held, (reviewers.data?.length ?? 1) > 0) : null;
 
   const sameBranch = (b: Batch) => !branchId || b.branch_id === branchId;
   const toggleBatch = (b: Batch) => {
@@ -105,20 +182,12 @@ function DepositForm({ onClose, initialBatches, onDone }: { onClose: () => void;
     if (problem || save.isPending) return;
     setError("");
     try {
-      const res = await save.mutateAsync({
+      const deposit = await save.mutateAsync({ body: {
         client_key: clientKey, batch_keys: chosen.filter((x) => whole.includes(x.batch.key)).map((x) => x.batch.key),
         payment_ids: pickedList.filter((r) => !whole.includes(r.batch)).map((r) => r.id), amount: amount.toFixed(2), bank_account_id: accountId,
         deposit_date: date, bank_reference: reference.trim() || undefined, notes: notes.trim() || undefined,
         retention: held > 0.004 && retention.reason ? { reason: retention.reason, explanation: retention.explanation.trim(), expected_date: retention.expected_date, reviewer_id: retention.reviewer_id || null } : null,
-      });
-      const deposit = res.data;
-      if (slips[0]) await cashControlApi.attachSlip(deposit.id, slips[0]).catch(() => undefined);
-      if (retention.evidence) {
-        for (const c of deposit.cases.filter((x) => x.status === "draft")) {
-          await cashControlApi.attachEvidence(c.id, retention.evidence);
-          await cashControlApi.submitCase(c.id);
-        }
-      }
+      }, slip: slips[0], evidence: retention.evidence });
       onDone?.(deposit);
       onClose();
     } catch (cause) {
@@ -128,11 +197,12 @@ function DepositForm({ onClose, initialBatches, onDone }: { onClose: () => void;
 
   const review: [string, number, string][] = [["Cash collected", collected, ""], ["Previously deposited", before, ""], ["This deposit", amount || 0, "text-(--success)"],
     ["Remaining", Math.max(remaining, 0), remaining > 0.004 ? "text-(--warning)" : ""]];
+  if (over) review[2][2] = "text-(--error)";
   return (
     <Drawer open onClose={onClose} side="center" size="wide" title="Record a cash deposit" description="Cash taken from the till to the bank or mobile money"
       footer={<form onSubmit={(e) => { e.preventDefault(); void submit(); }} className="space-y-2">
         <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 text-sm">
-          <span>Depositing <span className="font-bold tabular-nums text-(--success)">{money(amount || 0)}</span></span>
+          <span>Depositing <span className={`font-bold tabular-nums ${over ? "text-(--error)" : "text-(--success)"}`}>{money(amount || 0)}</span>{over && <span className="text-(--error)"> · over the {money(available)} available</span>}</span>
           {remaining > 0.004 && <span className="text-muted">Still held <span className="font-semibold tabular-nums text-(--warning)">{money(remaining)}</span></span>}
         </div>
         {problem && !error && <p role="status" className="text-xs text-muted">{problem}</p>}
@@ -192,8 +262,9 @@ function DepositForm({ onClose, initialBatches, onDone }: { onClose: () => void;
                 <div key={label} className="bg-card p-3"><dt className="text-xs text-muted">{label}</dt><dd className={`mt-0.5 font-bold tabular-nums ${tone}`}>{money(value)}</dd></div>))}
             </dl>
           ) : <p className="text-sm text-muted">Choose cash in step 1 to see the totals.</p>}
-          {held > 0.004 && <RetentionFields value={retention} onChange={setRetention} options={options.data} held={held} branchId={branchId} />}
-          {remaining > 0.004 && held <= 0.004 && <p className="text-xs text-muted">The cash left is already explained in its retained-cash case; this deposit is added to that case&apos;s history.</p>}
+          {held > 0.004 && <RetentionFields value={retention} onChange={setRetention} options={options.data} held={held} branchId={branchId}
+            cashierId={heldCashier} />}
+          {remaining > 0.004 && held <= 0.004 && <p className="text-xs text-muted">The cash left is explained by its open retained-cash case; this deposit is added to that case&apos;s history.</p>}
         </FormSection>
       </div>
     </Drawer>

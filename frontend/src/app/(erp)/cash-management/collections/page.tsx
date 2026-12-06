@@ -102,7 +102,7 @@ function Register() {
             <CardList>{batches.data.map((b) => (
               <RecordCard key={b.key} onClick={() => (b.case ? links.openCase(b.case.id) : showBatch(b.key))} title={`${b.cashier ?? "Unassigned"} · ${shortDate(b.business_date)}`}
                 subtitle={`${b.branch ?? "No branch"} · ${plural(b.collections, "sale")} · ${money(b.collected)} collected`} amount={<Amount value={b.available} tone="held" />}
-                status={b.case ? <CaseBadge status={b.case.display_status} escalated={b.case.escalated} /> : Number(b.outstanding) <= 0 ? <CollectionBadge status="banked" /> : b.needs_explanation ? <span className="text-xs font-semibold text-(--warning)">Needs explanation</span> : undefined} />))}
+                status={b.needs_explanation ? <span className="text-xs font-semibold text-(--warning)">{money(b.unexplained)} not explained</span> : b.case ? <CaseBadge c={b.case} /> : Number(b.outstanding) <= 0 ? <CollectionBadge status="banked" /> : undefined} />))}
             </CardList>
             <TableWrap className="hidden sm:block">
               <table>
@@ -114,10 +114,13 @@ function Register() {
                     <td>{b.branch ?? "—"}</td><td>{b.cashier ?? "—"}</td><td className="text-right tabular-nums">{b.collections}</td>
                     <td className="text-right tabular-nums">{money(b.collected)}</td><td className="text-right tabular-nums">{money(Number(b.banked) + Number(b.pending))}</td>
                     <td className="text-right"><Amount value={b.available} tone="held" /></td>
-                    <td>{b.case ? <button type="button" onClick={() => links.openCase(b.case!.id)} className="inline-flex items-center gap-2"><span className="font-mono text-xs">{b.case.reference}</span><CaseBadge status={b.case.display_status} escalated={b.case.escalated} /></button>
-                      : Number(b.outstanding) <= 0 ? <CollectionBadge status="banked" /> : b.needs_explanation ? <span className="text-xs font-semibold text-(--warning)">Needs explanation</span> : <span className="text-xs text-muted">Today&apos;s cash</span>}</td>
+                    <td><span className="flex flex-col items-start gap-1">
+                      {b.case && <button type="button" onClick={() => links.openCase(b.case!.id)} className="inline-flex flex-wrap items-center gap-2"><span className="font-mono text-xs">{b.case.reference}{b.cases > 1 ? ` +${b.cases - 1}` : ""}</span><CaseBadge c={b.case} /></button>}
+                      {Number(b.unexplained) > 0 ? (b.needs_explanation ? <span className="text-xs font-semibold text-(--warning)">{money(b.unexplained)} not explained</span> : <span className="text-xs text-muted">{money(b.unexplained)} today&apos;s cash</span>)
+                        : Number(b.outstanding) <= 0 && !b.case ? <CollectionBadge status="banked" /> : null}
+                    </span></td>
                     <td className="whitespace-nowrap text-right">{can?.deposit && Number(b.available) > 0 && <span className="inline-flex gap-1.5">
-                      {!b.case && <Button size="sm" variant="secondary" onClick={() => setExplain(b)}>Explain</Button>}
+                      {Number(b.unexplained) > 0 && <Button size="sm" variant="secondary" onClick={() => setExplain(b)}>Explain</Button>}
                       <Button size="sm" onClick={() => setDeposit([b.key])}>Deposit</Button></span>}</td></tr>))}</tbody>
               </table>
             </TableWrap>

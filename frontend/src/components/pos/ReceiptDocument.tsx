@@ -7,7 +7,14 @@ import type { Tenant } from "@/lib/api";
 import type { SaleResult } from "./types";
 import { VAT_LABELS } from "@/lib/api/sales";
 
-export const paymentLabel = (method: string) => ({ cash: "Cash", mobile: "Mobile Money", card: "Card", split: "Split payment", bank: "Bank" })[method] ?? method;
+export const paymentLabel = (method: string) => ({ cash: "Cash", mobile: "Mobile Money", mobile_money: "Mobile Money", momo: "Mobile Money", card: "Card", split: "Split payment", bank: "Bank", bank_transfer: "Bank" })[method] ?? method;
+
+/** How a sale was paid, as receipt lines: one method ("Cash"), or "Split" followed by each method and its amount. */
+export function paymentLines(sale: Pick<SaleResult, "payment" | "tenders">, money: (n: number) => string): [string, string][] {
+  const tenders = sale.tenders ?? [];
+  if (tenders.length > 1) return [["Payment", "Split"], ...tenders.map((t): [string, string] => [`  ${paymentLabel(t.method)}`, money(t.amount)])];
+  return [["Payment", paymentLabel(tenders[0]?.method ?? sale.payment)]];
+}
 
 /** Single receipt rendering for viewing and isolated printing, using the persisted completed sale. */
 export function ReceiptDocument({ sale, tenant, currencySymbol, fmt, vatEnabled }: {
@@ -37,7 +44,7 @@ export function ReceiptDocument({ sale, tenant, currencySymbol, fmt, vatEnabled 
         {sale.vatBreakdown.map(group => row(`${VAT_LABELS[group.treatment as keyof typeof VAT_LABELS] ?? group.treatment}${group.rate ? ` ${group.rate}%` : ""}: ${money(group.base)}`, `VAT ${money(group.tax)}`))}
       </div>}
       <div className="receipt-grand mt-2 border-t border-border pt-2 text-base font-bold">{row("Total", money(sale.total))}</div>
-      {row("Payment", paymentLabel(sale.payment))}{row("Amount paid", money(sale.amountPaid ?? sale.total))}
+      {paymentLines(sale, money).map(([label, value]) => <div key={label}>{row(label, value)}</div>)}{row("Amount paid", money(sale.amountPaid ?? sale.total))}
       {!!sale.balanceDue && sale.balanceDue > 0 ? <>{row("Balance due", money(sale.balanceDue))}{sale.dueDate && row("Due date", sale.dueDate)}</> : row("Change", money(sale.change))}
     </section>
     <footer className="receipt-footer mt-4 border-t border-dashed border-border pt-3 text-center">

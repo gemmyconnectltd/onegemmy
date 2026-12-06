@@ -115,3 +115,12 @@ test('each branch keeps one default printer, and removing it hands the role on',
   assert.deepEqual(Array.from(store.listPrinters('t').filter(p => p.isDefault).map(p => p.id)), ['p1', 'p3']);
   assert.equal(store.listPrinters('other').length, 0);  // each business keeps its own printers
 });
+
+test('a split sale prints "Split" with each method and amount, not just the first method', () => {
+  const split = { ...sale, total: 10000, amountPaid: 10000, change: 0, tenders: [{ method: 'cash', amount: 8000 }, { method: 'bank', amount: 2000 }] };
+  const text = printed(buildReceipt(split, business, options({ paymentLabel: m => ({ cash: 'Cash', bank: 'Bank' })[m] ?? m }))).join('\n');
+  assert.match(text, /Payment +Split/);
+  assert.match(text, /Cash +RWF 8,000/);
+  assert.match(text, /Bank +RWF 2,000/);
+  assert.doesNotMatch(text, /Payment +Cash/);
+});

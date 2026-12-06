@@ -1,9 +1,10 @@
 import type React from "react";
 import type { LucideIcon } from "lucide-react";
+import { tillManagementEnabled } from "./features";
 import { Activity, ArrowLeftRight, Award, Banknote, BarChart2, BookOpen, Building2, CalendarClock, CalendarDays, ChartColumnIncreasing, ClipboardCheck, ClipboardList, Clock, CreditCard, Crown, DollarSign, Factory, FileText, Hammer, HandCoins, Handshake, Landmark, Layers, LayoutDashboard, LifeBuoy, ListChecks, ListOrdered, Mail, Megaphone, Package, Receipt, ReceiptText, RotateCcw, ScanLine, Settings, ShoppingBag, ShoppingCart, Sparkles, Star, Tag, Target, TrendingUp, Truck, UserCheck, UserCog, UserPlus, Users, Wallet, Warehouse } from "lucide-react";
 
 export type ModuleKey =
-  | "debts" | "expenses" | "sales" | "services" | "accounting" | "hr" | "crm" | "procurement"
+  | "debts" | "expenses" | "sales" | "services" | "accounting" | "hr" | "crm" | "procurement" | "cash"
   | "manufacturing" | "customers" | "inventory" | "reports" | "settings" | "repairs";
 
 
@@ -32,7 +33,6 @@ export const ACCOUNTING_NAV = [
   { href: "/accounting/receivables", label: "Accounts Receivable", icon: Users, group: "Money in and out", requires: "accounts_receivable:read" },
   { href: "/accounting/payables", label: "Accounts Payable", icon: Truck, group: "Money in and out", requires: "accounts_payable:read" },
   { href: "/accounting/cash-bank", label: "Cash & Bank", icon: Landmark, group: "Money in and out", requires: "banking:read" },
-  { href: "/accounting/undeposited", label: "Undeposited Funds", icon: Banknote, group: "Money in and out", requires: "cash_deposits:create|cash_deposits:read|cash_deposits:approve|banking:approve" },
   { href: "/accounting/assets", label: "Fixed Assets", icon: Building2, group: "Assets and payroll", requires: "fixed_assets:read" },
   { href: "/accounting/payroll", label: "Payroll", icon: Wallet, group: "Assets and payroll", requires: "payroll:read" },
   { href: "/accounting/tax", label: "Tax Management", icon: ReceiptText, group: "Compliance and reports", requires: "tax:read" },
@@ -43,6 +43,23 @@ export const DEBT_NAV = [
   { href: "/debts/payables", label: "Payables (Suppliers)", icon: Truck },
   { href: "/debts/statements", label: "Statements", icon: FileText },
 ];
+
+/** Undeposited Funds (Finance): till cash from the sale until it is banked or explained, its own module beside Expenses and Debt
+ *  Management. With Till Management switched on (NEXT_PUBLIC_FEATURE_TILL_MANAGEMENT) it becomes Cash Management and adds the
+ *  till pages and cash counts. Tabs follow what each person may do (owners see all). */
+const CASH_NAV_ALL = [
+  { href: "/cash-management", label: "Overview", icon: LayoutDashboard, exact: true },
+  { href: "/cash-management/tills", label: "Till Management", icon: ScanLine, till: true },
+  { href: "/cash-management/collections", label: "Cash Collections", icon: Banknote },
+  { href: "/cash-management/undeposited", label: tillManagementEnabled ? "Undeposited Funds" : "Retained Cash", icon: Wallet },
+  { href: "/cash-management/deposits", label: "Deposits", icon: Landmark },
+  { href: "/cash-management/approvals", label: "Approvals", icon: ClipboardCheck },
+  { href: "/cash-management/reconciliation", label: "Reconciliation", icon: ListChecks, requires: "cash_deposits:approve|banking:approve", till: true },
+  { href: "/cash-management/reports", label: "Reports", icon: BarChart2, requires: "cash_deposits:read|cash_deposits:approve|banking:approve" },
+  { href: "/cash-management/settings", label: "Settings", icon: Settings, requires: "cash_deposits:update" },
+];
+export const CASH_NAV = CASH_NAV_ALL.filter((item) => tillManagementEnabled || !item.till).map(({ till: _till, ...item }) => item);
+export const CASH_MODULE_NAME = tillManagementEnabled ? "Cash Management" : "Undeposited Funds";
 
 export const MODULE_NAV: Record<ModuleKey, NavConfigItem[]> = {
   expenses: [
@@ -59,6 +76,7 @@ export const MODULE_NAV: Record<ModuleKey, NavConfigItem[]> = {
   ],
   accounting: ACCOUNTING_NAV.map(item => ({ ...item, nameKey: item.label, label: item.label })),
   debts: DEBT_NAV.map(item => ({ ...item, nameKey: item.label, label: item.label })),
+  cash: CASH_NAV.map(item => ({ ...item, nameKey: item.label })),
   hr: [
     { nameKey: "employees",   href: "/hr",              icon: Users, exact: true },
     { nameKey: "departments", href: "/hr/departments",  icon: Building2 },
@@ -178,6 +196,7 @@ export const PRIMARY_NAV_GROUPS: PrimaryNavGroup[] = [
   { id: "finance", label: "Finance", items: [
     { name: "Expenses", href: "/expenses", icon: Receipt, feature: "accounting", module: "expenses" },
     { name: "Debt Management", href: "/debts", icon: ArrowLeftRight, feature: "accounting", module: "debts" },
+    { name: CASH_MODULE_NAME, href: "/cash-management", icon: Banknote, feature: "accounting", module: "cash" },
     { name: "Accounting", href: "/accounting", icon: HandCoins, feature: "accounting", module: "accounting" },
   ] },
   { id: "people", label: "People", items: [
@@ -219,6 +238,7 @@ export const MODULE_TITLES: Record<ModuleKey, { title: string; icon: LucideIcon;
   customers: { title: "Customers", icon: Users, blurb: "Directory and loyalty" },
   expenses: { title: "Expenses", icon: Receipt, blurb: "Spending and categories" },
   debts: { title: "Debt Management", icon: ArrowLeftRight, blurb: "Who owes whom" },
+  cash: { title: CASH_MODULE_NAME, icon: Banknote, blurb: tillManagementEnabled ? "Tills, cash collections, deposits and reconciliation" : "Till cash until it is banked or explained" },
   accounting: { title: "Accounting", icon: HandCoins, blurb: "Books, banking and tax" },
   hr: { title: "HR", icon: UserCog, blurb: "Team, attendance and payroll" },
   crm: { title: "CRM", icon: Megaphone, blurb: "Contacts and campaigns" },

@@ -42,9 +42,9 @@ export function BranchPicker({ branches, totalUnits, className = "min-w-0 flex-1
   const recent = useMemo(() => (typeof window === "undefined" ? [] : readRecent()), [activeBranchId]); // eslint-disable-line react-hooks/exhaustive-deps
   if ((fixed && !local) || kind === "hidden") return null;
 
-  const choose = (id: string) => {
+  const choose = async (id: string) => {
     const next = id || null;
-    if (next === activeBranchId || (!local && !confirmWorkspaceChange())) return;
+    if (next === activeBranchId || (!local && !(await confirmWorkspaceChange()))) return;
     if (next) remember(next);
     setActiveBranchId(next); // every branch-scoped query is reset (lib/api/branchScope.ts): nothing from the last branch shows
   };

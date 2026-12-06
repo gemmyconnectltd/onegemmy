@@ -1,7 +1,8 @@
 "use client";
 
 import { Suspense, useState } from "react";
-import { Badge, CardList, DepositBadge, Empty, Panel, RecordCard, Segments, shortDate, todayISO, useCashMoney, useRecordLinks } from "@/components/cash/shared";
+import { AckBadge, TillBadge } from "@/components/cash/TillDrawers";
+import { Amount, Badge, CardList, DepositBadge, Empty, Panel, RecordCard, Segments, shortDate, todayISO, useCashMoney, useRecordLinks } from "@/components/cash/shared";
 import { Button } from "@/components/ui/Button";
 import { Field, Input, Select, Textarea } from "@/components/ui/Form";
 import { FormActions, FormErrorSummary, FormRow, FormSection, MoneyField } from "@/components/ui/FormKit";
@@ -11,11 +12,91 @@ import { TableWrap } from "@/components/ui/Table";
 import { TableState } from "@/components/ui/TableState";
 import { useAppConfig } from "@/lib/appConfig";
 import { apiErrorMessage } from "@/lib/api/errors";
-import { cashControlApi, newClientKey, useCashMutation, useCashOptions, useCashPreview, useCashReconciliations, type Reconciliation } from "@/lib/api/cashControl";
+import { cashControlApi, newClientKey, useCashMutation, useCashOptions, useCashPreview, useCashReconciliations, useMovements, useTills, type Reconciliation } from "@/lib/api/cashControl";
 import { cn } from "@/lib/utils";
 
 export default function CashReconciliationPage() {
-  return <Suspense fallback={null}><Reconcile /></Suspense>;
+  return <Suspense fallback={null}><Workspace /></Suspense>;
+}
+
+type View = "tills" | "handovers" | "counts";
+
+/** Where a cash difference happened: at a till's close, between people handing cash over, or in a count against the books. */
+function Workspace() {
+  const [view, setView] = useState<View>("tills");
+  return (
+    <div className="space-y-5">
+      <Segments label="Reconcile" value={view} onChange={setView} items={[
+        { value: "tills", label: "Till closings" }, { value: "handovers", label: "Cash handovers" }, { value: "counts", label: "Cash counts against the books" }]} />
+      {view === "tills" ? <TillClosings /> : view === "handovers" ? <Handovers /> : <Reconcile />}
+    </div>
+  );
+}
+
+function TillClosings() {
+  const money = useCashMoney();
+  const links = useRecordLinks();
+  const [onlyDiff, setOnlyDiff] = useState(true);
+  const [page, setPage] = useState(1);
+  const q = useTills({ status: "closed", variance: onlyDiff || undefined }, page, 25);
+  const rows = q.data?.items ?? [];
+  const net = rows.reduce((t, r) => t + Number(r.variance ?? 0), 0);
+  return (
+    <div className="space-y-3">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={onlyDiff} onChange={(e) => { setOnlyDiff(e.target.checked); setPage(1); }} />Only closings with a difference</label>
+        {!!rows.length && <p className="text-xs text-muted">Net difference on this page <span className={cn("font-semibold tabular-nums", net !== 0 ? "text-(--error)" : "text-(--success)")}>{money(net)}</span></p>}
+      </div>
+      <TableState loading={q.isLoading} error={q.error} onRetry={() => q.refetch()} empty={!rows.length} title={onlyDiff ? "No closing differences" : "No closed tills"}
+        hint="Each closed till compares the cash counted with what it should have held." />
+      {!!rows.length && <>
+        <CardList>{rows.map((t) => <RecordCard key={t.id} onClick={() => links.openTill(t.id)} title={`${t.till} · ${t.cashier ?? "—"}`} subtitle={`${t.branch ?? "No branch"} · closed ${shortDate(t.closed_at)}`}
+          amount={<span className={cn("tabular-nums font-semibold", Number(t.variance) !== 0 ? "text-(--error)" : "text-(--success)")}>{Number(t.variance) === 0 ? "Matched" : money(t.variance)}</span>}
+          status={<TillBadge status={t.status} review={t.review_status} variance={t.variance} />} />)}</CardList>
+        <TableWrap className="hidden sm:block"><table>
+          <thead><tr><th>Till</th><th>Cashier</th><th>Closed</th><th className="text-right">Expected</th><th className="text-right">Counted</th><th className="text-right">Difference</th><th>Explanation</th><th>Review</th></tr></thead>
+          <tbody>{rows.map((t) => (
+            <tr key={t.id} className={cn("cursor-pointer", Number(t.variance) !== 0 && "bg-(--error)/5")} onClick={() => links.openTill(t.id)}>
+              <td><span className="font-semibold">{t.till}</span><span className="block font-mono text-[11px] text-muted">{t.reference}</span></td><td>{t.cashier ?? "—"}</td>
+              <td className="whitespace-nowrap">{shortDate(t.closed_at)}</td><td className="text-right tabular-nums">{money(t.expected)}</td><td className="text-right tabular-nums">{money(t.counted)}</td>
+              <td className={cn("text-right tabular-nums font-semibold", Number(t.variance) !== 0 ? "text-(--error)" : "text-(--success)")}>{Number(t.variance) === 0 ? "—" : money(t.variance)}</td>
+              <td className="max-w-64"><span className="line-clamp-2">{t.variance_reason ?? "—"}</span></td><td><TillBadge status={t.status} review={t.review_status} variance={t.variance} /></td></tr>))}</tbody>
+        </table></TableWrap>
+        <Pagination page={page} pageSize={25} total={q.data?.total ?? 0} onPageChange={setPage} itemLabel="closings" className="rounded-xl border border-border bg-card" />
+      </>}
+    </div>
+  );
+}
+
+function Handovers() {
+  const money = useCashMoney();
+  const links = useRecordLinks();
+  const [status, setStatus] = useState<"" | "pending" | "disputed" | "acknowledged">("");
+  const [page, setPage] = useState(1);
+  const q = useMovements({ ack_status: status || undefined }, page, 25);
+  const rows = q.data?.items ?? [];
+  return (
+    <div className="space-y-3">
+      <Segments label="Status" value={status} onChange={(v) => { setStatus(v); setPage(1); }} items={[{ value: "", label: "All" }, { value: "pending", label: "Waiting" },
+        { value: "disputed", label: "Different amount", tone: "error" }, { value: "acknowledged", label: "Acknowledged" }]} />
+      <TableState loading={q.isLoading} error={q.error} onRetry={() => q.refetch()} empty={!rows.length} title="No cash has changed hands" hint="Cash in, cash out and handovers at close appear here with what the receiver confirmed." />
+      {!!rows.length && <>
+        <CardList>{rows.map((m) => <RecordCard key={m.id} onClick={m.session_id ? () => links.openTill(m.session_id!) : undefined} title={`${m.kind_label} · ${m.from ?? "—"} → ${m.to ?? "—"}`}
+          subtitle={`${m.reference} · ${shortDate(m.created_at)}`} amount={<Amount value={m.amount} />} status={<AckBadge status={m.ack_status} />} />)}</CardList>
+        <TableWrap className="hidden sm:block"><table>
+          <thead><tr><th>Movement</th><th>From → to</th><th>Till</th><th>When</th><th className="text-right">Sent</th><th className="text-right">Received</th><th className="text-right">Difference</th><th>Status</th></tr></thead>
+          <tbody>{rows.map((m) => (
+            <tr key={m.id} className={cn(m.session_id && "cursor-pointer", m.ack_status === "disputed" && "bg-(--error)/5")} onClick={m.session_id ? () => links.openTill(m.session_id!) : undefined}>
+              <td><span className="font-medium">{m.kind_label}</span><span className="block font-mono text-[11px] text-muted">{m.reference}</span></td>
+              <td>{m.from ?? "—"} → {m.to ?? "—"}</td><td>{m.till ?? "—"}</td><td className="whitespace-nowrap">{shortDate(m.created_at)}</td>
+              <td className="text-right tabular-nums">{money(m.amount)}</td><td className="text-right tabular-nums">{m.acknowledged_amount != null ? money(m.acknowledged_amount) : "—"}</td>
+              <td className={cn("text-right tabular-nums font-semibold", Number(m.difference ?? 0) !== 0 && "text-(--error)")}>{m.difference == null || Number(m.difference) === 0 ? "—" : money(m.difference)}</td>
+              <td><AckBadge status={m.ack_status} />{m.ack_note && <span className="block text-[11px] text-muted">{m.ack_note}</span>}</td></tr>))}</tbody>
+        </table></TableWrap>
+        <Pagination page={page} pageSize={25} total={q.data?.total ?? 0} onPageChange={setPage} itemLabel="movements" className="rounded-xl border border-border bg-card" />
+      </>}
+    </div>
+  );
 }
 
 const STATUS: Record<Reconciliation["status"], [string, "warning" | "success" | "error"]> = {

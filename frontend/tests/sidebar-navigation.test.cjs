@@ -11,7 +11,7 @@ function load(file, requireModule) {
   vm.runInNewContext(code, {exports, require: requireModule});
   return exports;
 }
-const navigation = load('navigation.ts', name => {
+const navigation = load('navigation.ts', name => { if (name === './features') return { tillManagementEnabled: false };
   assert.equal(name, 'lucide-react');
   return new Proxy({}, {get: (_, key) => key});
 });

@@ -13,7 +13,7 @@ const load = (file, requires) => {
 };
 const plain = value => JSON.parse(JSON.stringify(value));
 const view = load('accessView.ts', () => { throw Error('no imports expected'); });
-const nav = load('navigation.ts', name => { if (name !== 'lucide-react') throw Error(name); return new Proxy({}, { get: (_, key) => key }); });
+const nav = load('navigation.ts', name => { if (name === './features') return { tillManagementEnabled: false }; if (name !== 'lucide-react') throw Error(name); return new Proxy({}, { get: (_, key) => key }); });
 const avail = load('moduleAvailability.ts', name => { if (name === './navigation') return nav; throw Error(name); });
 const m = (status, can_view, can_change, effective_view, effective_change) => ({ status, can_view, can_change, effective_view, effective_change });
 

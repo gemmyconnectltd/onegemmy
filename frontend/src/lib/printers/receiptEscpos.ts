@@ -67,7 +67,11 @@ export function buildReceipt(sale: SaleResult, business: ReceiptBusiness | undef
     for (const g of sale.vatBreakdown) p.pair(`  ${o.vatLabel?.(g.treatment) ?? g.treatment}${g.rate ? ` ${g.rate}%` : ""}`, o.money(g.tax));
   }
   p.rule("=").bold(true).pair("TOTAL", o.money(sale.total)).bold(false).rule("=");
-  p.pair("Payment", o.paymentLabel(sale.payment));
+  const tenders = sale.tenders ?? [];
+  if (tenders.length > 1) {
+    p.pair("Payment", "Split");
+    for (const t of tenders) p.pair(`  ${o.paymentLabel(t.method)}`, o.money(t.amount));
+  } else p.pair("Payment", o.paymentLabel(tenders[0]?.method ?? sale.payment));
   p.pair("Amount paid", o.money(sale.amountPaid ?? sale.total));
   if (sale.balanceDue && sale.balanceDue > 0) {
     p.bold(true).pair("Balance due", o.money(sale.balanceDue)).bold(false);

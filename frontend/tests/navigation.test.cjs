@@ -4,16 +4,23 @@ const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
 const ts = require('typescript');
-const source = fs.readFileSync(path.join(__dirname, '../src/lib/navigation.ts'), 'utf8');
-const code = ts.transpileModule(source, { compilerOptions: {module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020} }).outputText;
-const nav = {};
-vm.runInNewContext(code, {exports: nav, require: name => {if(name !== 'lucide-react')throw Error(name);return new Proxy({}, {get: (_, key) => key});}});
+const compile = file => ts.transpileModule(fs.readFileSync(path.join(__dirname, '../src/lib', file), 'utf8'), { compilerOptions: {module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020} }).outputText;
+/** navigation.ts with NEXT_PUBLIC_FEATURE_TILL_MANAGEMENT set (or not), the way Next inlines it at build time. */
+function loadNav(env = {}) {
+  const process = { env };
+  const features = {};
+  vm.runInNewContext(compile('features.ts'), { exports: features, process });
+  const out = {};
+  vm.runInNewContext(compile('navigation.ts'), {exports: out, process, require: name => {if (name === './features') return features; if(name !== 'lucide-react')throw Error(name);return new Proxy({}, {get: (_, key) => key});}});
+  return out;
+}
+const nav = loadNav();
 const plain = value => JSON.parse(JSON.stringify(value));
 
 test('keeps every existing module and groups them by what people do', () => {
   const expected = [
     ['Overview'], ['Point of Sale','Sales','Discounts & Promotions','Inventory','Purchases','Manufacturing','Services'], ['Customers','CRM'],
-    ['Expenses','Debt Management','Accounting'], ['HR'], ['Business Reports','Accounting Reports'],
+    ['Expenses','Debt Management','Undeposited Funds','Accounting'], ['HR'], ['Business Reports','Accounting Reports'],
     ['Team & Access','Approval Management','Branch Management','Subscription & Billing','Business Settings','Help & Support'],
   ];
   assert.deepEqual(plain(nav.PRIMARY_NAV_GROUPS.map(group => group.items.map(item => item.name))), expected);
@@ -25,7 +32,7 @@ test('keeps every existing module and groups them by what people do', () => {
 const enabledFeatures = Object.fromEntries(nav.PRIMARY_NAV_GROUPS.flatMap(g => g.items).filter(i => i.feature).map(i => [i.feature,true]));
 test('reuses feature, module and permission gates and never returns an empty group', () => {
   const names = groups => groups.flatMap(group => group.items.map(item => item.name));
-  assert.equal(names(nav.visiblePrimaryNavigation(enabledFeatures, () => true, () => true)).length, 21);
+  assert.equal(names(nav.visiblePrimaryNavigation(enabledFeatures, () => true, () => true)).length, 22);
   assert.equal(names(nav.visiblePrimaryNavigation(enabledFeatures, () => true, () => true)).includes('Subscription & Billing'), false);
   const denied = nav.visiblePrimaryNavigation(undefined, () => false, () => false);
   assert.deepEqual(plain(names(denied)), ['Overview','Help & Support']);
@@ -121,13 +128,14 @@ test('deep links activate the correct submenu without highlighting a sibling', (
   assert.equal(nav.isModuleLinkActive('/expenses/new', nav.MODULE_NAV.expenses[0]), true);
   assert.equal(nav.isModuleLinkActive('/sales/orders-unrelated', nav.MODULE_NAV.sales[0]), false);
 });
-test('Purchases and Inventory have operational overviews; other modules keep reports separate', () => {
+test('Purchases, Inventory and Cash Management have operational overviews; other modules keep reports separate', () => {
   for (const [module, links] of Object.entries(nav.MODULE_NAV)) {
-    if (module === 'reports' || module === 'procurement' || module === 'inventory') continue;
+    if (module === 'reports' || module === 'procurement' || module === 'inventory' || module === 'cash') continue;
     assert.equal(links.some(link => /overview/i.test(String(link.nameKey)) || /overview/i.test(String(link.label ?? ''))), false, module);
   }
   assert.ok(nav.MODULE_NAV.procurement.some(link => link.href === '/procurement' && link.exact));
   assert.ok(nav.MODULE_NAV.inventory.some(link => link.href === '/inventory' && link.exact));
+  assert.ok(nav.MODULE_NAV.cash.some(link => link.href === '/cash-management' && link.exact));
   for (const route of ['/procurement/orders', '/procurement/receipts', '/procurement/bills', '/procurement/returns']) assert.ok(nav.MODULE_NAV.procurement.some(link => link.href === route));
   assert.deepEqual(plain(nav.MODULE_NAV.reports.map(link => link.href)), ['/reports','/reports/daily','/reports/salespeople','/reports/sales','/reports/finance','/reports/stock','/reports/purchases','/reports/customers']);
   assert.equal(nav.isModuleLinkActive('/reports/branches/51fcb5bf-bbf1-4622-bb35-5759ae4c760f', nav.MODULE_NAV.reports[0]), true);
@@ -182,4 +190,25 @@ test('the landing page is the first workspace, not the till, unless the till is 
   assert.equal(nav.firstAllowedHref(all, () => true, () => true, false), '/sales');
   assert.equal(nav.firstAllowedHref({ pos: true }, module => module === 'pos', () => false, false), '/pos');
   assert.equal(nav.firstAllowedHref(all, () => true, () => true, true), '/dashboard');
+});
+
+test('Undeposited Funds is its own Finance module: cashiers who bank their till cash reach it without Accounting', () => {
+  const item = nav.PRIMARY_NAV_GROUPS.find(g => g.id === 'finance').items.find(i => i.name === 'Undeposited Funds');
+  assert.equal(item.href, '/cash-management');
+  assert.equal(item.module, 'cash');
+  assert.ok(!nav.MODULE_NAV.accounting.some(link => link.href.includes('undeposited') || link.href.includes('cash-management')));
+  const cashierTabs = nav.visibleModuleLinks('cash', p => p === 'cash_deposits:create').map(l => l.label);
+  assert.deepEqual(plain(cashierTabs), ['Overview', 'Cash Collections', 'Retained Cash', 'Deposits', 'Approvals']);
+  assert.ok(nav.visibleModuleLinks('cash', p => p === 'cash_deposits:update').some(l => l.label === 'Settings'));
+});
+
+
+test('Till Management is hidden unless NEXT_PUBLIC_FEATURE_TILL_MANAGEMENT is on', () => {
+  const off = nav.MODULE_NAV.cash.map(l => l.href);
+  assert.ok(!off.includes('/cash-management/tills') && !off.includes('/cash-management/reconciliation'));
+  assert.equal(nav.MODULE_TITLES.cash.title, 'Undeposited Funds');
+  const on = loadNav({ NEXT_PUBLIC_FEATURE_TILL_MANAGEMENT: 'true' });
+  const hrefs = on.MODULE_NAV.cash.map(l => l.href);
+  assert.ok(hrefs.includes('/cash-management/tills') && hrefs.includes('/cash-management/reconciliation'));
+  assert.equal(on.PRIMARY_NAV_GROUPS.find(g => g.id === 'finance').items.find(i => i.module === 'cash').name, 'Cash Management');
 });

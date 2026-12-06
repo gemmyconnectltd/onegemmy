@@ -2,7 +2,7 @@
 
 import { Suspense, useState } from "react";
 import { useSearchParams } from "next/navigation";
-import { Amount, CardList, CaseBadge, FilterBar, PersonPicker, RecordCard, Segments, daysLabel, shortDate, useCashMoney, useRecordLinks } from "@/components/cash/shared";
+import { Amount, Badge, CardList, CaseBadge, ProgressBadge, ReviewBadge, FilterBar, PersonPicker, RecordCard, Segments, daysLabel, shortDate, useCashMoney, useRecordLinks } from "@/components/cash/shared";
 import { Field, Select } from "@/components/ui/Form";
 import { Pagination } from "@/components/ui/Pagination";
 import { TableWrap } from "@/components/ui/Table";
@@ -13,10 +13,12 @@ export default function RetainedCashPage() {
   return <Suspense fallback={null}><Retained /></Suspense>;
 }
 
+// Review and deposit progress are separate filters; Overdue is worked out from the expected date and the balance.
 const GROUPS = [
-  { value: "", label: "All" }, { value: "pending_review", label: "Pending review", tone: "warning" }, { value: "clarification", label: "Clarification", tone: "warning" },
-  { value: "approved", label: "Approved" }, { value: "partially_deposited", label: "Partially deposited", tone: "warning" },
-  { value: "overdue", label: "Overdue", tone: "error" }, { value: "closed", label: "Fully deposited" },
+  { value: "open", label: "Open" }, { value: "review:pending_review", label: "Pending review", tone: "warning" },
+  { value: "review:clarification", label: "Clarification required", tone: "warning" }, { value: "review:rejected", label: "Rejected", tone: "error" },
+  { value: "review:approved", label: "Approved" }, { value: "progress:held", label: "Held" }, { value: "progress:partial", label: "Partially deposited", tone: "warning" },
+  { value: "overdue", label: "Overdue", tone: "error" }, { value: "closed", label: "Fully deposited" }, { value: "", label: "All" },
 ] as const;
 
 /** Every case of cash kept in the till: why, until when, who reviews it, and what is waiting next. */
@@ -25,7 +27,7 @@ function Retained() {
   const links = useRecordLinks();
   const params = useSearchParams();
   const options = useCashOptions();
-  const [status, setStatus] = useState(params.get("status") ?? "");
+  const [status, setStatus] = useState(params.get("status") ?? "open");
   const [branch, setBranch] = useState("");
   const [cashier, setCashier] = useState("");
   const [reason, setReason] = useState("");
@@ -33,7 +35,7 @@ function Retained() {
   const [pageSize, setPageSize] = useState(25);
   const q = useCashCases({ status: status || undefined, branch_id: branch || undefined, cashier_id: cashier || undefined, reason: reason || undefined }, page, pageSize);
   const counts = q.data?.summary?.counts ?? {};
-  const filtered = !!branch || !!cashier || !!reason;
+  const filtered = !!branch || !!cashier || !!reason;  // status chips are not "filters" to clear
   const reset = (fn: () => void) => { fn(); setPage(1); };
   const rows = q.data?.items ?? [];
   const total = rows.reduce((s, c) => s + Number(c.outstanding), 0);
@@ -55,11 +57,11 @@ function Retained() {
         <CardList>{rows.map((c) => (
           <RecordCard key={c.id} onClick={() => links.openCase(c.id)} title={`${c.cashier ?? "Unassigned"} · ${c.branch ?? "No branch"}`}
             subtitle={`${c.reason_label} · expected ${shortDate(c.expected_date)}`} meta={c.next_action ? <span className="text-xs font-semibold text-accent">{c.next_action}</span> : undefined}
-            amount={<Amount value={c.outstanding} tone={c.overdue ? "overdue" : "held"} />} status={<CaseBadge status={c.display_status} escalated={c.escalated} />} />))}
+            amount={<Amount value={c.outstanding} tone={c.overdue ? "overdue" : "held"} />} status={<CaseBadge c={c} />} />))}
         </CardList>
         <TableWrap className="hidden sm:block">
           <table>
-            <thead><tr><th>Case</th><th>Branch</th><th>Cashier</th><th className="text-right">Retained</th><th className="text-right">Still held</th><th>Reason</th><th>Expected</th><th className="text-right">Age</th><th>Status</th><th>Next action</th></tr></thead>
+            <thead><tr><th>Case</th><th>Branch</th><th>Cashier</th><th className="text-right">Retained</th><th className="text-right">Still held</th><th>Reason</th><th>Expected</th><th className="text-right">Age</th><th>Review</th><th>Deposit progress</th><th>Next action</th></tr></thead>
             <tbody>{rows.map((c) => (
               <tr key={c.id} className="cursor-pointer" onClick={() => links.openCase(c.id)}>
                 <td><button type="button" className="font-mono text-xs font-semibold text-accent hover:underline" onClick={(e) => { e.stopPropagation(); links.openCase(c.id); }}>{c.reference}</button><span className="block text-[11px] text-muted">{shortDate(c.business_date)}</span></td>
@@ -68,7 +70,8 @@ function Retained() {
                 <td className="max-w-56"><span className="font-medium">{c.reason_label}</span><span className="block truncate text-xs text-muted" title={c.explanation}>{c.explanation}</span></td>
                 <td className={`whitespace-nowrap ${c.overdue ? "font-semibold text-(--error)" : ""}`}>{shortDate(c.expected_date)}</td>
                 <td className="text-right tabular-nums">{daysLabel(c.age_days)}</td>
-                <td><CaseBadge status={c.display_status} escalated={c.escalated} /></td>
+                <td>{c.status === "open" ? <span className="inline-flex flex-wrap gap-1.5"><ReviewBadge status={c.review_status} />{c.escalated && <Badge tone="error">Escalated</Badge>}</span> : <CaseBadge c={c} />}</td>
+                <td><span className="inline-flex flex-wrap gap-1.5"><ProgressBadge status={c.deposit_progress} />{c.overdue && <Badge tone="error">Overdue</Badge>}</span></td>
                 <td className="text-xs">{c.next_action ? <span className="font-semibold text-accent">{c.next_action}</span> : <span className="text-muted">Nothing waiting</span>}</td></tr>))}</tbody>
           </table>
         </TableWrap>

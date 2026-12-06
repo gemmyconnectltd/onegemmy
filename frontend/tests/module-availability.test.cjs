@@ -11,7 +11,7 @@ const load = (file, requires) => {
   vm.runInNewContext(code, { exports, require: name => requires(name) });
   return exports;
 };
-const nav = load('navigation.ts', name => { if (name !== 'lucide-react') throw Error(name); return new Proxy({}, { get: (_, key) => key }); });
+const nav = load('navigation.ts', name => { if (name === './features') return { tillManagementEnabled: false }; if (name !== 'lucide-react') throw Error(name); return new Proxy({}, { get: (_, key) => key }); });
 const mod = load('moduleAvailability.ts', name => { if (name === './navigation') return nav; throw Error(name); });
 const parts = load('featureParts.ts', name => { throw Error(name); });
 // Values built inside the vm sandbox have a different prototype; compare plain copies.

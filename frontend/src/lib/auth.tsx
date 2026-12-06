@@ -83,8 +83,10 @@ const MODULE_RESOURCES: Record<string, string[]> = {
   debts: ["accounts_receivable", "accounts_payable"],
   accounting: [
     "invoices", "chart_of_accounts", "journal_entries", "accounts_payable",
-    "accounts_receivable", "banking", "fixed_assets", "budgeting", "tax", "cash_deposits",
+    "accounts_receivable", "banking", "fixed_assets", "budgeting", "tax",
   ],
+  // Its own module: cashiers who bank their till cash use it without seeing Accounting.
+  cash: ["cash_deposits", "banking"],
   procurement: ["vendors", "requisitions", "rfq", "purchase_orders", "goods_receipt", "contracts"],
   hr: ["employees", "organization", "recruitment", "attendance", "leave", "payroll", "performance"],
   customers: ["leads", "accounts", "contacts", "opportunities", "activities", "campaigns", "tickets"],

@@ -3,6 +3,7 @@
 import { createPortal } from "react-dom";
 import { createContext, useContext, useEffect, useEffectEvent, useId, useRef, useSyncExternalStore } from "react";
 import type { ReactNode } from "react";
+import { confirmDiscard } from "@/lib/feedback";
 import { controlSnapshot, hasUnsavedChanges } from "@/lib/unsavedChanges";
 import { X } from "lucide-react";
 
@@ -18,6 +19,10 @@ interface DrawerProps {
   trackChanges?: boolean;
 }
 const DrawerDepth = createContext(0);
+/** Renders its children's drawers above `depth` levels of open drawers (the app-wide confirm sits above everything). */
+export function DrawerLayer({ depth, children }: { depth: number; children: ReactNode }) {
+  return <DrawerDepth.Provider value={depth}>{children}</DrawerDepth.Provider>;
+}
 const subscribe = () => () => {};
 const clientSnapshot = () => true;
 const serverSnapshot = () => false;
@@ -38,7 +43,7 @@ export function Drawer({ open, onClose, title, description, side = "right", size
   const panel = useRef<HTMLDivElement>(null);
   const id = useId();
   const baseline = useRef<string | null>(null);
-  const dismiss = () => { if (!(dirty || (panel.current && (panel.current.dataset.workspaceDirty === "true" || hasUnsavedChanges(panel.current)))) || window.confirm("Discard unsaved changes?")) onClose(); };
+  const dismiss = () => { if (!(dirty || (panel.current && (panel.current.dataset.workspaceDirty === "true" || hasUnsavedChanges(panel.current))))) { onClose(); return; } void confirmDiscard().then((ok) => { if (ok) onClose(); }); };
   const closeFromEffect = useEffectEvent(dismiss);
   useEffect(() => {
     if (!open || !isClient) return;

@@ -36,8 +36,8 @@ function WorkspaceChoices({ close }: { close: () => void }) {
   const fixed = !!user?.branchId;
   const items = branches.data?.items ?? [];
   const currentName = items.find((b) => b.id === activeBranchId)?.name || user?.branchName || (activeBranchId ? "Selected branch" : "All authorized branches");
-  const apply = () => {
-    if (selected === activeBranchId || fixed || !confirmWorkspaceChange()) return;
+  const apply = async () => {
+    if (selected === activeBranchId || fixed || !(await confirmWorkspaceChange())) return;
     setActiveBranchId(selected); // clears workspace query data before the new context is rendered
     setMessage("Workspace updated.");
     close();
