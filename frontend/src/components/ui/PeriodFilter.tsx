@@ -19,6 +19,8 @@ export function PeriodFilter({ value, onChange, label = "Date", className, clear
   showLabel?: boolean;
 }) {
   const [open, setOpen] = useState(false);
+  // Opens toward the side with room: a picker near the right edge (e.g. beside a header button) lines up with its right edge.
+  const [side, setSide] = useState<"start" | "end">(align);
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
   const root = useRef<HTMLDivElement>(null);
@@ -36,7 +38,11 @@ export function PeriodFilter({ value, onChange, label = "Date", className, clear
   }, [open]);
 
   const toggle = () => {
-    if (!open) { const r = periodRange(value); setFrom(r.from ?? ""); setTo(r.to ?? ""); }
+    if (!open) {
+      const r = periodRange(value); setFrom(r.from ?? ""); setTo(r.to ?? "");
+      const box = root.current?.getBoundingClientRect();
+      setSide(align === "end" || (box && box.left + 420 > window.innerWidth - 16) ? "end" : "start");
+    }
     setOpen(!open);
   };
   const pick = (v: PeriodValue) => { onChange(v); setOpen(false); trigger.current?.focus(); };
@@ -58,7 +64,7 @@ export function PeriodFilter({ value, onChange, label = "Date", className, clear
         <>
         {/* On a phone the picker is a bottom sheet over a dimmed page, so nothing is clipped or off-screen; from `sm` up it is a popover under the button. */}
         <div className="fixed inset-0 z-40 bg-black/40 sm:hidden" aria-hidden onClick={() => setOpen(false)} />
-        <div role="dialog" aria-label="Choose a date period" className={cn("fixed inset-x-0 bottom-0 z-50 max-h-[85dvh] overflow-y-auto rounded-t-2xl border border-border bg-card shadow-xl sm:absolute sm:inset-x-auto sm:bottom-auto sm:top-full sm:mt-2 sm:max-h-none sm:w-[420px] sm:overflow-visible sm:rounded-xl", align === "end" ? "sm:right-0" : "sm:left-0")}>
+        <div role="dialog" aria-label="Choose a date period" className={cn("fixed inset-x-0 bottom-0 z-50 max-h-[85dvh] overflow-y-auto rounded-t-2xl border border-border bg-card shadow-xl sm:absolute sm:inset-x-auto sm:bottom-auto sm:top-full sm:mt-2 sm:max-h-none sm:w-[420px] sm:overflow-visible sm:rounded-xl", side === "end" ? "sm:right-0" : "sm:left-0")}>
           <div className="sticky top-0 flex items-center justify-between border-b border-border bg-card px-4 py-3 sm:hidden">
             <p className="text-sm font-semibold">{label}</p>
             <button type="button" onClick={() => setOpen(false)} aria-label="Close" className="flex h-9 w-9 items-center justify-center rounded-lg text-muted hover:bg-surface"><X size={16} /></button>

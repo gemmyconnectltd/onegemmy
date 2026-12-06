@@ -11,7 +11,9 @@ import { MOVEMENT_LABEL } from "@/lib/api";
 import { useStockMovements } from "@/lib/api/hooks";
 import { fmtDateTime } from "@/lib/date";
 import { ExportButton } from "@/components/ui/ExportButton";
-import { Input, Select } from "@/components/ui/Form";
+import { Select } from "@/components/ui/Form";
+import { PeriodFilter } from "@/components/ui/PeriodFilter";
+import { ALL_TIME, periodRange, type PeriodValue } from "@/lib/period";
 import { Pagination } from "@/components/ui/Pagination";
 import { TableScroll } from "@/components/ui/TableScroll";
 import { TableState } from "@/components/ui/TableState";
@@ -26,14 +28,15 @@ function StockMovements() {
   const date = (k: string) => (/^\d{4}-\d{2}-\d{2}$/.test(params.get(k) ?? "") ? params.get(k)! : "");
   const [warehouse, setWarehouse] = useState("");
   const [type, setType] = useState(() => (params.get("type") && MOVEMENT_LABEL[params.get("type")!] ? params.get("type")! : ""));
-  const [from, setFrom] = useState(() => date("from"));
-  const [to, setTo] = useState(() => date("to"));
+  // The same date picker as the Inventory Overview; a link's ?from=&to= opens as a custom range.
+  const [period, setPeriod] = useState<PeriodValue>(() => (date("from") || date("to") ? { key: "custom", from: date("from") || undefined, to: date("to") || undefined } : ALL_TIME));
+  const { from, to } = periodRange(period);
   const [page, setPage] = useState(1);
-  const f = { warehouse_id: warehouse || undefined, movement_type: type || undefined, from_date: from || undefined, to_date: to || undefined };
+  const f = { warehouse_id: warehouse || undefined, movement_type: type || undefined, from_date: from, to_date: to };
   const q = useStockMovements(page, f);
   const rows = q.data?.items ?? [];
-  const filtered = !!(warehouse || type || from || to);
-  const clear = () => { setWarehouse(""); setType(""); setFrom(""); setTo(""); setPage(1); };
+  const filtered = !!(warehouse || type || period.key !== "all");
+  const clear = () => { setWarehouse(""); setType(""); setPeriod(ALL_TIME); setPage(1); };
   return (
     <div className="space-y-4">
       <header className="flex flex-wrap items-start justify-between gap-3">
@@ -49,8 +52,7 @@ function StockMovements() {
       <div className="flex flex-wrap items-center gap-2">
         <Select aria-label="Warehouse" className="w-auto" value={warehouse} onChange={(e) => { setWarehouse(e.target.value); setPage(1); }}><option value="">All branches and warehouses</option>{places.options.map((o) => <option key={o.id} value={o.id}>{o.label}</option>)}</Select>
         <Select aria-label="Movement type" className="w-auto" value={type} onChange={(e) => { setType(e.target.value); setPage(1); }}><option value="">All movements</option>{Object.entries(MOVEMENT_LABEL).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</Select>
-        <label className="flex items-center gap-1.5 text-xs text-muted">From<Input type="date" className="w-auto" value={from} onChange={(e) => { setFrom(e.target.value); setPage(1); }} /></label>
-        <label className="flex items-center gap-1.5 text-xs text-muted">To<Input type="date" className="w-auto" value={to} onChange={(e) => { setTo(e.target.value); setPage(1); }} /></label>
+        <PeriodFilter value={period} onChange={(v) => { setPeriod(v); setPage(1); }} label="Dates" />
       </div>
       {q.isLoading || q.error || rows.length === 0 ? <TableState loading={q.isLoading} error={q.error} onRetry={() => void q.refetch()} empty={rows.length === 0} filtered={filtered} onClearFilters={clear} title="No movements yet" hint="Movements are recorded once warehouses are switched on." />
         : (

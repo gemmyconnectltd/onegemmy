@@ -128,7 +128,7 @@ function Overview() {
         </Panel>
       </div>
 
-      <div className="grid gap-4 xl:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)]">
+      <div className={cn("grid gap-4", tillManagementEnabled && "xl:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)]")}>
         <Panel title="Recent activity" icon={ActivityIcon} description="Collections, deposits, review decisions and cash counts" flush>
           {!d ? <div className="px-4 pb-4"><Skeleton className="h-40" /></div> : !d.activity.length ? <div className="px-4 pb-4"><Empty>Nothing has happened yet.</Empty></div>
             : <ul className="divide-y divide-border border-t border-border">{d.activity.map(activityRow)}</ul>}
