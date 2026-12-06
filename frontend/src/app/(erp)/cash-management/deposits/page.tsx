@@ -1,5 +1,6 @@
 "use client";
 
+import { CashPageHeader } from "@/components/cash/PageHeader";
 import { Suspense, useState } from "react";
 import { CardList, DepositBadge, FilterBar, RecordCard, Segments, shortDate, useCashMoney, useRecordLinks, PeriodField } from "@/components/cash/shared";
 import { Field, Input, Select } from "@/components/ui/Form";
@@ -30,6 +31,8 @@ function Deposits() {
   const filtered = !!status || !!branch || !!search || period.key !== "all";
   const reset = (fn: () => void) => { fn(); setPage(1); };
   return (
+    <>
+    <CashPageHeader title="Deposits" description="Till cash taken to the bank or mobile money, and where finance stands on each deposit." />
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <Segments label="Status" value={status} onChange={(v) => reset(() => setStatus(v))} items={[
@@ -49,7 +52,8 @@ function Deposits() {
           <RecordCard key={d.id} onClick={() => links.openDeposit(d.id)} title={d.bank_account ?? "—"} subtitle={`${d.reference} · ${shortDate(d.deposit_date)} · ${d.branch ?? "No branch"}`}
             amount={<span className="tabular-nums font-semibold">{money(d.amount)}</span>} status={<DepositBadge status={d.status} />} />))}
         </CardList>
-        <TableWrap className="hidden sm:block">
+        <div className="sm:overflow-hidden sm:rounded-xl sm:border sm:border-border sm:bg-card">
+<TableWrap className="hidden rounded-none border-0 sm:block">
           <table>
             <thead><tr><th>Deposit</th><th>Date</th><th>Branch</th><th>Into</th><th>Bank reference</th><th>Recorded by</th><th className="text-right">Amount</th><th>Status</th></tr></thead>
             <tbody>{q.data.items.map((d) => (
@@ -60,8 +64,10 @@ function Deposits() {
                 <td className="text-right tabular-nums font-semibold">{money(d.amount)}</td><td><DepositBadge status={d.status} /></td></tr>))}</tbody>
           </table>
         </TableWrap>
-        <Pagination page={page} pageSize={pageSize} total={q.data.total} onPageChange={setPage} onPageSizeChange={(n) => reset(() => setPageSize(n))} itemLabel="deposits" className="rounded-xl border border-border bg-card" />
+        <Pagination page={page} pageSize={pageSize} total={q.data.total} onPageChange={setPage} onPageSizeChange={(n) => reset(() => setPageSize(n))} itemLabel="deposits" className="rounded-xl border border-border bg-card sm:rounded-none sm:border-0 sm:border-t" />
+</div>
       </>}
     </div>
+    </>
   );
 }

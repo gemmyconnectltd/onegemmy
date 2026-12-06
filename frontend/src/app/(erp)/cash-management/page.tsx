@@ -1,15 +1,17 @@
 "use client";
 
-import Link from "next/link";
 import { Suspense, useState } from "react";
-import { AlarmClock, AlertTriangle, ArrowDownToLine, Banknote, ClipboardCheck, Landmark, Scale, ShieldCheck, Undo2, Wallet } from "lucide-react";
+import { Activity as ActivityIcon, AlarmClock, AlertTriangle, Archive, ArrowDownToLine, Banknote, Building2, ClipboardCheck, Landmark, Scale, ShieldCheck, Undo2, Wallet } from "lucide-react";
+import { CashPageHeader } from "@/components/cash/PageHeader";
+import { PeriodFilter } from "@/components/ui/PeriodFilter";
+import { CASH_MODULE_NAME } from "@/lib/navigation";
 import { DepositDrawer } from "@/components/cash/DepositDrawer";
 import { ExplainDrawer } from "@/components/cash/ExplainDrawer";
-import { Amount, CASH_BASE, CaseBadge, DepositedBar, Empty, Panel, PanelLink, Segments, agoLabel, dateTime, plural, shortDate, useCashMoney, useRecordLinks, PeriodField } from "@/components/cash/shared";
+import { Amount, CASH_BASE, CaseBadge, DepositedBar, Empty, Panel, PanelLink, Segments, agoLabel, dateTime, plural, shortDate, useCashMoney, useRecordLinks } from "@/components/cash/shared";
 import { Button } from "@/components/ui/Button";
 import { LoadError, Skeleton } from "@/components/ui/LoadState";
 import { StatCard } from "@/components/ui/StatCard";
-import { useCashDashboard, usePendingSummary, useTillOverview, type Activity, type Batch, type CaseRow } from "@/lib/api/cashControl";
+import { useCashCases, useCashDashboard, usePendingSummary, useTillOverview, type Activity, type Batch, type CaseRow } from "@/lib/api/cashControl";
 import { periodLabel, periodRange, type PeriodValue } from "@/lib/period";
 import { cn } from "@/lib/utils";
 import { tillManagementEnabled } from "@/lib/features";
@@ -27,13 +29,15 @@ function Overview() {
   const range = periodRange(period);
   const q = useCashDashboard(range.from, range.to);
   const pending = usePendingSummary().pending;
+  const cases = useCashCases({ status: "open" }, 1, 1);
+  const openCases = cases.data?.summary?.counts?.open ?? 0;
   const tills = useTillOverview(tillManagementEnabled);  // the same figure as the Approvals badge, refreshed by every change
   const [monitor, setMonitor] = useState<"pending" | "upcoming" | "overdue">("pending");
   const [explain, setExplain] = useState<Batch | null>(null);
   const [deposit, setDeposit] = useState<string[] | null>(null);
   const d = q.data;
   const k = d?.kpis;
-  if (q.isError) return <LoadError error={q.error} onRetry={() => q.refetch()} />;
+  if (q.isError) return <LoadError title="Could not load the overview" error={q.error} onRetry={() => q.refetch()} />;
 
   const caseRows = (rows: CaseRow[] | undefined, empty: string) => !rows?.length ? <Empty>{empty}</Empty> : (
     <ul className="-mx-4 divide-y divide-border">{rows.map((c) => (
@@ -60,37 +64,29 @@ function Overview() {
   const collected = Number(k?.collected ?? 0);
   const banked = Number(k?.banked ?? 0);
   return (
-    <div className="space-y-5">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <p className="text-xs text-muted">{d ? <>Tracking till cash since {shortDate(d.tracking_from)} · figures come from posted sales and deposits</> : " "}</p>
-        <PeriodField label="Period" value={period} onChange={setPeriod} clearable={false} align="end" className="w-full sm:w-auto" />
+    <>
+      <CashPageHeader title={`${CASH_MODULE_NAME} Overview`} description={d ? `Till cash from the sale until it is deposited · tracking since ${shortDate(d.tracking_from)}` : "Till cash from the sale until it is deposited."}>
+        <PeriodFilter value={period} onChange={setPeriod} label="Dates" clearable={false} />
+      </CashPageHeader>
+
+      {/* Figures: the same six-card row as the Inventory Overview */}
+      <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
+        <StatCard label="Undeposited cash" icon={Wallet} tone={Number(k?.undeposited ?? 0) > 0 ? "warning" : "default"} loading={!k} value={k ? money(k.undeposited) : "—"}
+          hint={k ? (Number(k.undeposited) > 0 ? `In ${plural(k.batches_held, "batch", "batches")} · now` : "Everything is deposited") : undefined} href={`${CASH_BASE}/collections?open=1`} />
+        <StatCard label="Cash collected" icon={Banknote} loading={!k} value={k ? money(k.collected) : "—"} hint={k ? `${plural(k.collections, "cash sale")} · ${periodLabel(period)}` : undefined} href={`${CASH_BASE}/collections`} />
+        <StatCard label="Total deposited" icon={Landmark} loading={!k} value={k ? money(k.banked) : "—"} hint={k ? `${money(k.deposits_today)} today` : undefined} href={`${CASH_BASE}/deposits`} />
+        <StatCard label="Pending approval" icon={ClipboardCheck} tone={pending?.count ? "warning" : "default"} loading={!pending} value={pending ? money(pending.amount) : "—"} hint={pending ? plural(pending.count, "case") : undefined} href={`${CASH_BASE}/undeposited?status=review:pending_review`} />
+        <StatCard label="Retained cash" icon={Archive} loading={!cases.data} value={cases.data ? plural(openCases, "open case") : "—"} hint={k && Number(k.unexplained) > 0 ? `${money(k.unexplained)} not explained` : "Kept in the till with a reason"} href={`${CASH_BASE}/undeposited`} />
+        <StatCard label="Overdue cash" icon={AlarmClock} tone={k?.overdue_count ? "danger" : "default"} loading={!k} value={k ? money(k.overdue) : "—"} hint={k ? `${plural(k.overdue_count, "case")} past the expected date` : undefined} href={`${CASH_BASE}/undeposited?status=overdue`} />
       </div>
 
-      <div className="grid gap-3 lg:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)]">
-        <section className="flex min-w-0 flex-col justify-between gap-4 rounded-xl border border-border bg-card p-5" aria-label="Undeposited cash">
-          {!k ? <Skeleton className="h-28" /> : <>
-            <div className="flex flex-wrap items-start justify-between gap-3">
-              <div>
-                <p className="flex items-center gap-1.5 text-xs font-medium text-muted"><Wallet size={14} aria-hidden />Undeposited cash now</p>
-                <Link href={`${CASH_BASE}/collections?open=1`} className={cn("mt-1 block text-3xl font-extrabold tracking-tight tabular-nums hover:underline", Number(k.undeposited) > 0 ? "text-(--warning)" : "text-(--success)")}>{money(k.undeposited)}</Link>
-                <p className="mt-1 text-xs text-muted">{Number(k.undeposited) > 0 ? `Held in ${plural(k.batches_held, "collection batch", "collection batches")}` : "Every franc collected has been deposited"}</p>
-              </div>
-              {d?.can.deposit && Number(k.undeposited) > 0 && <Button onClick={() => setDeposit([])}><ArrowDownToLine aria-hidden />Deposit cash</Button>}
-            </div>
-            <div>
-              <div className="mb-2 flex flex-wrap justify-between gap-2 text-xs"><span className="text-muted">{periodLabel(period)}</span>
-                <span><span className="text-muted">Collected</span> <span className="font-semibold tabular-nums">{money(collected)}</span> · <span className="text-muted">Deposited</span> <span className="font-semibold tabular-nums">{money(banked)}</span></span></div>
-              <DepositedBar collected={collected} deposited={banked} held={collected - banked} />
-            </div>
-          </>}
-        </section>
-        <div className="grid grid-cols-2 gap-3">
-          <StatCard label="Cash collected" icon={Banknote} loading={!k} value={k ? money(k.collected) : "—"} hint={k ? `${plural(k.collections, "cash sale")} · ${periodLabel(period)}` : undefined} href={`${CASH_BASE}/collections`} />
-          <StatCard label="Pending approval" icon={ClipboardCheck} tone={pending?.count ? "warning" : "default"} loading={!pending} value={pending ? money(pending.amount) : "—"} hint={pending ? plural(pending.count, "case") : undefined} href={`${CASH_BASE}/undeposited?status=review:pending_review`} />
-          <StatCard label="Overdue retained cash" icon={AlarmClock} tone={k?.overdue_count ? "danger" : "default"} loading={!k} value={k ? money(k.overdue) : "—"} hint={k ? `${plural(k.overdue_count, "case")} past the expected date` : undefined} href={`${CASH_BASE}/undeposited?status=overdue`} />
-          <StatCard label="Deposits today" icon={Landmark} loading={!k} value={k ? money(k.deposits_today) : "—"} hint={k ? `${k.deposits_today_count} confirmed` : undefined} href={`${CASH_BASE}/deposits`} />
-        </div>
-      </div>
+      <Panel title="Deposit progress" icon={Wallet} description={periodLabel(period)}
+        action={d?.can.deposit && Number(k?.undeposited ?? 0) > 0 ? <Button onClick={() => setDeposit([])}><ArrowDownToLine aria-hidden />Deposit cash</Button> : undefined}>
+        {!k ? <Skeleton className="h-12" /> : <>
+          <p className="mb-2 text-xs"><span className="text-muted">Collected</span> <span className="font-semibold tabular-nums">{money(collected)}</span> · <span className="text-muted">Deposited</span> <span className="font-semibold tabular-nums">{money(banked)}</span></p>
+          <DepositedBar collected={collected} deposited={banked} held={collected - banked} />
+        </>}
+      </Panel>
 
       {d && d.unexplained.length > 0 && (
         <section className="rounded-xl border border-(--warning)/40 bg-(--warning)/5" aria-label="Cash held without an explanation">
@@ -106,7 +102,7 @@ function Overview() {
       )}
 
       <div className="grid gap-4 xl:grid-cols-2">
-        <Panel title="Branch accountability" description={`Collected and deposited in ${periodLabel(period).toLowerCase()}; held is what is undeposited now`} action={<PanelLink href={`${CASH_BASE}/reports`}>Reports</PanelLink>}>
+        <Panel title="Branch accountability" icon={Building2} description={`Collected and deposited in ${periodLabel(period).toLowerCase()}; held is what is undeposited now`} action={<PanelLink href={`${CASH_BASE}/reports`}>Reports</PanelLink>}>
           {!d ? <Skeleton className="h-32" /> : !d.by_branch.length ? <Empty>No cash collected yet.</Empty> : (
             <ul className="space-y-4">{d.by_branch.map((r) => {
               const c = Number(r.collected), b = Number(r.banked);
@@ -121,7 +117,7 @@ function Overview() {
             })}</ul>)}
         </Panel>
 
-        <Panel title="Retention monitoring" description="Cash still held, and what it is waiting for" action={<PanelLink href={`${CASH_BASE}/undeposited`}>Retained cash</PanelLink>}>
+        <Panel title="Retention monitoring" icon={ShieldCheck} description="Cash still held, and what it is waiting for" action={<PanelLink href={`${CASH_BASE}/undeposited`}>Retained cash</PanelLink>}>
           <Segments label="Monitoring" value={monitor} onChange={setMonitor} items={[
             { value: "pending", label: "Pending review", count: d?.pending.length, tone: "warning" },
             { value: "upcoming", label: "Upcoming", count: d?.upcoming.length },
@@ -133,11 +129,11 @@ function Overview() {
       </div>
 
       <div className="grid gap-4 xl:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)]">
-        <Panel title="Recent activity" description="Collections, deposits, review decisions and cash counts" flush>
+        <Panel title="Recent activity" icon={ActivityIcon} description="Collections, deposits, review decisions and cash counts" flush>
           {!d ? <div className="px-4 pb-4"><Skeleton className="h-40" /></div> : !d.activity.length ? <div className="px-4 pb-4"><Empty>Nothing has happened yet.</Empty></div>
             : <ul className="divide-y divide-border border-t border-border">{d.activity.map(activityRow)}</ul>}
         </Panel>
-        {tillManagementEnabled && <Panel title="Active tills" description={tills.data ? `${money(tills.data.kpis.cash_in_tills)} expected in ${plural(tills.data.kpis.open_tills, "open till")}` : undefined}
+        {tillManagementEnabled && <Panel title="Active tills" icon={Banknote} description={tills.data ? `${money(tills.data.kpis.cash_in_tills)} expected in ${plural(tills.data.kpis.open_tills, "open till")}` : undefined}
           action={<PanelLink href={`${CASH_BASE}/tills`}>Till Management</PanelLink>} flush>
           {!tills.data ? <div className="px-4 pb-4"><Skeleton className="h-40" /></div> : !tills.data.open.length ? <div className="px-4 pb-4"><Empty>No till is open right now.</Empty></div> : (
             <ul className="divide-y divide-border border-t border-border">{tills.data.open.slice(0, 8).map((t) => (
@@ -152,6 +148,6 @@ function Overview() {
 
       <ExplainDrawer batch={explain} onClose={() => setExplain(null)} onDone={(c) => links.openCase(c.id)} />
       <DepositDrawer open={deposit !== null} onClose={() => setDeposit(null)} initialBatches={deposit ?? []} onDone={(dep) => links.openDeposit(dep.id)} />
-    </div>
+    </>
   );
 }

@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useState, type ReactNode } from "react";
-import { ChevronRight, Download, Printer } from "lucide-react";
+import { ChevronRight, Download, Printer, type LucideIcon } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 import { PeriodFilter } from "@/components/ui/PeriodFilter";
 import { SearchSelect } from "@/components/ui/SearchSelect";
@@ -106,15 +106,20 @@ export function useRecordLinks() {
 
 // ── Layout pieces ────────────────────────────────────────────────────────────
 
-export function Panel({ title, description, action, children, className, flush }: {
-  title: string; description?: string; action?: ReactNode; children: ReactNode; className?: string; flush?: boolean;
+/** A titled card, the same as Inventory's overview cards: an icon tile and title, an optional line under it, an action on the right. */
+export function Panel({ title, description, action, children, className, flush, icon: Icon }: {
+  title: string; description?: string; action?: ReactNode; children: ReactNode; className?: string; flush?: boolean; icon?: LucideIcon;
 }) {
   return (
-    <section className={cn("min-w-0 rounded-xl border border-border bg-card", className)}>
-      <header className="flex flex-wrap items-start justify-between gap-3 px-4 pt-4 pb-3">
-        <div className="min-w-0"><h2 className="pesaa-card-title">{title}</h2>{description && <p className="mt-0.5 text-xs text-muted">{description}</p>}</div>{action}
+    <section aria-label={title} className={cn("flex min-w-0 flex-col rounded-xl border border-border bg-card", className)}>
+      <header className="flex flex-wrap items-start justify-between gap-3 px-4 pt-4 pb-3 md:px-5">
+        <div className="flex min-w-0 items-start gap-2">
+          {Icon && <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-accent"><Icon size={17} aria-hidden /></span>}
+          <div className="min-w-0"><h2 className="pesaa-card-title text-foreground">{title}</h2>{description && <p className="mt-0.5 text-xs text-muted">{description}</p>}</div>
+        </div>
+        {action}
       </header>
-      <div className={flush ? "" : "px-4 pb-4"}>{children}</div>
+      <div className={cn("flex-1", flush ? "" : "px-4 pb-4 md:px-5")}>{children}</div>
     </section>
   );
 }

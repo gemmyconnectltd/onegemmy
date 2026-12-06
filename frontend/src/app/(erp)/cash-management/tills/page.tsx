@@ -1,5 +1,6 @@
 "use client";
 
+import { CashPageHeader } from "@/components/cash/PageHeader";
 import { Suspense, useState } from "react";
 import { AlertTriangle, ArrowRightLeft, ClipboardCheck, Lock, Plus, ScanLine, Wallet } from "lucide-react";
 import { AckBadge, AcknowledgeDrawer, OpenTillDrawer, TillBadge } from "@/components/cash/TillDrawers";
@@ -39,6 +40,8 @@ function Tills() {
   if (overview.isError) return <LoadError error={overview.error} onRetry={() => overview.refetch()} />;
   const rows = list.data?.items ?? [];
   return (
+    <>
+    <CashPageHeader title="Till Management" description="Open tills, cash in and out, handovers and closings." />
     <div className="space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <p className="text-xs text-muted">A till session explains who held the cash: it posts nothing, the books stay as the sales, expenses and deposits recorded them.</p>
@@ -104,5 +107,6 @@ function Tills() {
       <OpenTillDrawer open={opening} onClose={() => setOpening(false)} onDone={(t) => links.openTill(t.id)} />
       <AcknowledgeDrawer move={ack} onClose={() => setAck(null)} />
     </div>
+    </>
   );
 }

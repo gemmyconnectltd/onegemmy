@@ -1,5 +1,6 @@
 "use client";
 
+import { CashPageHeader } from "@/components/cash/PageHeader";
 import { Suspense, useState } from "react";
 import { AckBadge, TillBadge } from "@/components/cash/TillDrawers";
 import { Amount, Badge, CardList, DepositBadge, Empty, Panel, RecordCard, Segments, shortDate, todayISO, useCashMoney, useRecordLinks } from "@/components/cash/shared";
@@ -25,11 +26,14 @@ type View = "tills" | "handovers" | "counts";
 function Workspace() {
   const [view, setView] = useState<View>("tills");
   return (
+    <>
+    <CashPageHeader title="Reconciliation" description="Cash counts and till closings against the books." />
     <div className="space-y-5">
       <Segments label="Reconcile" value={view} onChange={setView} items={[
         { value: "tills", label: "Till closings" }, { value: "handovers", label: "Cash handovers" }, { value: "counts", label: "Cash counts against the books" }]} />
       {view === "tills" ? <TillClosings /> : view === "handovers" ? <Handovers /> : <Reconcile />}
     </div>
+    </>
   );
 }
 

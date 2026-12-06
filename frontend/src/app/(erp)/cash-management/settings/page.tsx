@@ -1,5 +1,6 @@
 "use client";
 
+import { CashPageHeader } from "@/components/cash/PageHeader";
 import { useState } from "react";
 import { shortDate } from "@/components/cash/shared";
 import { Field, Input } from "@/components/ui/Form";
@@ -51,7 +52,9 @@ function PolicyForm({ initial, reasons }: { initial: Policy; reasons: { value: R
     } catch (e) { setError(apiErrorMessage(e)); }
   };
   return (
-    <form className="max-w-3xl space-y-4" onSubmit={(e) => { e.preventDefault(); void submit(); }} aria-label="Retention policy">
+    <>
+    <CashPageHeader title="Settings" description="The retention policy: when retained cash needs a manager, deadlines and aging bands." deposit={false} />
+    <form className="space-y-4" onSubmit={(e) => { e.preventDefault(); void submit(); }} aria-label="Retention policy">
       <FormErrorSummary errors={error || (!bandsOk ? "Aging bands must be increasing whole numbers of days, e.g. 1, 3, 7, 14" : null)} />
       <FormSection title="Approval" description="When retained cash needs a manager, and how far a manager can go.">
         <MoneyField label="Review cash held from" currency={currency} value={p.approval_threshold} onChange={(v) => set({ approval_threshold: v })}
@@ -99,5 +102,6 @@ function PolicyForm({ initial, reasons }: { initial: Policy; reasons: { value: R
       {saved && <p role="status" className="text-sm font-semibold text-(--success)">Retention policy saved.</p>}
       <FormActions submitLabel="Save policy" busy={save.isPending} disabled={!bandsOk} sticky />
     </form>
+    </>
   );
 }

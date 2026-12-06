@@ -1,5 +1,6 @@
 "use client";
 
+import { CashPageHeader } from "@/components/cash/PageHeader";
 import { Suspense, useState, type ReactNode } from "react";
 import { useSearchParams } from "next/navigation";
 import { Amount, CaseBadge, DepositBadge, Empty, FilterBar, PersonPicker, ReportActions, dateTime, progressLabel, reviewLabel, shortDate, useCashMoney, useRecordLinks, type Column, PeriodField } from "@/components/cash/shared";
@@ -232,6 +233,8 @@ function Reports() {
   }
 
   return (
+    <>
+    <CashPageHeader title="Reports" description="Cash collected, deposited and still held, with totals, export and print." />
     <div className="grid items-start gap-5 lg:grid-cols-[240px_minmax(0,1fr)]">
       <nav aria-label="Reports" className="hidden rounded-xl border border-border bg-card p-1.5 lg:block">
         {KINDS.map((k) => (
@@ -258,5 +261,6 @@ function Reports() {
         {q.isError ? <LoadError error={q.error} onRetry={() => q.refetch()} /> : !data ? <div className="space-y-3"><Skeleton className="h-20" /><Skeleton className="h-48" /></div> : <>{figures}{table}</>}
       </div>
     </div>
+    </>
   );
 }

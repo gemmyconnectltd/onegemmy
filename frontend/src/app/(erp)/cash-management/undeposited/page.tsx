@@ -1,5 +1,7 @@
 "use client";
 
+import { CashPageHeader } from "@/components/cash/PageHeader";
+import { tillManagementEnabled } from "@/lib/features";
 import { Suspense, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { Amount, Badge, CardList, CaseBadge, ProgressBadge, ReviewBadge, FilterBar, PersonPicker, RecordCard, Segments, daysLabel, shortDate, useCashMoney, useRecordLinks } from "@/components/cash/shared";
@@ -40,6 +42,8 @@ function Retained() {
   const rows = q.data?.items ?? [];
   const total = rows.reduce((s, c) => s + Number(c.outstanding), 0);
   return (
+    <>
+    <CashPageHeader title={tillManagementEnabled ? "Undeposited Funds" : "Retained Cash"} description="Cash kept in the till: why, until when, who reviews it and what happens next." />
     <div className="space-y-4">
       <Segments label="Status" value={status} onChange={(v) => reset(() => setStatus(v))}
         items={GROUPS.map((g) => ({ value: g.value, label: g.label, count: counts[g.value || "all"] ?? 0, tone: "tone" in g ? g.tone : undefined }))} />
@@ -59,7 +63,8 @@ function Retained() {
             subtitle={`${c.reason_label} · expected ${shortDate(c.expected_date)}`} meta={c.next_action ? <span className="text-xs font-semibold text-accent">{c.next_action}</span> : undefined}
             amount={<Amount value={c.outstanding} tone={c.overdue ? "overdue" : "held"} />} status={<CaseBadge c={c} />} />))}
         </CardList>
-        <TableWrap className="hidden sm:block">
+        <div className="sm:overflow-hidden sm:rounded-xl sm:border sm:border-border sm:bg-card">
+<TableWrap className="hidden rounded-none border-0 sm:block">
           <table>
             <thead><tr><th>Case</th><th>Branch</th><th>Cashier</th><th className="text-right">Retained</th><th className="text-right">Still held</th><th>Reason</th><th>Expected</th><th className="text-right">Age</th><th>Review</th><th>Deposit progress</th><th>Next action</th></tr></thead>
             <tbody>{rows.map((c) => (
@@ -75,8 +80,10 @@ function Retained() {
                 <td className="text-xs">{c.next_action ? <span className="font-semibold text-accent">{c.next_action}</span> : <span className="text-muted">Nothing waiting</span>}</td></tr>))}</tbody>
           </table>
         </TableWrap>
-        <Pagination page={page} pageSize={pageSize} total={q.data?.total ?? 0} onPageChange={setPage} onPageSizeChange={(n) => reset(() => setPageSize(n))} itemLabel="cases" className="rounded-xl border border-border bg-card" />
+        <Pagination page={page} pageSize={pageSize} total={q.data?.total ?? 0} onPageChange={setPage} onPageSizeChange={(n) => reset(() => setPageSize(n))} itemLabel="cases" className="rounded-xl border border-border bg-card sm:rounded-none sm:border-0 sm:border-t" />
+</div>
       </>}
     </div>
+    </>
   );
 }

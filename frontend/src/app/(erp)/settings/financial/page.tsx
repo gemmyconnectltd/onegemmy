@@ -220,7 +220,7 @@ export default function FinancialSettingsPage() {
 
   const group = (title: string, children: ReactNode) => <section className="space-y-3"><h2 className="text-[11px] font-semibold uppercase tracking-wider text-muted">{title}</h2>{children}</section>;
   return (
-    <div className="mx-auto max-w-4xl space-y-8">
+    <div className="min-w-0 space-y-8">
       {group("Currency, tax and time", <>
         <FinancialSettings color={brandColor} />
       <SettingsCard title="VAT" description="Registration, pricing and how VAT is charged on sales." icon={ReceiptText}>

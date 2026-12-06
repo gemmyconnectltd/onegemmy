@@ -1,5 +1,6 @@
 "use client";
 
+import { CashPageHeader } from "@/components/cash/PageHeader";
 import { Suspense, useState } from "react";
 import { CaseView } from "@/components/cash/RecordDrawers";
 import { AcknowledgeDrawer, TillBadge, TillView } from "@/components/cash/TillDrawers";
@@ -58,6 +59,8 @@ function Approvals() {
   );
 
   return (
+    <>
+    <CashPageHeader title="Approvals" description="Retained cash and deposits waiting for a decision from you." />
     <div className="space-y-4">
       {!d ? <Skeleton className="h-9 w-80" /> : <Segments label="Queue" value={active} onChange={(v) => { setQueue(v); setSelected(null); }} items={queues} />}
       {!d ? <Skeleton className="h-64" /> : active === "acks" ? (
@@ -114,5 +117,6 @@ function Approvals() {
       )}
       <AcknowledgeDrawer move={ack} onClose={() => setAck(null)} />
     </div>
+    </>
   );
 }

@@ -1,5 +1,6 @@
 "use client";
 
+import { CashPageHeader } from "@/components/cash/PageHeader";
 import { Suspense, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { DepositDrawer } from "@/components/cash/DepositDrawer";
@@ -49,6 +50,8 @@ function Register() {
   const showBatch = (key: string) => reset(() => { setBatch(key); setView("receipts"); setPeriod({ key: "all" }); });
 
   return (
+    <>
+    <CashPageHeader title="Cash Collections" description="Every cash sale from the till, grouped per cashier and business day, until it is deposited." />
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <Segments label="Show" value={view} onChange={setView} items={[{ value: "batches", label: "By batch" }, { value: "receipts", label: "By receipt" }]} />
@@ -80,7 +83,8 @@ function Register() {
               <RecordCard key={r.id} onClick={() => links.openCollection(r.id)} title={r.sale} subtitle={`${r.cashier ?? "—"} · ${dateTime(r.paid_at)}`}
                 amount={<Amount value={r.available} tone="held" />} status={<CollectionBadge status={r.status} />} />))}
             </CardList>
-            <TableWrap className="hidden sm:block">
+            <div className="sm:overflow-hidden sm:rounded-xl sm:border sm:border-border sm:bg-card">
+<TableWrap className="hidden rounded-none border-0 sm:block">
               <table>
                 <thead><tr><th>Receipt</th><th>Sale</th><th>Collected at</th><th>Branch</th><th>Cashier</th><th className="text-right">Cash</th><th className="text-right">Deposited</th><th className="text-right">Available</th><th>Status</th></tr></thead>
                 <tbody>{receipts.data.items.map((r) => (
@@ -91,7 +95,8 @@ function Register() {
                     <td className="text-right"><Amount value={r.available} tone="held" /></td><td><CollectionBadge status={r.status} /></td></tr>))}</tbody>
               </table>
             </TableWrap>
-            <Pagination page={page} pageSize={pageSize} total={receipts.data.total} onPageChange={setPage} onPageSizeChange={(n) => reset(() => setPageSize(n))} itemLabel="cash receipts" className="rounded-xl border border-border bg-card" />
+            <Pagination page={page} pageSize={pageSize} total={receipts.data.total} onPageChange={setPage} onPageSizeChange={(n) => reset(() => setPageSize(n))} itemLabel="cash receipts" className="rounded-xl border border-border bg-card sm:rounded-none sm:border-0 sm:border-t" />
+</div>
           </>}
         </>
       ) : (
@@ -130,5 +135,6 @@ function Register() {
       <ExplainDrawer batch={explain} onClose={() => setExplain(null)} onDone={(c) => links.openCase(c.id)} />
       <DepositDrawer open={deposit !== null} onClose={() => setDeposit(null)} initialBatches={deposit ?? []} onDone={(d) => links.openDeposit(d.id)} />
     </div>
+    </>
   );
 }
