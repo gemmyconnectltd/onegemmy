@@ -9,6 +9,7 @@ import {
   CheckCircle, XCircle, Building2, Layers,
   Plus, Trash2, X, 
   AlertTriangle, Crown, Power,
+  KeyRound,
 } from "lucide-react";
 import { PageLoader } from "@/components/ui/PageLoader";
 import { Toggle } from "@/components/ui/Toggle";
@@ -29,6 +30,7 @@ import { useBulkSelection } from "@/lib/useBulkSelection";
 import FeaturesPanel from "./FeaturesPanel";
 import UserFeatureAccess from "./UserFeatureAccess";
 import InviteBusinessUser from "./InviteBusinessUser";
+import { TransferOwnershipDrawer } from "./TransferOwnership";
 import { RolesManager } from "./RolesManager";
 import { Button } from "@/components/ui/Button";
 import { BusinessShell, SubTabs } from "@/components/business/BusinessShell";
@@ -79,6 +81,7 @@ function TenantDetailPageInner() {
   const [usersSub, setUsersSub] = useState<"users" | "departments" | "roles">("users");
   const [editForm, setEditForm] = useState<BusinessProfileDraft | null>(null);
   const [showInvite, setShowInvite] = useState(false);
+  const [transferOpen, setTransferOpen] = useState(false);
   const [showAddDept, setShowAddDept] = useState(false);
   const [showAddBranch, setShowAddBranch] = useState(false);
 
@@ -349,6 +352,7 @@ function TenantDetailPageInner() {
           <Button variant="primary" type="button" onClick={openInvite}><UserPlus size={14} /> Invite User</Button>
           <ActionMenu label="More actions" items={[
             { label: "Edit business profile", icon: <Building2 size={14} />, onSelect: openEditProfile },
+            { label: "Transfer ownership…", disabled: !!tenant.archived_at, icon: <KeyRound size={14} />, onSelect: () => setTransferOpen(true) },
             { label: tenant.is_active ? "Suspend business…" : "Activate business", disabled: !!tenant.archived_at, icon: <Power size={14} />, danger: tenant.is_active, onSelect: toggleStatus },
           ]} />
         </>
@@ -542,6 +546,7 @@ function TenantDetailPageInner() {
       {/* Change plan drawer */}
       {/* Invite drawer */}
       <InviteBusinessUser tenantId={id} open={showInvite} onClose={() => setShowInvite(false)} />
+      {transferOpen && <TransferOwnershipDrawer tenant={tenant} users={users} onClose={() => setTransferOpen(false)} onDone={(text) => setNotice({ kind: "success", text })} />}
 
       {/* Add department drawer */}
       <Drawer open={showAddDept} onClose={() => setShowAddDept(false)} title="Add Department" description={`Create a department in ${tenant.name}`}>

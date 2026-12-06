@@ -296,6 +296,8 @@ export const useUsageTenant = (id: string, opts?: QueryOpts) =>
   useQ(["admin", "usage", "tenant", id], () => adminApi.usageTenant(id), (r) => r.data, opts);
 
 const OPS = [["admin", "tenant-ops"]] as unknown as unknown[][];
+export const useTenantOwnership = (id: string, opts?: QueryOpts) => useQ(["admin", "tenant-ops", "ownership", id], () => adminApi.ownership(id), (r) => r.data, opts);
+export const useTransferOwnership = mutation(({ id, body }: { id: string; body: Parameters<typeof adminApi.transferOwnership>[1] }) => adminApi.transferOwnership(id, body), [...OPS, [...TENANTS], ["admin", "users"]]);
 export const useTenantNotifications = (id: string, opts?: QueryOpts) => useQ(["admin", "tenant-ops", "notifications", id], () => adminApi.notifications(id), (r) => r.data, opts);
 export const useSendTenantNotification = mutation(({ id, body }: { id: string; body: Parameters<typeof adminApi.sendNotification>[1] }) => adminApi.sendNotification(id, body), OPS);
 export const useTenantExports = (id: string, opts?: QueryOpts) => useQ(["admin", "tenant-ops", "exports", id], () => adminApi.exports(id), (r) => r.data, opts);

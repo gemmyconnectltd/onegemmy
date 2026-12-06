@@ -15,6 +15,8 @@ export interface AdminTenantUsage {
 export interface AdminTenant {
   id: string;
   name: string;
+  /** The business's own contact email (receipts, invoices). */
+  email?: string | null;
   slug: string;
   is_active: boolean;
   archived_at?: string | null;
@@ -242,6 +244,21 @@ export interface ExportInput { categories: string[]; fmt: "csv" | "xlsx" | "zip"
 export interface ExportRecord { id: string; categories: string[]; format: string; requested_by: string | null; created_at: string; downloads: number; last_downloaded_at: string | null }
 export interface ArchiveRequest { id: string; status: "pending" | "executed" | "rejected" | "cancelled"; reason: string; requested_by_id: string | null; requested_by: string | null; created_at: string; decided_at: string | null; decision_note: string | null; checks: { warnings?: string[]; completed_orders?: number; last_export_at?: string | null } }
 export interface ArchiveOverview { archived_at: string | null; requests: ArchiveRequest[] }
+
+export interface OwnerPerson { id: string; full_name: string; email: string; is_active: boolean; last_login: string | null }
+export interface TenantOwnership {
+  owners: OwnerPerson[];
+  history: { at: string | null; by: string | null; from_email: string | null; to_email: string | null; new_account: boolean; previous_owner: "admin" | "deactivated" | null; reason: string | null }[];
+}
+export interface OwnershipTransferInput {
+  new_owner_email: string; new_owner_name?: string; from_user_id?: string; previous_owner: "admin" | "deactivate";
+  update_business_email: boolean; reason: string; confirm_name: string; notify: boolean;
+}
+export interface OwnershipTransferResult {
+  owner: OwnerPerson & { new_account: boolean };
+  previous_owner: { email: string; now: "admin" | "deactivated" } | null;
+  emailed: { new_owner: boolean; previous_owner: boolean };
+}
 
 export interface AdminUser {
   id: string;
@@ -755,6 +772,10 @@ export const adminApi = {
     request<SingleResponse<AdminTenant>>(`${B}/tenants/${id}`, { method: "PATCH", body: JSON.stringify(data) }),
   suspendTenant: (id: string, body: { reason: string; confirm_name: string; notify_owner: boolean }) =>
     request<SingleResponse<{ notified_owner: boolean }>>(`${B}/tenants/${id}/suspend`, { method: "POST", body: JSON.stringify(body) }),
+  ownership: (id: string) =>
+    request<SingleResponse<TenantOwnership>>(`${B}/tenants/${id}/ownership`),
+  transferOwnership: (id: string, body: OwnershipTransferInput) =>
+    request<SingleResponse<OwnershipTransferResult>>(`${B}/tenants/${id}/transfer-ownership`, { method: "POST", body: JSON.stringify(body) }),
   activateTenant: (id: string, note = "") =>
     request<SingleResponse<unknown>>(`${B}/tenants/${id}/activate`, { method: "POST", body: JSON.stringify({ note }) }),
   sendNotification: (id: string, body: NotificationInput) =>

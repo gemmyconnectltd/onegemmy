@@ -11,6 +11,7 @@ import { Input, Select, Textarea } from "@/components/ui/Form";
 import { fmtDateTime } from "@/lib/date";
 import { tenantStatusLabel } from "@/lib/api/admin";
 import { Card } from "./TenantPanels";
+import { OwnershipCard } from "./TransferOwnership";
 
 const message = (e: unknown, fallback: string) => (e as { detail?: string })?.detail ?? (e instanceof Error ? e.message : fallback);
 function Result({ kind, children }: { kind: "ok" | "error"; children: ReactNode }) {
@@ -22,6 +23,7 @@ const when = (v: string | null | undefined) => (v ? fmtDateTime(v) : "—");
 export function OperationsPanel({ tenant, users }: { tenant: AdminTenant; users: AdminUser[] }) {
   return (
     <div className="space-y-4">
+      <OwnershipCard tenant={tenant} users={users} />
       <AccessCard tenant={tenant} />
       <NotificationCard tenant={tenant} users={users} />
       <ExportCard tenant={tenant} />
