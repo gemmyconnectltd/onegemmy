@@ -17,6 +17,7 @@ from zoneinfo import ZoneInfo
 from sqlalchemy import Date, String, and_, cast, extract, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.cost_visibility import at_cost
 from app.core.exceptions import ForbiddenError, ValidationError
 from app.modules.reporting.service.breakdowns import (
     _branch_quantities,
@@ -140,7 +141,7 @@ async def _stock(db: AsyncSession, user: User, tenant: Tenant, branches: list[uu
     else:
         names = dict((await db.execute(select(Product.id, Product.name).where(*active))).all())
         out_names = sorted(names[i] for i in names if scoped.get(i, 0) <= 0)[:2]
-    return {"value": s["valuation"], "products": s["products"], "out": s["out_of_stock"], "low": s["low_stock"], "out_names": list(out_names)}
+    return {"value": at_cost(s["valuation"]), "products": s["products"], "out": s["out_of_stock"], "low": s["low_stock"], "out_names": list(out_names)}
 
 
 async def money_position(db: AsyncSession, user: User, branch_id: uuid.UUID | None) -> dict:

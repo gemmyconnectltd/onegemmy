@@ -232,7 +232,9 @@ async def _apply(db: AsyncSession, user: Any, product: Product, changes: list[An
                 raise ValidationError(f"Price for {branch.name} must be more than {_money(currency, Decimal(0))}. Leave it empty to use the default price.")
             cost = Decimal(str(product.cost)).quantize(Decimal("0.01"))
             if price < cost:
-                raise ValidationError(f"Price for {branch.name} ({_money(currency, price)}) is below cost ({_money(currency, cost)}).")
+                from app.core.cost_visibility import hiding_costs
+                shown = "" if hiding_costs() else f" ({_money(currency, cost)})"  # the cost itself only for people who may see it
+                raise ValidationError(f"Price for {branch.name} ({_money(currency, price)}) is below cost{shown}.")
             if price == Decimal(str(product.price)).quantize(Decimal("0.01")):
                 price = None  # the same as the default: follow the default instead of copying it
         before = (row.is_available, row.price) if row is not None else (True, None)

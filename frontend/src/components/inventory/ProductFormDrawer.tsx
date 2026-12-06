@@ -9,6 +9,7 @@ import { checkProductRow } from "@/lib/importValues";
 import { useCategories, useBrands, useUnits, useProductVatSummary } from "@/lib/api/hooks";
 import { PRODUCT_VAT_OPTIONS, type ProductVatTreatment } from "@/lib/api/inventory";
 import { resolveUploadUrl } from "@/lib/api/client";
+import { useCanSeeCost } from "@/lib/costVisibility";
 import { useStockPlaces, applyStockChange, type StockPlace } from "./RestockDrawer";
 
 /** Neighbouring branches alternate tints so each branch's warehouses read as one group. Only brand and neutral tints:
@@ -106,10 +107,10 @@ function toForm(initial?: ProductFormValues | null) {
   };
 }
 
-function isValid(f: Record<string, string>) {
+function isValid(f: Record<string, string>, costAsked = true) {
   // Zero-rated, exempt and out-of-scope products need the reason (legal basis), as the server requires.
   const vatOk = !f.vatTreatment || f.vatTreatment === "standard" || !!f.vatReason?.trim();
-  return f.name.trim() && f.price.trim() && f.cost.trim() && f.stock.trim() && f.minStock.trim() && vatOk;
+  return f.name.trim() && f.price.trim() && (!costAsked || f.cost.trim()) && f.stock.trim() && f.minStock.trim() && vatOk;
 }
 
 function parseForm(f: Record<string, string>): ProductFormValues {
@@ -138,6 +139,9 @@ function parseForm(f: Record<string, string>): ProductFormValues {
 
 function SingleForm({ initial, onClose, onSubmit, color, stockNote, minStockLabel, stockProductId }: { initial?: ProductFormValues | null; onClose: () => void; onSubmit: (v: ProductFormValues, imageFile?: File) => Promise<void>; color?: string; stockNote?: string; minStockLabel?: string; stockProductId?: string }) {
   const vatSummary = useProductVatSummary();
+  // Without "See cost prices" the purchase price can be entered for a new product but isn't shown again, and an edit leaves it as it is.
+  const seeCost = useCanSeeCost();
+  const askCost = seeCost || !initial;
   const canClassify = vatSummary.data?.can_classify ?? false;
   const [form, setForm] = useState(() => toForm(initial));
   const [submitting, setSubmitting] = useState(false);
@@ -145,7 +149,7 @@ function SingleForm({ initial, onClose, onSubmit, color, stockNote, minStockLabe
   const [imageFile, setImageFile] = useState<File | null>(null);
   const [imagePreview, setImagePreview] = useState<string | null>(() => resolveUploadUrl(initial?.image_url));
   const imageInputRef = useRef<HTMLInputElement>(null);
-  const validBase = Boolean(isValid(form));
+  const validBase = Boolean(isValid(form, askCost));
   const set = (k: string, v: string) => setForm((f) => ({ ...f, [k]: v }));
 
   // Editing stock in place. With warehouses every warehouse on offer gets its own count box (grouped by branch, each branch
@@ -318,10 +322,10 @@ function SingleForm({ initial, onClose, onSubmit, color, stockNote, minStockLabe
             </Select>
           </Field>
         </div>
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-          <Field label="Purchase price" required>
+        <div className={`grid grid-cols-1 gap-3 ${askCost ? "sm:grid-cols-2" : ""}`}>
+          {askCost && <Field label="Purchase price" required hint={seeCost ? undefined : "Only the owner and people allowed to see cost prices can see it after saving."}>
             <Input type="number" min="0" value={form.cost} onChange={(e) => set("cost", e.target.value)} placeholder="0" className="font-mono" />
-          </Field>
+          </Field>}
           <Field label="Selling price" required>
             <Input type="number" min="0" value={form.price} onChange={(e) => set("price", e.target.value)} placeholder="0" className="font-mono" />
           </Field>

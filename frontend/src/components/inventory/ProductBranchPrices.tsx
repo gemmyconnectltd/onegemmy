@@ -8,6 +8,7 @@ import { TableScroll } from "@/components/ui/TableScroll";
 import { TableState } from "@/components/ui/TableState";
 import { Toggle } from "@/components/ui/Toggle";
 import { useProductBranches, useUpdateProductBranches } from "@/lib/api/hooks";
+import { useCanSeeCost } from "@/lib/costVisibility";
 import type { ApiBranchSetting } from "@/lib/api";
 
 type Draft = Record<string, { is_available: boolean; price: string }>;
@@ -20,6 +21,7 @@ const fromRow = (r: ApiBranchSetting) => ({ is_available: r.is_available, price:
 export function ProductBranchPrices({ productId, fmt, vatRate = 0 }: { productId: string; fmt: (n: number) => string; vatRate?: number }) {
   const query = useProductBranches(productId);
   const save = useUpdateProductBranches();
+  const seeCost = useCanSeeCost();  // cost and margins: owners, administrators and "See cost prices"
   const data = query.data;
   const [draft, setDraft] = useState<Draft>({});
   const [problem, setProblem] = useState<string | null>(null);
@@ -63,13 +65,13 @@ export function ProductBranchPrices({ productId, fmt, vatRate = 0 }: { productId
     <div className="space-y-4">
       <div className="flex flex-wrap items-center gap-x-6 gap-y-2 rounded-xl border border-border bg-card p-4">
         <div><p className="text-xs text-muted">Default price</p><p className="mt-1 text-lg font-semibold tabular-nums">{fmt(data.default_price)}</p></div>
-        <div><p className="text-xs text-muted">Cost</p><p className="mt-1 text-sm font-medium tabular-nums">{fmt(data.cost)}</p></div>
-        <p className="min-w-[220px] flex-1 text-sm text-muted">A branch with no price of its own sells at the default. Change the default with “Edit product” and those branches follow it. Margins are worked out without VAT.</p>
+        {seeCost && <div><p className="text-xs text-muted">Cost</p><p className="mt-1 text-sm font-medium tabular-nums">{fmt(data.cost)}</p></div>}
+        <p className="min-w-[220px] flex-1 text-sm text-muted">A branch with no price of its own sells at the default. Change the default with “Edit product” and those branches follow it.{seeCost ? " Margins are worked out without VAT." : ""}</p>
       </div>
       <div className="rounded-xl border border-border bg-card">
         <TableScroll label="Branches and prices">
           <table className="w-full min-w-[640px] text-left text-sm">
-            <thead className="text-xs text-muted"><tr><th className="px-4 py-2.5 font-medium">Branch</th><th className="px-4 py-2.5 font-medium">Selling price</th><th className="px-4 py-2.5 text-right font-medium">Margin (excl. VAT)</th><th className="px-4 py-2.5 font-medium">Hidden</th></tr></thead>
+            <thead className="text-xs text-muted"><tr><th className="px-4 py-2.5 font-medium">Branch</th><th className="px-4 py-2.5 font-medium">Selling price</th>{seeCost && <th className="px-4 py-2.5 text-right font-medium">Margin (excl. VAT)</th>}<th className="px-4 py-2.5 font-medium">Hidden</th></tr></thead>
             <tbody className="divide-y divide-border">{data.branches.map((r) => {
               const d = draft[r.branch_id] ?? fromRow(r);
               const own = d.price.trim() !== "";
@@ -93,7 +95,7 @@ export function ProductBranchPrices({ productId, fmt, vatRate = 0 }: { productId
                       </div>
                     )}
                   </td>
-                  <td className={`px-4 py-3 text-right tabular-nums ${margin != null && margin < 0 ? "text-destructive" : "text-muted"}`}>{margin == null ? "—" : `${margin.toFixed(1)}%`}</td>
+                  {seeCost && <td className={`px-4 py-3 text-right tabular-nums ${margin != null && margin < 0 ? "text-destructive" : "text-muted"}`}>{margin == null ? "—" : `${margin.toFixed(1)}%`}</td>}
                   <td className="px-4 py-3">
                     <div className="flex items-center gap-2">
                       <Toggle checked={!d.is_available} onChange={(hidden) => set(r, { is_available: !hidden })} disabled={!editable} size="sm" label={`Hide ${data.name} in ${r.branch_name}`} />

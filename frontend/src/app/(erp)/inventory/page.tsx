@@ -32,6 +32,7 @@ import { axisAmount } from "@/lib/overview";
 import { periodFromQuery, periodRange, toISODate, type PeriodValue } from "@/lib/period";
 import { confirmWorkspaceChange } from "@/lib/unsavedChanges";
 import { cn } from "@/lib/utils";
+import { useCanSeeCost } from "@/lib/costVisibility";
 
 /**
  * Inventory Overview: how much stock there is and what it is worth, which branches hold it, what is running low, what is moving,
@@ -77,15 +78,16 @@ function BranchPicker() {
 
 // ── Stock value trend ────────────────────────────────────────────────────────
 
-function Trend({ t, money, c }: { t: NonNullable<InventoryOverview["trend"]>; money: (n: number) => string; c: ChartPalette }) {
-  const [metric, setMetric] = useState<"value" | "units">("value");
+function Trend({ t, money, c, seeCost }: { t: NonNullable<InventoryOverview["trend"]>; money: (n: number) => string; c: ChartPalette; seeCost: boolean }) {
+  const [chosen, setMetric] = useState<"value" | "units">("value");
+  const metric = seeCost ? chosen : "units";  // the value is at cost: units only without "See cost prices"
   const fmt = metric === "value" ? money : (n: number) => n.toLocaleString();
   const label = (iso: string) => (t.grain === "month" ? SHORT(iso, { month: "short", year: "2-digit" }) : SHORT(iso));
   const data = t.points.map((p) => ({ label: label(p.date), current: metric === "value" ? p.value : p.units, previous: metric === "value" ? p.previous_value : p.previous_units }));
   const end = metric === "value" ? t.end.value : t.end.units;
   return (
-    <Card title="Stock value trend" icon={Wallet} className="h-full"
-      action={<div role="group" aria-label="Show" className="inline-flex rounded-lg border border-border bg-surface p-0.5">
+    <Card title={seeCost ? "Stock value trend" : "Stock trend"} icon={Wallet} className="h-full"
+      action={seeCost && <div role="group" aria-label="Show" className="inline-flex rounded-lg border border-border bg-surface p-0.5">
         {(["value", "units"] as const).map((m) => <button key={m} type="button" aria-pressed={metric === m} onClick={() => setMetric(m)}
           className={cn("h-7 rounded-md px-2.5 text-xs font-medium", metric === m ? "bg-card text-accent shadow-sm ring-1 ring-border" : "text-muted hover:text-foreground")}>{m === "value" ? "Value" : "Units"}</button>)}
       </div>}>
@@ -187,19 +189,19 @@ function Attention({ items }: { items: InventoryOverview["alerts"] }) {
 
 const STATUS: Record<string, [string, string]> = { ok: ["In stock", "pesaa-badge-success"], low: ["Low stock", "pesaa-badge-warning"], out: ["Out of stock", "pesaa-badge-error"] };
 
-function TopProducts({ rows, money }: { rows: InventoryOverview["top"]; money: (n: number) => string }) {
+function TopProducts({ rows, money, seeCost }: { rows: InventoryOverview["top"]; money: (n: number) => string; seeCost: boolean }) {
   return (
     <Card title="Top 10 products by stock value" icon={Package} action={<DetailsLink href="/inventory/stock" label="View all" />}>
       {!rows.length ? <NotTracked>No stock with a value yet. Add cost prices to products.</NotTracked> : (
         <div className="-mx-4 md:-mx-5"><TableScroll label="Top products by stock value"><table className="w-full min-w-[560px] text-left">
-          <thead><tr><th scope="col" className="w-8">#</th><th scope="col">Product</th><th scope="col">SKU</th><th scope="col" className="text-right">Units</th><th scope="col" className="text-right">Value at cost</th><th scope="col">Status</th></tr></thead>
+          <thead><tr><th scope="col" className="w-8">#</th><th scope="col">Product</th><th scope="col">SKU</th><th scope="col" className="text-right">Units</th>{seeCost && <th scope="col" className="text-right">Value at cost</th>}<th scope="col">Status</th></tr></thead>
           <tbody>{rows.map((p, i) => (
             <tr key={`${p.product_id}-${i}`}>
               <td className="text-muted">{i + 1}</td>
               <td><Link href={`/inventory/products/${p.product_id}`} className="font-medium text-foreground hover:text-accent hover:underline">{p.name}</Link></td>
               <td className="font-mono text-muted">{p.sku || "—"}</td>
               <td className="text-right tabular-nums">{p.units.toLocaleString()}</td>
-              <td className="text-right font-semibold tabular-nums">{money(p.value)}</td>
+              {seeCost && <td className="text-right font-semibold tabular-nums">{money(p.value)}</td>}
               <td><span className={cn("pesaa-badge", STATUS[p.status][1])}>{STATUS[p.status][0]}</span></td>
             </tr>
           ))}</tbody>
@@ -282,6 +284,7 @@ function Overview() {
   const { theme } = useAppConfig();
   const c = chartPalette(theme === "dark");
   const { activeBranchId, hasPermission, user } = useAuth();
+  const seeCost = useCanSeeCost();
   // Last 30 days unless the link says otherwise (?from=&to=), so a shared link opens the same dates.
   const range = useMemo(() => {
     const p = periodFromQuery(query);
@@ -324,7 +327,8 @@ function Overview() {
       {/* Figures */}
       {q.isLoading ? <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">{Array.from({ length: 6 }, (_, i) => <Skeleton key={i} className="h-28" label="Loading figure" />)}</div> : o && (
         <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
-          <StatCard label="Stock value (at cost)" value={money(o.kpis.value)} icon={Wallet} href="/inventory/stock" hint={change(t?.start.value, t?.end.value, money) ?? `Retail ${money(o.kpis.retail)}`} />
+          {seeCost ? <StatCard label="Stock value (at cost)" value={money(o.kpis.value)} icon={Wallet} href="/inventory/stock" hint={change(t?.start.value, t?.end.value, money) ?? `Retail ${money(o.kpis.retail)}`} />
+            : <StatCard label="Stock value (retail)" value={money(o.kpis.retail)} icon={Wallet} href="/inventory/stock" hint="At selling prices" />}
           <StatCard label="Units on hand" value={o.kpis.units.toLocaleString()} icon={Package} href={`/inventory/products?stock=in${branchQ}`} hint={change(t?.start.units, t?.end.units) ?? "Physical stock"} />
           <StatCard label="All products" value={o.kpis.products.toLocaleString()} icon={Boxes} href="/inventory/products" hint={o.kpis.new_products ? `${o.kpis.new_products} added in the period` : "Active in the catalogue"} />
           <StatCard label="In stock" value={o.health.in.toLocaleString()} icon={PackageCheck} href={`/inventory/products?stock=in${branchQ}`} hint="Items above zero (each variant counts)" />
@@ -336,7 +340,7 @@ function Overview() {
       {/* Trend and health */}
       {o && (
         <div className="grid gap-4 lg:grid-cols-3">
-          <div className="lg:col-span-2">{o.trend ? <Trend t={o.trend} money={money} c={c} />
+          <div className="lg:col-span-2">{o.trend ? <Trend t={o.trend} money={money} c={c} seeCost={seeCost} />
             : <Card title="Stock value trend" icon={Wallet} className="h-full"><NotTracked>Stock history is kept once stock is tracked per branch. Until then only today&apos;s value is known.</NotTracked></Card>}</div>
           <Health h={o.health} c={c} branchQ={branchQ} />
         </div>
@@ -356,7 +360,7 @@ function Overview() {
       {/* Top products and recent movements */}
       {o && (
         <div className="grid gap-4 xl:grid-cols-2">
-          <TopProducts rows={o.top} money={money} />
+          <TopProducts rows={o.top} money={money} seeCost={seeCost} />
           {o.recent ? <Recent rows={o.recent} /> : <Card title="Recent stock movements" icon={ArrowLeftRight}><NotTracked>Movements are recorded once stock is tracked per branch.</NotTracked></Card>}
         </div>
       )}

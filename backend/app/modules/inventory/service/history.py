@@ -133,6 +133,9 @@ async def history_export(
 
     from fastapi.responses import StreamingResponse
 
+    from app.core.cost_visibility import can_see_costs
+
+    hide_cost = not can_see_costs(user)
     product, branches, modules = await context(db, user, product_id, branch_id)
     repo = ProductHistoryRepository(db)
     events = repo.events(user.tenant_id, product_id, modules)
@@ -196,8 +199,8 @@ async def history_export(
                                 after.get("stock"),
                                 before.get("price"),
                                 after.get("price"),
-                                before.get("cost"),
-                                after.get("cost"),
+                                None if hide_cost else before.get("cost"),
+                                None if hide_cost else after.get("cost"),
                                 row["actor"],
                             ]
                         ]

@@ -17,6 +17,7 @@ from zoneinfo import ZoneInfo
 from sqlalchemy import Date, cast, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.cost_visibility import at_cost
 from app.core.exceptions import ForbiddenError, ValidationError
 from app.modules.inventory.models.product import Product
 from app.modules.inventory.models.variant import ProductVariant
@@ -83,7 +84,7 @@ async def _trend(db: AsyncSession, tenant_id: uuid.UUID, wh: set[uuid.UUID], zon
                 du, dv = daily.get(d, (ZERO, ZERO))
                 units, value = units + du, value + dv
                 d += timedelta(days=1)
-            out.append({"date": cursor.isoformat(), "units": float(units), "value": float(round(value, 2))})
+            out.append({"date": cursor.isoformat(), "units": float(units), "value": at_cost(float(round(value, 2)))})
             cursor = _next(cursor, grain)
         return out, units, value
 
@@ -93,8 +94,8 @@ async def _trend(db: AsyncSession, tenant_id: uuid.UUID, wh: set[uuid.UUID], zon
     points = [{**c, "previous_value": previous[i]["value"] if i < len(previous) else None, "previous_units": previous[i]["units"] if i < len(previous) else None}
               for i, c in enumerate(current)]
     return {"grain": grain, "points": points, "previous_from": p_start, "previous_to": p_end,
-            "start": {"units": float(units_at_start), "value": float(round(value_at_start, 2))},
-            "end": {"units": float(units_now), "value": float(round(value_now, 2))}}
+            "start": {"units": float(units_at_start), "value": at_cost(float(round(value_at_start, 2)))},
+            "end": {"units": float(units_now), "value": at_cost(float(round(value_now, 2)))}}
 
 
 async def _movements(db: AsyncSession, tenant_id: uuid.UUID, wh: set[uuid.UUID], zone: ZoneInfo, start: date, end: date, whole_business: bool) -> dict:
@@ -210,11 +211,11 @@ async def inventory_overview(db: AsyncSession, user, start: date, end: date, bra
     return {
         "from_date": start, "to_date": end, "branch_id": str(branch_id) if branch_id else None, "currency": tenant.currency,
         "ledger": wh is not None,
-        "kpis": {"value": float(s.cost_value), "retail": float(s.retail_value), "units": float(s.total_units), "products": s.product_count,
+        "kpis": {"value": at_cost(float(s.cost_value)), "retail": float(s.retail_value), "units": float(s.total_units), "products": s.product_count,
                  "lines": s.line_count, "low": s.low_stock_count, "out": s.out_of_stock_count, "new_products": new_products},
         "health": {"in": in_stock, "low": s.low_stock_count, "out": s.out_of_stock_count,
                    "negative": sum(1 for line in report.lines if line.stock < 0)},
-        "top": [{"product_id": str(line.product_id), "name": line.name, "sku": line.sku, "units": float(line.stock), "value": float(line.cost_value), "status": line.status}
+        "top": [{"product_id": str(line.product_id), "name": line.name, "sku": line.sku, "units": float(line.stock), "value": at_cost(float(line.cost_value)), "status": line.status}
                 for line in sorted(report.lines, key=lambda x: x.cost_value, reverse=True)[:10] if line.cost_value > 0],
         "trend": await _trend(db, tenant.id, wh, zone, start, end) if wh else None,
         "movements": await _movements(db, tenant.id, wh, zone, start, end, whole_business) if wh else None,

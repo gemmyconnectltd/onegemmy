@@ -8,6 +8,7 @@ from zoneinfo import ZoneInfo
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.cost_visibility import at_cost
 from app.core.exceptions import ForbiddenError, ValidationError
 from app.modules.accounting.models.expense import Expense
 from app.modules.inventory.models.category import Category
@@ -127,7 +128,7 @@ async def operations(db: AsyncSession, user: User, start: date | None, end: date
                           key=lambda x: -float(x[2]))[:10]
         out["inventory"] = {**stock, "low": [{"name": r[0], "stock": float(r[1]), "min_stock": float(r[2])} for r in low],
                             "fast_moving": [{"name": r[0], "sold": float(r[1]), "stock": float(r[2])} for r in fast],
-                            "slow_moving": [{"name": r[0], "stock": float(r[1]), "value": money(r[2])} for r in slow],
+                            "slow_moving": [{"name": r[0], "stock": float(r[1]), "value": at_cost(money(r[2]))} for r in slow],
                             "note": "Stock is today's position. Fast movers sold most in the period; slow movers have stock but no sales in it. Inventory turnover is not calculated."}
 
     if can(user, "purchase_orders:read") and await feature_enabled(db, tenant.id, "procurement"):

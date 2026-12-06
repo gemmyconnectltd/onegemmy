@@ -4,7 +4,7 @@ from urllib.parse import quote
 from fastapi import APIRouter, Query, Response
 
 from app.core.deps import ActiveBranchId, CurrentUser, DbSession
-from app.core.exceptions import ValidationError
+from app.core.exceptions import ForbiddenError, ValidationError
 from app.core.pagination import PageQuery
 from app.core.response import success_response
 from app.modules.inventory import service
@@ -48,6 +48,9 @@ async def inventory_valuation(db: DbSession, current_user: CurrentUser, paginati
 async def export_inventory_valuation(db: DbSession, current_user: CurrentUser, active_branch: ActiveBranchId, format: str = Query("csv", pattern="^(csv|pdf)$")):
     if current_user.tenant_id is None:
         raise ValidationError("This account has no tenant. Log in as a tenant user.")
+    from app.core.cost_visibility import can_see_costs
+    if not can_see_costs(current_user):
+        raise ForbiddenError("The valuation file shows cost prices. Ask the owner for the \"See cost prices\" permission.")
     filename, content, media_type = await service.export_valuation_report(db, current_user.tenant_id, format, await scoped_stock(db, current_user, active_branch),
                                                                          await branch_levels(db, current_user, active_branch))
     return Response(

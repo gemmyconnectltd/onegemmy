@@ -52,9 +52,10 @@ _ACTION_LABELS = {
     ("discounts", "apply"): "Apply at checkout", ("discounts", "activate"): "Turn rules on/off", ("discounts", "promotions"): "Manage promotions",
     ("discounts", "coupons"): "Manage coupons", ("discounts", "analytics"): "View reports", ("discounts", "settings"): "Discount settings",
     ("branch_prices", "manage"): "Manage branch prices",
+    ("cost_prices", "read"): "See cost prices",
 }
 # Resources that belong to no module's access list but are used inside one: shown there, where people look for them.
-_SHOWN_UNDER = {"credit": "sales"}
+_SHOWN_UNDER = {"credit": "sales", "cost_prices": "inventory"}
 
 
 def _label(resource: str) -> str:

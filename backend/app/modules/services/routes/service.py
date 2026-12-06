@@ -61,6 +61,8 @@ async def get_service(id: uuid.UUID, db: DbSession, current_user: CurrentUser):
 
 @router.patch("/services/catalog/{id}")
 async def update_service(id: uuid.UUID, data: ServiceUpdate, db: DbSession, current_user: CurrentUser):
+    from app.core.cost_visibility import keep_cost_unchanged
+    keep_cost_unchanged(current_user, data)
     obj = await service.update_service(db, current_user.tenant_id, id, data)
     return success_response(data=obj.model_dump(), message="Service updated successfully")
 

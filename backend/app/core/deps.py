@@ -60,6 +60,9 @@ async def get_current_user(
         await enforce_write(db, user.tenant_id, request.url.path, request.method)
 
     stock_context.current_user_id.set(user.id)
+    from app.core.access import tenant_path
+    from app.core.cost_visibility import decide_for_request
+    decide_for_request(user, tenant_path(request.url.path))  # cost prices are removed from this request's responses when not allowed
     log.debug("auth.user_authenticated", extra={"_extra_fields": {
         "user_id": user_id,
         "tenant_id": tenant_id,

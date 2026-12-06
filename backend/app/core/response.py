@@ -3,6 +3,8 @@ from typing import Any
 from fastapi.encoders import jsonable_encoder
 from fastapi.responses import JSONResponse
 
+from app.core.cost_visibility import redact
+
 
 def success_response(
     data: Any = None,
@@ -11,11 +13,11 @@ def success_response(
 ):
     return JSONResponse(
         status_code=status_code,
-        content=jsonable_encoder({
+        content=redact(jsonable_encoder({
             "success": True,
             "message": message,
             "data": data
-        })
+        }))
     )
 
 
@@ -29,7 +31,7 @@ def paginated_response(
 ):
     return JSONResponse(
         status_code=200,
-        content=jsonable_encoder({
+        content=redact(jsonable_encoder({
             "success": True,
             "message": message,
             "data": {
@@ -40,7 +42,7 @@ def paginated_response(
                 "total_pages": -(-total // page_size) if page_size else 0,
                 **({"summary": summary} if summary is not None else {}),
             }
-        })
+        }))
     )
 
 

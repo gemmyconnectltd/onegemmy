@@ -19,6 +19,7 @@ from typing import Any
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.cost_visibility import at_cost
 from app.core.exceptions import ForbiddenError, NotFoundError, ValidationError
 from app.core.logging import get_logger
 from app.modules.tenants.models import Tenant, User
@@ -116,7 +117,7 @@ async def branch_dashboard(db: AsyncSession, user: User, start: date, end: date,
         warehouses = await branch_stock.warehouses_for_branches(db, tenant.id, [branch_id])
         quantities = None if warehouses is None else await branch_stock.stock_in(db, tenant.id, warehouses)
         units = (await inventory_valuation(db, tenant.id, quantities)).summary.total_units
-        return {"value": s["valuation"], "products": s["products"], "units": units, "low": s["low_stock"], "out": s["out_of_stock"],
+        return {"value": at_cost(s["valuation"]), "products": s["products"], "units": units, "low": s["low_stock"], "out": s["out_of_stock"],
                 "largest": s["largest"], "uses_warehouses": warehouses is not None}
 
     async def profit():

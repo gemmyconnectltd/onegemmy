@@ -10,6 +10,7 @@ import { useAppConfig } from "@/lib/appConfig";
 import { fmtMoney } from "@/lib/config";
 import { fmtDate } from "@/lib/date";
 import { useWorkInBranch } from "@/lib/useWorkInBranch";
+import { atCost } from "@/lib/costVisibility";
 
 /** This branch's own stock (each branch keeps its own, in its own warehouse) and its recent transfers. A business that has not
  *  switched warehouses on has one stock figure for the whole business, and the tab says so instead of inventing a branch figure. */
@@ -30,7 +31,7 @@ export function BranchInventoryTab({ branchId, branchName }: { branchId: string;
         {warehouses.isLoading || (usesWarehouses && summary.isLoading) ? <PageLoader variant="compact" /> : !usesWarehouses ?
           <p className="text-sm text-foreground">This business keeps one stock figure for the whole business. Switch on warehouses in Inventory to keep each branch&apos;s stock apart.</p>
           : !row ? <p className="text-sm text-muted">{summary.isError ? "Couldn't load this branch's stock." : `${branchName} has no stock yet.`}</p> :
-          <dl className="grid grid-cols-2 gap-3 sm:grid-cols-5">{[["Stock value", fmtMoney(row.value_cost, currencySymbol)], ["Units", row.units.toLocaleString()], ["Low", String(row.low)], ["Out", String(row.out)], ["On the way", row.incoming_units ? `${row.incoming_units.toLocaleString()} units` : "—"]].map(([k, v]) =>
+          <dl className="grid grid-cols-2 gap-3 sm:grid-cols-5">{[["Stock value", atCost(row.value_cost, (n) => fmtMoney(n, currencySymbol))], ["Units", row.units.toLocaleString()], ["Low", String(row.low)], ["Out", String(row.out)], ["On the way", row.incoming_units ? `${row.incoming_units.toLocaleString()} units` : "—"]].map(([k, v]) =>
             <div key={k} className="min-w-0"><dt className="text-xs text-muted">{k}</dt><dd className="truncate text-lg font-semibold tabular-nums">{v}</dd></div>)}</dl>}
         <div className="mt-3 flex flex-wrap gap-2"><Button size="sm" onClick={() => open("/inventory")}>Open {branchName} in Inventory</Button><Button size="sm" variant="secondary" onClick={() => open("/inventory/transfers")}>Stock transfers</Button></div>
       </Card>

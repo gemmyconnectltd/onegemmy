@@ -4,6 +4,7 @@ import { useState, type ReactNode } from "react";
 import Link from "next/link";
 import { ArrowLeftRight, ArrowRight, Building2, Warehouse, X } from "lucide-react";
 import { useCan } from "@/lib/can";
+import { useCanSeeCost } from "@/lib/costVisibility";
 import type { ApiProduct } from "@/lib/api";
 import { useBranchPricingStatus, useClassifyProductVat, useProductBranches, useProductStockByBranch, useProductVatSummary, useStockMovements, useUnits, useUpdateProduct, useUpdateProductBranches, useVatRate } from "@/lib/api/hooks";
 import { PRODUCT_VAT_OPTIONS, type ProductVatTreatment } from "@/lib/api/inventory";
@@ -43,6 +44,7 @@ export function ProductQuickPanel({ product: p, fmt, canEdit, onClose, onEditAll
 }) {
   const [tab, setTab] = useState<(typeof TABS)[number]>("Overview");
   const can = useCan();
+  const seeCost = useCanSeeCost();
   const total = p.has_variants && p.variants?.length ? p.variants.reduce((n, v) => n + v.stock, 0) : p.stock;
   const [statusLabel, statusClass] = stockStatus(total, p.min_stock ?? 0);
   const margin = p.price > 0 ? Math.round(((p.price - p.cost) / p.price) * 1000) / 10 : null;
@@ -74,9 +76,9 @@ export function ProductQuickPanel({ product: p, fmt, canEdit, onClose, onEditAll
         {tab === "Overview" && <>
           <dl className="divide-y divide-border rounded-lg border border-border">
             {([
-              ["Cost price", <span key="c" className="tabular-nums">{fmt(p.cost)}</span>],
+              ...(seeCost ? [["Cost price", <span key="c" className="tabular-nums">{fmt(p.cost)}</span>]] : []),
               ["Selling price", <span key="p" className="font-semibold tabular-nums">{fmt(p.price)}</span>],
-              ["Margin", margin == null ? "—" : <span key="m" className={`font-semibold tabular-nums ${margin < 0 ? "text-(--error)" : "text-(--success)"}`}>{margin}%</span>],
+              ...(seeCost ? [["Margin", margin == null ? "—" : <span key="m" className={`font-semibold tabular-nums ${margin < 0 ? "text-(--error)" : "text-(--success)"}`}>{margin}%</span>]] : []),
               ["VAT", p.vat_treatment ? <span key="v" className="pesaa-badge pesaa-badge-neutral">{VAT[p.vat_treatment] ?? p.vat_treatment}</span> : <span key="v" className="pesaa-badge pesaa-badge-warning">Not reviewed</span>],
               ["Category", p.category?.name ? <span key="k" className="pesaa-badge pesaa-badge-neutral">{p.category.name}</span> : "—"],
               ["Reorder level", `${(p.min_stock ?? 0).toLocaleString()} ${p.unit?.abbreviation || "units"}`],
@@ -148,6 +150,7 @@ function StockByBranch({ product: p, total }: { product: ApiProduct; total: numb
 function QuickEdit({ product: p, fmt, canEdit }: { product: ApiProduct; fmt: (n: number) => string; canEdit: boolean }) {
   const update = useUpdateProduct();
   const [draft, setDraft] = useState<Draft>(() => draftOf(p));
+  const seeCost = useCanSeeCost();  // without it the cost is neither shown nor changed here
   const [error, setError] = useState("");
   const [saved, setSaved] = useState(false);
 
@@ -155,11 +158,11 @@ function QuickEdit({ product: p, fmt, canEdit }: { product: ApiProduct; fmt: (n:
   const changes: Record<string, string | number> = {};
   if (draft.name.trim() && draft.name.trim() !== p.name) changes.name = draft.name.trim();
   if (!p.has_variants && num(draft.price) !== p.price) changes.price = num(draft.price);
-  if (num(draft.cost) !== p.cost) changes.cost = num(draft.cost);
+  if (seeCost && num(draft.cost) !== p.cost) changes.cost = num(draft.cost);
   if (num(draft.min_stock) !== (p.min_stock ?? 0)) changes.min_stock = num(draft.min_stock);
   if (draft.unit_id !== (p.unit_id ?? "")) changes.unit_id = draft.unit_id;
   const units = useUnits({ enabled: canEdit });
-  const price = p.has_variants ? p.price : num(draft.price), cost = num(draft.cost);
+  const price = p.has_variants ? p.price : num(draft.price), cost = seeCost ? num(draft.cost) : NaN;
   const problem = !draft.name.trim() ? "Give the product a name."
     : Object.values(changes).some((v) => typeof v === "number" && (!Number.isFinite(v) || v < 0)) ? "Prices and levels must be 0 or more."
     : Number.isFinite(price) && Number.isFinite(cost) && price > 0 && cost > price ? `The price (${fmt(price)}) is below the cost (${fmt(cost)}).` : "";
@@ -176,7 +179,7 @@ function QuickEdit({ product: p, fmt, canEdit }: { product: ApiProduct; fmt: (n:
 
   if (!canEdit) return <dl className="divide-y divide-border rounded-lg border border-border">
     <div className="flex justify-between px-3 py-2.5"><dt className="text-muted">Selling price</dt><dd className="font-semibold tabular-nums">{fmt(p.price)}</dd></div>
-    <div className="flex justify-between px-3 py-2.5"><dt className="text-muted">Cost price</dt><dd className="tabular-nums">{fmt(p.cost)}</dd></div>
+    {seeCost && <div className="flex justify-between px-3 py-2.5"><dt className="text-muted">Cost price</dt><dd className="tabular-nums">{fmt(p.cost)}</dd></div>}
   </dl>;
   return (
     <form className="space-y-4" onSubmit={(e) => { e.preventDefault(); void save(); }}>
@@ -185,7 +188,7 @@ function QuickEdit({ product: p, fmt, canEdit }: { product: ApiProduct; fmt: (n:
         <div className="grid grid-cols-2 gap-3">
           {p.has_variants ? <div className="col-span-2 rounded-lg bg-surface px-3 py-2 text-xs text-muted">Each variant has its own price. Change them in the Variants tab.</div>
             : <Field label="Selling price"><Input type="number" min={0} step="any" inputMode="decimal" className="text-right tabular-nums" value={draft.price} onChange={set("price")} /></Field>}
-          <Field label="Cost price"><Input type="number" min={0} step="any" inputMode="decimal" className="text-right tabular-nums" value={draft.cost} onChange={set("cost")} /></Field>
+          {seeCost && <Field label="Cost price"><Input type="number" min={0} step="any" inputMode="decimal" className="text-right tabular-nums" value={draft.cost} onChange={set("cost")} /></Field>}
         </div>
         {margin !== null && profit !== null && <p className="flex justify-between rounded-lg bg-surface px-3 py-2 text-xs">
           <span className="text-muted">Profit per {p.unit?.abbreviation || "unit"}</span>

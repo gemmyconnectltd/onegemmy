@@ -16,6 +16,7 @@ import { SerialsManager } from "@/components/inventory/SerialsManager";
 import { BatchesManager } from "@/components/inventory/BatchesManager";
 import { TableState } from "@/components/ui/TableState";
 import { Refreshing } from "@/components/ui/LoadState";
+import { useCanSeeCost } from "@/lib/costVisibility";
 import { isRefreshing } from "@/lib/loadState";
 
 type StockTab = "levels" | "serials" | "batches";
@@ -34,6 +35,7 @@ function statusTone(status: string) {
 }
 
 function StockContent() {
+  const seeCost = useCanSeeCost();  // stock value at cost: owners, administrators and "See cost prices"
   const params = useSearchParams();
   const { currencySymbol, brandColor } = useAppConfig();
   const fmt = (v: number) => fmtMoney(v, currencySymbol);
@@ -194,10 +196,10 @@ function StockContent() {
                           <dt className="text-xs text-muted">Min</dt>
                           <dd className="tabular-nums">{line.min_stock}</dd>
                         </div>
-                        <div>
+                        {seeCost && <div>
                           <dt className="text-xs text-muted">Cost value</dt>
                           <dd className="tabular-nums">{fmt(line.cost_value)}</dd>
-                        </div>
+                        </div>}
                         <div>
                           <dt className="text-xs text-muted">Retail value</dt>
                           <dd className="tabular-nums">{fmt(line.retail_value)}</dd>
@@ -214,7 +216,7 @@ function StockContent() {
                   <table className="w-full min-w-160">
                     <thead>
                       <tr className="border-b border-border bg-surface/50 text-left">
-                        {["Product / variant", "Category", "Stock", "Min", "Cost value", "Retail value", "Status"].map((label) => (
+                        {["Product / variant", "Category", "Stock", "Min", ...(seeCost ? ["Cost value"] : []), "Retail value", "Status"].map((label) => (
                           <th
                             key={label}
                             className={`p-4 text-xs font-semibold text-muted ${
@@ -252,7 +254,7 @@ function StockContent() {
                           <td className="px-5 py-3.5 text-sm text-muted">{line.category || "—"}</td>
                           <td className="px-5 py-3.5 text-right text-sm font-semibold tabular-nums">{line.stock}</td>
                           <td className="px-5 py-3.5 text-right text-sm tabular-nums text-muted">{line.min_stock}</td>
-                          <td className="px-5 py-3.5 text-right text-sm tabular-nums">{fmt(line.cost_value)}</td>
+                          {seeCost && <td className="px-5 py-3.5 text-right text-sm tabular-nums">{fmt(line.cost_value)}</td>}
                           <td className="px-5 py-3.5 text-right text-sm tabular-nums">{fmt(line.retail_value)}</td>
                           <td className="px-5 py-3.5">
                             <span className={`inline-flex rounded-full px-2.5 py-1 text-xs font-semibold capitalize ${statusTone(line.status)}`}>
@@ -263,7 +265,7 @@ function StockContent() {
                       ))}
                       {!lines.length && (
                         <tr>
-                          <td colSpan={7} className="px-5 py-16 text-center text-sm text-muted">
+                          <td colSpan={seeCost ? 7 : 6} className="px-5 py-16 text-center text-sm text-muted">
                             No stock lines match these filters.
                           </td>
                         </tr>

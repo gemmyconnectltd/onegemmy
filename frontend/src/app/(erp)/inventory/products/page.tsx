@@ -25,6 +25,7 @@ import { Button, buttonVariants } from "@/components/ui/Button";
 import { ProductFormDrawer, saveFormStock, CSV_HEADERS as PRODUCT_CSV_HEADERS, type ProductFormValues, type ProductBulkRow } from "@/components/inventory/ProductFormDrawer";
 import { RequestChangeDrawer } from "@/components/inventory/RequestChangeDrawer";
 import { useAuth } from "@/lib/auth";
+import { useCanSeeCost } from "@/lib/costVisibility";
 import { useCan } from "@/lib/can";
 import { RestockDrawer, applyStockChange, type RestockValues } from "@/components/inventory/RestockDrawer";
 import { ProductActionsMenu } from "@/components/inventory/ProductActionsMenu";
@@ -175,6 +176,7 @@ function ProductsContent() {
   const [requestTarget, setRequestTarget] = useState<ApiProduct | null>(null);
   const can = useCan();
   const {user, activeBranchId} = useAuth();
+  const seeCost = useCanSeeCost();  // cost prices, margins and stock value at cost: owners, administrators and "See cost prices"
   const restricted = user?.branchIds != null || user?.branchId != null;
   const [statusError, setStatusError] = useState("");
   const [statusPending, setStatusPending] = useState(false);
@@ -367,9 +369,9 @@ function ProductsContent() {
   const stockHeads: { label: string; right: boolean; branchId?: string }[] =
     stockLayout === "columns" ? [...branchRows.map((r) => ({ label: r.name, right: true, branchId: r.branch_id })), { label: "Total", right: true }]
     : stockLayout === "compact" ? [{ label: "Total", right: true }, { label: "Branches", right: false }]
-    : stockLayout === "one" ? [{ label: `In ${oneBranch!.name}`, right: true }, { label: "Reorder level", right: true }, { label: "Stock value", right: true }, { label: "Last movement", right: false }]
+    : stockLayout === "one" ? [{ label: `In ${oneBranch!.name}`, right: true }, { label: "Reorder level", right: true }, ...(seeCost ? [{ label: "Stock value", right: true }] : []), { label: "Last movement", right: false }]
     : [{ label: "Total stock", right: true }, { label: "Stock status", right: false }];
-  const heads: { label: string; right: boolean; branchId?: string }[] = [...["Product", "Category", "Cost price", "Selling price"].map((label) => ({ label, right: label.endsWith("price") })),
+  const heads: { label: string; right: boolean; branchId?: string }[] = [...["Product", "Category", ...(seeCost ? ["Cost price"] : []), "Selling price"].map((label) => ({ label, right: label.endsWith("price") })),
     ...stockHeads, { label: "", right: false }];
   const columnCount = heads.length + 1;
   const total_ = (p: ApiProduct) => (p.branch_stock ? p.branch_stock.reduce((n, c) => n + (c.quantity ?? 0), 0) : variantStock(p));
@@ -389,7 +391,7 @@ function ProductsContent() {
         {(c?.warehouses?.length ?? 0) > 1 && held.length > 0 && <span className="mt-0.5 block text-xs font-normal text-muted">{held.map((w) => `${w.name} ${qty(w.quantity)}`).join(" · ")}</span>}
       </td>
       <td className="px-5 py-3.5 text-right text-sm tabular-nums text-muted">{qty(c?.reorder_level ?? p.min_stock)}</td>
-      <td className="px-5 py-3.5 text-right text-sm tabular-nums">{c?.value != null ? fmt(c.value) : "—"}</td>
+      {seeCost && <td className="px-5 py-3.5 text-right text-sm tabular-nums">{c?.value != null ? fmt(c.value) : "—"}</td>}
       <td className="px-5 py-3.5 text-sm">{moved ? <>
         <span className="block whitespace-nowrap"><span className="text-foreground">{MOVEMENT_LABEL[moved.type] ?? moved.type}</span> <span className={`tabular-nums ${moved.quantity < 0 ? "text-(--error)" : "text-accent"}`}>{moved.quantity > 0 ? "+" : ""}{qty(moved.quantity)}</span></span>
         <span className="block whitespace-nowrap text-xs text-muted">{fmtRelative(moved.at)}{moved.by ? ` · ${moved.by}` : ""}</span>
@@ -472,7 +474,7 @@ function ProductsContent() {
         const count = summary.product_count;
         const inStock = Math.max(0, count - low - out);
         return <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-5">
-          <StatCard label="Total products" value={count.toLocaleString()} hint={`${units.toLocaleString()} units · ${fmt(value)} at cost`} icon={Boxes} href={stockHref()} />
+          <StatCard label="Total products" value={count.toLocaleString()} hint={seeCost ? `${units.toLocaleString()} units · ${fmt(value)} at cost` : `${units.toLocaleString()} units`} icon={Boxes} href={stockHref()} />
           <StatCard label="In stock" value={inStock.toLocaleString()} hint="Above the reorder level" icon={PackageCheck} href={stockHref()} />
           <StatCard label="Low stock" value={low.toLocaleString()} hint="At or below the reorder level" icon={AlertTriangle} tone={low ? "warning" : "default"} href={stockHref("low")} />
           <StatCard label="Out of stock" value={out.toLocaleString()} hint={r || t ? "In stock before, none left now" : "None left"} icon={PackageX} tone={out ? "danger" : "default"} href={stockHref("out")} />
@@ -542,7 +544,7 @@ function ProductsContent() {
             {products.map((p) => <article key={p.id} className="min-w-0 rounded-xl border border-border bg-card p-4">
               <div className="flex items-start gap-3"><ProductAvatar name={p.name} imageUrl={p.image_url} size={48} className="rounded-lg" /><div className="min-w-0 flex-1"><h2 className="break-words text-sm font-semibold"><button type="button" className="text-left text-accent hover:underline" onClick={() => setSelectedId(p.id)}>{p.name}</button></h2><p className="break-all text-xs text-muted">{p.sku || "No SKU"}</p><p className="mt-1 text-xs text-muted">{p.category?.name || "Uncategorized"} · {p.is_active ? "Active" : "Inactive"}</p><div className="mt-1.5"><VatBadge treatment={p.vat_treatment} rate={vatRate.data?.rate} /></div></div><label className="flex h-11 w-11 shrink-0 items-center justify-center"><input type="checkbox" aria-label={`Select ${p.name}`} checked={bulk.selected.has(p.id)} onChange={() => bulk.toggle(p.id)} /></label></div>
               <div className="mt-3 flex justify-end">{productActions(p)}</div>
-              <dl className="mt-4 grid grid-cols-2 gap-3 text-sm"><div><dt className="text-xs text-muted">Selling price</dt><dd className="font-semibold">{fmt(p.price)}</dd></div><div className={stockLayout === "columns" || stockLayout === "compact" ? "col-span-2" : ""}><dt className="text-xs text-muted">{stockLayout === "one" ? `In ${oneBranch!.name}` : "Stock"}</dt><dd className="font-semibold">{mobileStock(p)}</dd></div><div><dt className="text-xs text-muted">Cost</dt><dd>{fmt(p.cost)}</dd></div><div><dt className="text-xs text-muted">Margin</dt><dd>{margin(p)}%</dd></div>{stockLayout === "one" && (() => { const c = cellOf(p, oneBranch!.branch_id); const moved = c?.last_movement; return <><div><dt className="text-xs text-muted">Stock value</dt><dd>{c?.value != null ? fmt(c.value) : "—"}</dd></div><div><dt className="text-xs text-muted">Last movement</dt><dd>{moved ? `${MOVEMENT_LABEL[moved.type] ?? moved.type} ${moved.quantity > 0 ? "+" : ""}${qty(moved.quantity)} · ${fmtRelative(moved.at)}` : "—"}</dd></div></>; })()}</dl>
+              <dl className="mt-4 grid grid-cols-2 gap-3 text-sm"><div><dt className="text-xs text-muted">Selling price</dt><dd className="font-semibold">{fmt(p.price)}</dd></div><div className={stockLayout === "columns" || stockLayout === "compact" ? "col-span-2" : ""}><dt className="text-xs text-muted">{stockLayout === "one" ? `In ${oneBranch!.name}` : "Stock"}</dt><dd className="font-semibold">{mobileStock(p)}</dd></div>{seeCost && <><div><dt className="text-xs text-muted">Cost</dt><dd>{fmt(p.cost)}</dd></div><div><dt className="text-xs text-muted">Margin</dt><dd>{margin(p)}%</dd></div></>}{stockLayout === "one" && (() => { const c = cellOf(p, oneBranch!.branch_id); const moved = c?.last_movement; return <>{seeCost && <div><dt className="text-xs text-muted">Stock value</dt><dd>{c?.value != null ? fmt(c.value) : "—"}</dd></div>}<div><dt className="text-xs text-muted">Last movement</dt><dd>{moved ? `${MOVEMENT_LABEL[moved.type] ?? moved.type} ${moved.quantity > 0 ? "+" : ""}${qty(moved.quantity)} · ${fmtRelative(moved.at)}` : "—"}</dd></div></>; })()}</dl>
               {hasRowActions && <details className="mt-3 border-t border-border"><summary className="flex min-h-11 cursor-pointer items-center text-sm font-semibold text-accent">Product actions</summary><div className="flex flex-wrap gap-2">
                 {canEdit && <Button variant="outline" onClick={() => { setEditing(p); setFormMode("single"); setFormKey((k) => k + 1); setShowForm(true); }}>Edit</Button>}
                 {(canAskPrice || canAskStock) && <Button variant="outline" onClick={() => setRequestTarget(p)}>Request change</Button>}
@@ -598,7 +600,7 @@ function ProductsContent() {
                     </div>
                   </td>
                   <td className="px-5 py-3.5">{p.category?.name ? <span className="pesaa-badge pesaa-badge-neutral">{p.category.name}</span> : <span className="text-sm text-muted">—</span>}</td>
-                  <td className="px-5 py-3.5 text-right text-sm text-muted tabular-nums">{fmt(p.cost)}</td>
+                  {seeCost && <td className="px-5 py-3.5 text-right text-sm text-muted tabular-nums">{fmt(p.cost)}</td>}
                   <td className="px-5 py-3.5 text-right text-sm font-semibold text-foreground tabular-nums">{fmt(p.price)}</td>
                   {stockCells(p)}
                   <td className="px-5 py-3.5 relative" onClick={(e) => e.stopPropagation()}>

@@ -33,11 +33,14 @@ _PERMISSION_RESOURCES = [
     "reports",
     # Branch prices: branch_prices:manage = set a product's price or hide it per branch (only in one's own branches when limited to some).
     "branch_prices",
+    # Cost prices: cost_prices:read = see what products cost the business (cost, stock value at cost, margins). Without it the
+    # figures are removed from every inventory, sales and report response. Owners and administrators always see them.
+    "cost_prices",
 ]
 _PERMISSION_ACTIONS = ["create", "read", "update", "delete", "approve"]
-_READ_ONLY_RESOURCES = frozenset({"reports"})
+_READ_ONLY_RESOURCES = frozenset({"reports", "cost_prices"})
 # Granted on purpose only: never part of the everyone-can-view/edit baseline or the generic Member/Viewer templates.
-_EXPLICIT_RESOURCES = frozenset({"reports", "branch_prices"})
+_EXPLICIT_RESOURCES = frozenset({"reports", "branch_prices", "cost_prices"})
 
 
 def _permission_actions_for(resource: str) -> tuple[str, ...]:

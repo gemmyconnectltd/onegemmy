@@ -8,6 +8,7 @@ import { TableScroll } from "@/components/ui/TableScroll";
 import { ReceiveStockDrawer } from "@/components/inventory/WarehouseDrawers";
 import type { BranchStockRow, BranchSort } from "@/lib/api/branchStock";
 import type { Warehouse } from "@/lib/api/warehouses";
+import { atCost } from "@/lib/costVisibility";
 
 export type StockFilter = "all" | "low" | "out";
 
@@ -50,7 +51,7 @@ export function BranchesTable({ rows, fmt, onOpen, openLabel, activeId = null, i
           <td data-label="Units on hand" className="text-right font-semibold tabular-nums">{r.units.toLocaleString()}</td>
           <td data-label="On the way" className="text-right tabular-nums">{r.incoming_units ? <span title={r.incoming_transfers.join(", ")}>+{r.incoming_units.toLocaleString()}</span> : <span className="text-muted">—</span>}</td>
           <td data-label="Will have" className="text-right font-semibold tabular-nums">{(r.units + r.incoming_units).toLocaleString()}</td>
-          <td data-label="Stock value" className="text-right tabular-nums">{fmt(r.value_cost)}</td>
+          <td data-label="Stock value" className="text-right tabular-nums">{atCost(r.value_cost, fmt)}</td>
           <td data-label="Low" className={`text-right tabular-nums ${r.low ? "font-semibold text-amber-700 dark:text-amber-300" : "text-muted"}`}>{r.low}</td>
           <td data-label="Out" className={`text-right tabular-nums ${r.out ? "font-semibold text-red-700 dark:text-red-300" : "text-muted"}`}>{r.out}</td>
           <td data-label="" className="whitespace-nowrap text-right">{opens && (openLabel ? <span className="inline-flex items-center gap-1 text-sm font-medium text-accent">{openLabel}<ChevronRight size={16} aria-hidden /></span> : <ChevronRight size={16} className="inline text-muted" aria-hidden />)}</td>
@@ -62,7 +63,7 @@ export function BranchesTable({ rows, fmt, onOpen, openLabel, activeId = null, i
         <td data-label="Units on hand" className="text-right tabular-nums">{sum((r) => r.units).toLocaleString()}</td>
         <td data-label="On the way" className="text-right tabular-nums">{sum((r) => r.incoming_units) ? `+${sum((r) => r.incoming_units).toLocaleString()}` : "—"}</td>
         <td data-label="Will have" className="text-right tabular-nums">{sum((r) => r.units + r.incoming_units).toLocaleString()}</td>
-        <td data-label="Stock value" className="text-right tabular-nums">{fmt(sum((r) => r.value_cost))}</td>
+        <td data-label="Stock value" className="text-right tabular-nums">{atCost(rows.some((r) => r.value_cost == null) ? null : sum((r) => r.value_cost), fmt)}</td>
         <td data-label="Low" className="text-right tabular-nums">{sum((r) => r.low)}</td>
         <td data-label="Out" className="text-right tabular-nums">{sum((r) => r.out)}</td>
         <td data-label="" />

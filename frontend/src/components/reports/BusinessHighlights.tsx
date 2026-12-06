@@ -9,6 +9,7 @@ import type { PerformanceReport } from "@/lib/api/reports";
 import { useAppConfig } from "@/lib/appConfig";
 import { chartPalette } from "@/lib/chartColors";
 import { cn } from "@/lib/utils";
+import { atCost } from "@/lib/costVisibility";
 
 type Money = (n: number | string | null | undefined) => string;
 type Receivable = { outstanding: number | string; overdue: number | string } | null;
@@ -205,14 +206,14 @@ function StockMoneyPeople({ r, branchId, money, cash, receivable, payable }: { r
         <Panel title="Stock" sub="Today · at cost" href="/inventory/stock">
           {ops.isLoading ? <Skeleton className="h-40" label="Loading stock" /> : !inv ? <Empty>Not available for your account.</Empty> : (
             <div>
-              <p className="text-[22px] font-bold tabular-nums text-foreground">{money(inv.valuation)}</p>
+              <p className="text-[22px] font-bold tabular-nums text-foreground">{atCost(inv.valuation, money)}</p>
               <p className="mb-2 text-[12px] text-muted">{inv.products.toLocaleString()} active products</p>
               <Row label="Out of stock" value={inv.out_of_stock} tone={inv.out_of_stock ? "error" : undefined} href="/inventory/stock" />
               <Row label="Running low" value={inv.low_stock} tone={inv.low_stock ? "warning" : undefined} href="/inventory/stock" />
               <Row label="Not sold in the period" value={inv.slow_moving.length >= 10 ? "10+ products" : `${inv.slow_moving.length} products`} />
               {!!inv.largest?.length && <>
                 <p className="mt-3 text-[11px] font-semibold uppercase tracking-wide text-muted">Most money held in</p>
-                {inv.largest.slice(0, 3).map((line) => <Row key={line.name} label={line.name} value={money(line.value)} />)}
+                {inv.largest.slice(0, 3).map((line) => <Row key={line.name} label={line.name} value={atCost(line.value, money)} />)}
               </>}
             </div>
           )}

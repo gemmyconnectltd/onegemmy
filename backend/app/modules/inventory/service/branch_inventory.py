@@ -17,6 +17,7 @@ from typing import Any
 from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.cost_visibility import at_cost
 from app.core.exceptions import ForbiddenError, NotFoundError, ValidationError
 from app.modules.inventory.models.branch_reorder import BranchReorderLevel
 from app.modules.inventory.models.branch_setting import ProductBranchSetting
@@ -269,7 +270,7 @@ async def attach_per_branch(db: AsyncSession, user: Any, items: list[Any]) -> di
                           # the details a branch's stock row needs: where it sits, what it is worth, what last changed it
                           "warehouses": [{"id": w, "name": lay.names[w], "quantity": _f(sum((q for (ww, _p, _v, q) in mine if ww == w), ZERO))}
                                          for w in sorted(places, key=lambda w: lay.names[w])],
-                          "value": _f(sum((cost_of.get(v, _d(item.cost)) * q for (_w, _p, v, q) in mine), ZERO)),
+                          "value": at_cost(_f(sum((cost_of.get(v, _d(item.cost)) * q for (_w, _p, v, q) in mine), ZERO))),
                           "last_movement": None if moved is None else {"type": moved.movement_type, "quantity": _f(moved.quantity),
                                                                         "at": moved.created_at, "by": moved.full_name}})
         item.branch_stock = cells

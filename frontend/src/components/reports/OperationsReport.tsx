@@ -12,6 +12,7 @@ import { useAppConfig } from "@/lib/appConfig";
 import { fmtMoney } from "@/lib/config";
 import { useReportFilters } from "@/lib/reportFilters";
 import { Skeleton } from "@/components/ui/LoadState";
+import { atCost } from "@/lib/costVisibility";
 
 /** Stock, Customers and Purchases share one server report (/reports/operations); each tab shows its own part of it. */
 function OpsPage({ tab, title, description, children }: { tab: "stock" | "customers" | "purchases"; title: string; description: ReactNode; children: (d: Ops, money: (n: number | null | undefined) => string) => ReactNode }) {
@@ -46,7 +47,7 @@ export function StockReport() {
           <ProductCounts products={d.inventory.products} inStock={d.inventory.in_stock ?? Math.max(0, d.inventory.products - d.inventory.out_of_stock)}
             low={d.inventory.low_stock} out={d.inventory.out_of_stock} />
           <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-            <Kpi label="Stock value (at cost)" value={money(d.inventory.valuation)} href="/inventory/products" />
+            <Kpi label="Stock value (at cost)" value={atCost(d.inventory.valuation, money)} href="/inventory/products" />
           </div>
           <Section title="What to reorder" action={<Link href="/procurement/orders/new" className="text-[12px] font-semibold text-accent hover:underline">Create purchase order</Link>}>
             <MiniTable label="Products to reorder" head={["Product", "In stock", "Minimum", "Short by"]} empty="Nothing is running low."
@@ -54,7 +55,7 @@ export function StockReport() {
           </Section>
           <div className="grid gap-4 lg:grid-cols-2">
             <Section title="Selling fastest"><MiniTable label="Fast-moving products" head={["Product", "Sold", "In stock"]} empty="No sales in this period." rows={d.inventory.fast_moving.map((p) => [p.name, p.sold, p.stock])} /></Section>
-            <Section title="Not selling (money on the shelf)"><MiniTable label="Slow-moving products" head={["Product", "In stock", "Value at cost"]} empty="Everything in stock sold in this period." rows={d.inventory.slow_moving.map((p) => [p.name, p.stock, money(p.value)])} /></Section>
+            <Section title="Not selling (money on the shelf)"><MiniTable label="Slow-moving products" head={["Product", "In stock", "Value at cost"]} empty="Everything in stock sold in this period." rows={d.inventory.slow_moving.map((p) => [p.name, p.stock, atCost(p.value, money)])} /></Section>
           </div>
           <p className="text-[11px] text-muted">{d.inventory.note}</p>
         </>

@@ -10,6 +10,7 @@ import { type ApiVariant } from "@/lib/api";
 import { useProductVariants, useCreateVariant, useUpdateVariant, useRestockVariant, useDeleteVariant } from "@/lib/api/hooks";
 import { fmtMoney } from "@/lib/config";
 import { useAppConfig } from "@/lib/appConfig";
+import { useCanSeeCost } from "@/lib/costVisibility";
 
 interface Props {
   open: boolean;
@@ -63,6 +64,8 @@ function VariantForm({ initial, onSave, onCancel, color, stockLocked = false }: 
 }) {
   const [form, setForm] = useState<FormState>(initial);
   const [saving, setSaving] = useState(false);
+  // Without "See cost prices" the cost can be entered for a new variant, but an existing one's isn't shown (or changed: the server keeps it).
+  const askCost = useCanSeeCost() || initial === EMPTY_FORM;
   const set = (k: keyof FormState, v: unknown) => setForm((f) => ({ ...f, [k]: v }));
 
   const submit = async () => {
@@ -85,10 +88,10 @@ function VariantForm({ initial, onSave, onCancel, color, stockLocked = false }: 
           <label className="text-xs font-semibold text-muted">Price</label>
           <Input type="number" value={form.price} onChange={(e) => set("price", +e.target.value)} className="w-full" />
         </div>
-        <div>
+        {askCost && <div>
           <label className="text-xs font-semibold text-muted">Cost</label>
           <Input type="number" value={form.cost} onChange={(e) => set("cost", +e.target.value)} className="w-full" />
-        </div>
+        </div>}
       </div>
       <div>
         <label className="text-xs font-semibold text-muted">Attributes</label>

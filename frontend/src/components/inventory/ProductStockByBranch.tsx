@@ -11,6 +11,7 @@ import { useProductStockByBranch, useSetProductBranchStock } from "@/lib/api/hoo
 import type { ProductBranchStock } from "@/lib/api/branchStock";
 import { fmtDate } from "@/lib/date";
 import { useCan } from "@/lib/can";
+import { atCost } from "@/lib/costVisibility";
 
 /** One product in every branch the person may see (I3): its warehouse, on hand, the branch's own reorder level (editable where
  *  the person may change that branch), value and stock on the way. "Move between branches" opens a transfer for this product. */
@@ -59,7 +60,7 @@ function BranchRow({ row, productId, fmt }: { row: ProductBranchStock; productId
         {error && <span role="alert" className="text-xs text-red-600">{error}</span>}
       </div> : <span className="tabular-nums text-muted">{row.reorder_level.toLocaleString()}</span>}
     </td>
-    <td data-label="Value at cost" className="text-right tabular-nums">{fmt(row.value_cost)}</td>
+    <td data-label="Value at cost" className="text-right tabular-nums">{atCost(row.value_cost, fmt)}</td>
     <td data-label="On the way" className="text-right tabular-nums">{row.in_transit ? row.in_transit.toLocaleString() : <span className="text-muted">—</span>}</td>
     <td data-label="Last movement" className="text-muted">{row.last_movement ? fmtDate(row.last_movement) : "Never"}</td>
   </tr>;
