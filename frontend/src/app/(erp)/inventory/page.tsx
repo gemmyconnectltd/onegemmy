@@ -29,7 +29,7 @@ import { chartPalette, type ChartPalette } from "@/lib/chartColors";
 import { fmtDateTime } from "@/lib/date";
 import { formatMoney } from "@/lib/money";
 import { axisAmount } from "@/lib/overview";
-import { PERIOD_PRESETS, periodFromQuery, periodRange, toISODate, type PeriodValue } from "@/lib/period";
+import { periodFromQuery, periodRange, toISODate, type PeriodValue } from "@/lib/period";
 import { confirmWorkspaceChange } from "@/lib/unsavedChanges";
 import { cn } from "@/lib/utils";
 import { useCanSeeCost } from "@/lib/costVisibility";
@@ -296,9 +296,6 @@ function Overview() {
     const r = periodRange(v);
     if (r.from && r.to) router.replace(`${pathname}?from=${r.from}&to=${r.to}`, { scroll: false });
   };
-  // Show the dates by name ("Last 30 days") when they match a standard period, like every other page; otherwise as a custom range.
-  const shownPeriod: PeriodValue = PERIOD_PRESETS.map((p) => ({ key: p.key }) as PeriodValue).find((p) => { const r = periodRange(p); return r.from === range.from && r.to === range.to; })
-    ?? { key: "custom", from: range.from, to: range.to };
   const q = useInventoryOverview(range.from, range.to);
   const warehouses = useWarehouses();
   const usesWarehouses = !!warehouses.data?.enabled;
@@ -320,7 +317,7 @@ function Overview() {
           <p className="mt-0.5 text-sm text-muted">Real-time stock, valuation and movements across your branches.</p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <PeriodFilter value={shownPeriod} onChange={setPeriod} label="Dates" clearable={false} />
+          <PeriodFilter value={{ key: "custom", from: range.from, to: range.to }} onChange={setPeriod} label="Dates" clearable={false} />
           <BranchPicker />
         </div>
       </header>

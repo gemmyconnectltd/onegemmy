@@ -66,7 +66,7 @@ function Overview() {
   return (
     <>
       <CashPageHeader title={`${CASH_MODULE_NAME} Overview`} description={d ? `Till cash from the sale until it is deposited · tracking since ${shortDate(d.tracking_from)}` : "Till cash from the sale until it is deposited."}>
-        <PeriodFilter value={period} onChange={setPeriod} label="Dates" clearable={false} />
+        <PeriodFilter value={range.from && range.to ? { key: "custom", from: range.from, to: range.to } : period} onChange={setPeriod} label="Dates" clearable={false} />
       </CashPageHeader>
 
       {/* Figures: the same six-card row as the Inventory Overview */}
