@@ -34,7 +34,8 @@ export function Sidebar({ expanded, onExpandChange, collapsed, onCollapsedChange
   const groups = admin ? [{items: ADMIN_NAV_ITEMS}] : accessPending ? [] : sidebarPrimaryNavigation(entitlements.data?.features, hasModuleAccess, hasPermission, isSuperAdmin());
   const mobileGroups = groups;
   const allItems = mobileGroups.flatMap(group => group.items);
-  const primaryHrefs = ["/dashboard", "/sales", "/inventory", "/procurement"];
+  // Phones: Home, Sales, Point of Sale (in the middle, highlighted), Inventory, then More. POS shows only for people who may use it.
+  const primaryHrefs = ["/dashboard", "/sales", "/pos", "/inventory"];
   const mobileItems = admin ? allItems.slice(0, 4) : primaryHrefs.flatMap(href => allItems.filter(item => item.href === href));
   const isMobile = useSyncExternalStore(subscribeMobile, mobileSnapshot, serverSnapshot);
   const [moreOpen, setMoreOpen] = useState(false);
@@ -64,7 +65,9 @@ export function Sidebar({ expanded, onExpandChange, collapsed, onCollapsedChange
       </div>
     </aside>
     <MobileNavigation open={open} onClose={close} title={brand} groups={mobileGroups} path={path} admin={admin} initials={initials} name={user?.name} role={user?.role} signOut={signOut} />
-    <nav aria-label="Quick navigation" className="pesaa-bottom-nav fixed inset-x-0 bottom-0 z-40 flex items-stretch border-t border-border bg-card lg:hidden">{mobileItems.map(item => <Link key={item.href} href={item.href} onClick={close} aria-current={isPrimaryActive(path,item) ? "page" : undefined} className={`flex min-w-0 flex-1 flex-col items-center justify-center gap-1 ${isPrimaryActive(path,item) ? "text-accent" : "text-muted"}`}><item.icon size={19} /><span className="max-w-full truncate text-[10px] font-medium">{item.href === "/dashboard" ? "Home" : item.name}</span></Link>)}<button aria-label="Open navigation" aria-expanded={open} aria-controls="mobile-sidebar-nav" onClick={() => setMoreOpen(true)} className="flex flex-1 flex-col items-center justify-center gap-1 text-muted"><Menu size={20} /><span className="text-[10px]">More</span></button></nav>
+    <nav aria-label="Quick navigation" className="pesaa-bottom-nav fixed inset-x-0 bottom-0 z-40 flex items-stretch border-t border-border bg-card lg:hidden">{mobileItems.map(item => item.href === "/pos"
+      ? <Link key={item.href} href={item.href} onClick={close} aria-label="Open point of sale" aria-current={isPrimaryActive(path,item) ? "page" : undefined} className="flex min-w-0 flex-1 flex-col items-center justify-center gap-1 text-accent"><span className="flex h-9 w-12 items-center justify-center rounded-xl bg-accent text-white shadow-sm"><item.icon size={19} /></span><span className="max-w-full truncate text-[10px] font-semibold">POS</span></Link>
+      : <Link key={item.href} href={item.href} onClick={close} aria-current={isPrimaryActive(path,item) ? "page" : undefined} className={`flex min-w-0 flex-1 flex-col items-center justify-center gap-1 ${isPrimaryActive(path,item) ? "text-accent" : "text-muted"}`}><item.icon size={19} /><span className="max-w-full truncate text-[10px] font-medium">{item.href === "/dashboard" ? "Home" : item.name}</span></Link>)}<button aria-label="Open navigation" aria-expanded={open} aria-controls="mobile-sidebar-nav" onClick={() => setMoreOpen(true)} className="flex flex-1 flex-col items-center justify-center gap-1 text-muted"><Menu size={20} /><span className="text-[10px]">More</span></button></nav>
   </>;
 }
 
