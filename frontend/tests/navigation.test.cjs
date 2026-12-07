@@ -89,13 +89,13 @@ test('second sidebar has a title for every module and groups long lists', () => 
   assert.deepEqual(plain(nav.MODULE_NAV.inventory.map(link => link.href)), [
     '/inventory',
     '/inventory/products',
+    '/inventory/branch-prices',
     '/inventory/stock',
     '/inventory/movements',
     '/inventory/transfers',
     '/inventory/counts',
     '/inventory/warehouses',
     '/inventory/stock-by-warehouse',
-    '/inventory/branch-prices',
     '/inventory/products/settings',
   ]);
   assert.ok(nav.MODULE_NAV.inventory[0].exact);
@@ -137,7 +137,7 @@ test('Purchases, Inventory and Cash Management have operational overviews; other
   assert.ok(nav.MODULE_NAV.inventory.some(link => link.href === '/inventory' && link.exact));
   assert.ok(nav.MODULE_NAV.cash.some(link => link.href === '/cash-management' && link.exact));
   for (const route of ['/procurement/orders', '/procurement/receipts', '/procurement/bills', '/procurement/returns']) assert.ok(nav.MODULE_NAV.procurement.some(link => link.href === route));
-  assert.deepEqual(plain(nav.MODULE_NAV.reports.map(link => link.href)), ['/reports','/reports/daily','/reports/salespeople','/reports/sales','/reports/finance','/reports/stock','/reports/purchases','/reports/customers']);
+  assert.deepEqual(plain(nav.MODULE_NAV.reports.map(link => link.href)), ['/reports','/reports/daily','/reports/salespeople','/reports/sales','/reports/finance','/reports/undeposited','/reports/stock','/reports/purchases','/reports/customers']);
   assert.equal(nav.isModuleLinkActive('/reports/branches/51fcb5bf-bbf1-4622-bb35-5759ae4c760f', nav.MODULE_NAV.reports[0]), true);
   assert.ok(nav.MODULE_NAV.sales.some(link => link.href === '/sales/deals'));
 });

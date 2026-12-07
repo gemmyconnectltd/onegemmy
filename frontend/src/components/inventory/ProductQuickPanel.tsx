@@ -2,11 +2,11 @@
 
 import { useState, type ReactNode } from "react";
 import Link from "next/link";
-import { ArrowLeftRight, ArrowRight, Building2, Warehouse, X } from "lucide-react";
+import { ArrowLeftRight, ArrowRight, X } from "lucide-react";
 import { useCan } from "@/lib/can";
 import { useCanChangeCost, useCanSeeCost } from "@/lib/costVisibility";
 import type { ApiProduct } from "@/lib/api";
-import { useBranchPricingStatus, useClassifyProductVat, useProductBranches, useProductStockByBranch, useProductVatSummary, useStockMovements, useUnits, useUpdateProduct, useUpdateProductBranches, useVatRate } from "@/lib/api/hooks";
+import { useBranchPricingStatus, useClassifyProductVat, useProductBranches, useProductStockByBranch, useProductVatSummary, useStockMovements, useUpdateProduct, useUpdateProductBranches, useVatRate } from "@/lib/api/hooks";
 import { PRODUCT_VAT_OPTIONS, type ProductVatTreatment } from "@/lib/api/inventory";
 import { MOVEMENT_LABEL } from "@/lib/api";
 import { fmtDateTime } from "@/lib/date";
@@ -81,6 +81,7 @@ export function ProductQuickPanel({ product: p, fmt, canEdit, onClose, onEditAll
               ...(seeCost ? [["Margin", margin == null ? "—" : <span key="m" className={`font-semibold tabular-nums ${margin < 0 ? "text-(--error)" : "text-(--success)"}`}>{margin}%</span>]] : []),
               ["VAT", p.vat_treatment ? <span key="v" className="pesaa-badge pesaa-badge-neutral">{VAT[p.vat_treatment] ?? p.vat_treatment}</span> : <span key="v" className="pesaa-badge pesaa-badge-warning">Not reviewed</span>],
               ["Category", p.category?.name ? <span key="k" className="pesaa-badge pesaa-badge-neutral">{p.category.name}</span> : "—"],
+              ["On hand", <button key="s" type="button" onClick={() => setTab("Stock")} className="font-semibold tabular-nums text-accent hover:underline" title="See stock per branch">{total.toLocaleString()} {p.unit?.abbreviation || "units"}</button>],
               ["Reorder level", `${(p.min_stock ?? 0).toLocaleString()} ${p.unit?.abbreviation || "units"}`],
             ] as [string, ReactNode][]).map(([k, v]) => (
               <div key={k} className="flex items-center justify-between gap-3 px-3 py-2.5"><dt className="text-muted">{k}</dt><dd className="text-right text-foreground">{v}</dd></div>
@@ -98,13 +99,12 @@ export function ProductQuickPanel({ product: p, fmt, canEdit, onClose, onEditAll
               <div key={k} className="flex items-center justify-between gap-3 px-3 py-2.5"><dt className="text-muted">{k}</dt><dd className="min-w-0 truncate text-right text-foreground">{v}</dd></div>
             ))}
           </dl>
-          <StockByBranch product={p} total={total} />
         </>}
         {tab === "Stock" && <>
-          <Branches product={p} fmt={fmt} total={total} stockLabel={stockLabel} />
+          <Branches product={p} fmt={fmt} total={total} stockLabel={stockLabel} mode="stock" />
           {can("stock", "create") && <Link href={`/inventory/transfers?create=1&product=${p.id}`} className={`${buttonVariants({ variant: "secondary" })} w-full`}><ArrowLeftRight size={15} aria-hidden /> Move to another branch</Link>}
         </>}
-        {tab === "Pricing & tax" && <><QuickEdit product={p} fmt={fmt} canEdit={canEdit} /><TaxSection product={p} /></>}
+        {tab === "Pricing & tax" && <><QuickEdit product={p} fmt={fmt} canEdit={canEdit} /><Branches product={p} fmt={fmt} mode="prices" /><TaxSection product={p} /></>}
         {tab === "Variants" && <Variants product={p} fmt={fmt} onVariants={onVariants} />}
         {tab === "Movements" && <Movements productId={p.id} />}
       </div>
@@ -120,33 +120,7 @@ export function ProductQuickPanel({ product: p, fmt, canEdit, onClose, onEditAll
   );
 }
 
-/** Overview's "Stock by branch (n)": each branch and its units, read-only (the Stock tab changes them). */
-function StockByBranch({ product: p, total }: { product: ApiProduct; total: number }) {
-  const stock = useProductStockByBranch(p.id);
-  const rows = stock.data?.uses_warehouses ? stock.data.items : [];
-  const unit = p.unit?.abbreviation || "units";
-  return (
-    <div className="rounded-lg border border-border">
-      <h3 className="flex items-center gap-2 border-b border-border px-3 py-2.5 text-sm font-semibold text-foreground">
-        <Warehouse size={15} className="text-accent" aria-hidden />Stock by branch{rows.length > 0 && <span className="text-muted">({rows.length})</span>}
-      </h3>
-      {stock.isLoading ? <p className="px-3 py-3 text-xs text-muted">Loading…</p> : !rows.length ? (
-        <p className="flex items-center justify-between px-3 py-2.5"><span className="text-muted">All stock</span><span className="font-semibold tabular-nums">{total.toLocaleString()} {unit}</span></p>
-      ) : (
-        <ul className="divide-y divide-border">
-          {rows.map((r) => (
-            <li key={r.branch_id ?? "shared"} className="flex items-center justify-between gap-3 px-3 py-2.5">
-              <span className="flex min-w-0 items-center gap-2"><Building2 size={15} className="shrink-0 text-muted" aria-hidden /><span className="truncate font-medium">{r.name}</span></span>
-              <span className="inline-flex shrink-0 items-center gap-2"><StockPill status={r.status} /><span className="font-semibold tabular-nums">{r.on_hand.toLocaleString()} {unit}</span></span>
-            </li>
-          ))}
-        </ul>
-      )}
-    </div>
-  );
-}
-
-/** Pricing tab: the everyday fields changed on the spot (name, selling price, cost, reorder level), with the margin as you type. */
+/** Pricing tab: selling price and cost changed on the spot, with the margin as you type. Name, unit and reorder level are in "Edit all fields". */
 function QuickEdit({ product: p, fmt, canEdit }: { product: ApiProduct; fmt: (n: number) => string; canEdit: boolean }) {
   const update = useUpdateProduct();
   const [draft, setDraft] = useState<Draft>(() => draftOf(p));
@@ -157,15 +131,10 @@ function QuickEdit({ product: p, fmt, canEdit }: { product: ApiProduct; fmt: (n:
 
   const num = (s: string) => (s.trim() === "" ? NaN : Number(s));
   const changes: Record<string, string | number> = {};
-  if (draft.name.trim() && draft.name.trim() !== p.name) changes.name = draft.name.trim();
   if (!p.has_variants && num(draft.price) !== p.price) changes.price = num(draft.price);
   if (changeCost && num(draft.cost) !== p.cost) changes.cost = num(draft.cost);
-  if (num(draft.min_stock) !== (p.min_stock ?? 0)) changes.min_stock = num(draft.min_stock);
-  if (draft.unit_id !== (p.unit_id ?? "")) changes.unit_id = draft.unit_id;
-  const units = useUnits({ enabled: canEdit });
   const price = p.has_variants ? p.price : num(draft.price), cost = seeCost ? num(draft.cost) : NaN;
-  const problem = !draft.name.trim() ? "Give the product a name."
-    : Object.values(changes).some((v) => typeof v === "number" && (!Number.isFinite(v) || v < 0)) ? "Prices and levels must be 0 or more."
+  const problem = Object.values(changes).some((v) => typeof v === "number" && (!Number.isFinite(v) || v < 0)) ? "Prices and levels must be 0 or more."
     : Number.isFinite(price) && Number.isFinite(cost) && price > 0 && cost > price ? `The price (${fmt(price)}) is below the cost (${fmt(cost)}).` : "";
   const dirty = Object.keys(changes).length > 0;
   const margin = Number.isFinite(price) && price > 0 && Number.isFinite(cost) ? Math.round(((price - cost) / price) * 1000) / 10 : null;
@@ -174,7 +143,7 @@ function QuickEdit({ product: p, fmt, canEdit }: { product: ApiProduct; fmt: (n:
   const save = async () => {
     if (!dirty || problem) return;
     setError("");
-    try { await update.mutateAsync({ id: p.id, data: { ...changes, ...(changes.unit_id === "" ? { unit_id: null } : {}) } as never }); setSaved(true); }
+    try { await update.mutateAsync({ id: p.id, data: changes as never }); setSaved(true); }
     catch (e) { setError((e as { detail?: string })?.detail ?? "The changes could not be saved."); }
   };
 
@@ -196,14 +165,6 @@ function QuickEdit({ product: p, fmt, canEdit }: { product: ApiProduct; fmt: (n:
           <span className="text-muted">Profit per {p.unit?.abbreviation || "unit"}</span>
           <span className={`font-semibold tabular-nums ${profit < 0 ? "text-(--error)" : "text-(--success)"}`}>{fmt(profit)} · {margin}% margin</span>
         </p>}
-      </fieldset>
-      <fieldset className="space-y-3 rounded-lg border border-border p-3">
-        <legend className="px-1 text-sm font-semibold text-foreground">Product</legend>
-        <Field label="Name"><Input value={draft.name} onChange={set("name")} /></Field>
-        <div className="grid grid-cols-2 gap-3">
-          <Field label="Unit"><Select value={draft.unit_id} onChange={set("unit_id")}><option value="">No unit</option>{(units.data?.items ?? []).map((u) => <option key={u.id} value={u.id}>{u.name}{u.abbreviation ? ` (${u.abbreviation})` : ""}</option>)}</Select></Field>
-          <Field label="Reorder level" hint="Low at or below this"><Input type="number" min={0} step="any" inputMode="decimal" className="text-right tabular-nums" value={draft.min_stock} onChange={set("min_stock")} /></Field>
-        </div>
       </fieldset>
       {(problem && dirty) || error ? <p role="alert" className="text-xs text-(--error)">{error || problem}</p> : saved && !dirty ? <p role="status" className="text-xs text-accent">Saved.</p> : null}
       <div className="flex flex-wrap gap-2">
@@ -317,18 +278,19 @@ const fromRow = (r: ApiBranchSetting) => ({ is_available: r.is_available, price:
 /** Every branch on one list: its stock (and warehouse), and, when the business uses branch prices, the price it sells at and
  *  whether it sells the product at all, changed right on the row and saved together. Empty price = the default. When branch
  *  prices are off, the owner is told where to switch them on. */
-function Branches({ product: p, fmt, total, stockLabel }: { product: ApiProduct; fmt: (n: number) => string; total: number; stockLabel: string }) {
-  const stock = useProductStockByBranch(p.id);
+/** `mode`: "stock" lists each branch's stock (Stock tab); "prices" lists each branch's price and whether it sells the product (Pricing & tax tab). */
+function Branches({ product: p, fmt, total, stockLabel, mode }: { product: ApiProduct; fmt: (n: number) => string; total?: number; stockLabel?: string; mode: "stock" | "prices" }) {
+  const stock = useProductStockByBranch(p.id, { enabled: mode === "stock" });
   const status = useBranchPricingStatus();
   const pricingOn = !!status.data?.enabled && !!status.data.can_manage;
-  const prices = useProductBranches(p.id, { enabled: pricingOn });
+  const prices = useProductBranches(p.id, { enabled: pricingOn && mode === "prices" });
   const save = useUpdateProductBranches();
   const [draft, setDraft] = useState<BranchDraft>({});
   const [error, setError] = useState("");
   const [saved, setSaved] = useState(false);
 
-  const stockRows = stock.data?.uses_warehouses ? stock.data.items : [];
-  const priceRows = pricingOn ? prices.data?.branches ?? [] : [];
+  const stockRows = mode === "stock" && stock.data?.uses_warehouses ? stock.data.items : [];
+  const priceRows = pricingOn && mode === "prices" ? prices.data?.branches ?? [] : [];
   // One row per branch: stock rows first (with the shared warehouses), then branches that only have a price setting.
   const rows = [
     ...stockRows.map((r) => ({ key: r.branch_id ?? "shared", name: r.name, sub: r.warehouses.map((w) => w.name).join(", ") || "No warehouse", stock: r, price: priceRows.find((x) => x.branch_id === r.branch_id) })),
@@ -355,14 +317,31 @@ function Branches({ product: p, fmt, total, stockLabel }: { product: ApiProduct;
     catch (e) { setError((e as { detail?: string })?.detail ?? "The branch changes could not be saved."); }
   };
   const defaultPrice = prices.data?.default_price ?? p.price;
+  // Pricing & tax: nothing to show for people who neither manage branch prices nor may switch them on.
+  if (mode === "prices" && !pricingOn && !(status.data && !status.data.enabled && status.data.can_toggle)) return null;
+  // Variants are priced per branch one by one, on the product's own page (variants × branches).
+  if (mode === "prices" && pricingOn && p.has_variants) return (
+    <div className="flex items-center justify-between gap-3 rounded-xl border border-border p-3">
+      <div className="min-w-0"><h3 className="text-sm font-semibold text-foreground">Branch prices</h3><p className="text-xs text-muted">Each variant has its own price and availability per branch.</p></div>
+      <Link href={`/inventory/products/${p.id}?tab=branches`} className="shrink-0 text-sm font-semibold text-accent hover:underline">Set per variant →</Link>
+    </div>
+  );
 
   return (
-    <div>
-      <div className="flex items-baseline justify-between gap-2"><h3 className="text-xs font-semibold text-muted">{stockLabel}</h3><span className="text-lg font-semibold tabular-nums">{total.toLocaleString()}</span></div>
-      {rows.length > 0 && <ul className="mt-2 divide-y divide-border rounded-lg border border-border">
+    <div className={mode === "prices" ? "rounded-xl border border-border p-3" : undefined}>
+      {mode === "stock" ? <div className="flex items-baseline justify-between gap-2"><h3 className="text-xs font-semibold text-muted">{stockLabel}</h3><span className="text-lg font-semibold tabular-nums">{(total ?? 0).toLocaleString()}</span></div>
+        : <h3 className="text-sm font-semibold text-foreground">Branch prices</h3>}
+      {rows.length > 0 && <ul className={`divide-y divide-border rounded-lg border border-border ${mode === "prices" ? "mt-1.5" : "mt-2"}`}>
         {rows.map((r) => {
           const ps = r.price;
           const d = ps ? draft[ps.branch_id] ?? fromRow(ps) : null;
+          if (mode === "prices" && ps && d) return <li key={r.key} className={`flex items-center gap-2 px-3 py-1.5 ${!d.is_available ? "bg-surface/60" : ""}`}>
+            <span className="min-w-0 flex-1 truncate text-sm font-medium" title={ps.branch_name}>{ps.branch_name}</span>
+            {p.has_variants ? <span className="text-xs text-muted">Variant prices</span>
+              : <Input type="number" min={0} step="any" inputMode="decimal" aria-label={`Price in ${ps.branch_name}`} placeholder={String(defaultPrice)}
+                  className="h-8 w-24 shrink-0 px-2 text-right text-sm tabular-nums" value={d.price} disabled={!ps.editable || !d.is_available} onChange={(e) => set(ps, { price: e.target.value })} />}
+            <Toggle checked={d.is_available} onChange={(on) => set(ps, { is_available: on })} disabled={!ps.editable} size="sm" label={`${d.is_available ? "Sold" : "Not sold"} in ${ps.branch_name}`} />
+          </li>;
           return <li key={r.key} className={`space-y-2 px-3 py-2.5 ${d && !d.is_available ? "bg-surface/60" : ""}`}>
             <div className="flex items-center justify-between gap-2">
               <span className="min-w-0"><span className="block truncate font-medium">{r.name}</span>{r.sub && <span className="block truncate text-xs text-muted">{r.sub}</span>}</span>
@@ -380,10 +359,10 @@ function Branches({ product: p, fmt, total, stockLabel }: { product: ApiProduct;
           </li>;
         })}
       </ul>}
-      {pricingOn ? <>
+      {mode === "stock" ? null : pricingOn ? <>
         {(problem && changes.length) || error ? <p role="alert" className="mt-2 text-xs text-red-600">{error || problem}</p>
           : saved && !changes.length ? <p role="status" className="mt-2 text-xs text-accent">Saved. The tills use it from the next sale.</p>
-          : <p className="mt-2 text-xs text-muted">Leave a price empty to sell at the default ({fmt(defaultPrice)}). &quot;Hidden&quot; removes it from that branch&apos;s till.</p>}
+          : <p className="mt-2 text-xs text-muted">Empty = default ({fmt(defaultPrice)}). Switch off to stop selling it there.</p>}
         {changes.length > 0 && <div className="mt-2 flex flex-wrap gap-2">
           <Button onClick={() => void submit()} disabled={!!problem} loading={save.isPending}>Save {changes.length} branch change{changes.length === 1 ? "" : "s"}</Button>
           <Button variant="secondary" onClick={() => { setDraft({}); setError(""); }}>Undo</Button>

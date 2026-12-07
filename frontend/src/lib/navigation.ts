@@ -116,6 +116,8 @@ export const MODULE_NAV: Record<ModuleKey, NavConfigItem[]> = {
   inventory: [
     { nameKey: "overview",  href: "/inventory",           icon: LayoutDashboard, exact: true },
     { nameKey: "products",  href: "/inventory/products",   icon: Package, except: ["/inventory/products/settings"] },
+    // Right beside Products: a product's price per branch (only where branch prices are switched on, feature "branch_pricing").
+    { nameKey: "branchPrices", label: "Branch prices", href: "/inventory/branch-prices", icon: Tag, feature: "branch_pricing", requires: "branch_prices:manage" },
     { nameKey: "stock",     href: "/inventory/stock",      icon: Layers,
       activeFor: ["/inventory/serials", "/inventory/batches", "/inventory/warranty"] },
     { nameKey: "stockMovements", label: "Movements", href: "/inventory/movements", icon: ArrowLeftRight },
@@ -123,8 +125,6 @@ export const MODULE_NAV: Record<ModuleKey, NavConfigItem[]> = {
     { nameKey: "stockCounts", label: "Stock counts", href: "/inventory/counts", icon: ClipboardCheck },
     { nameKey: "warehouses", label: "Warehouses", href: "/inventory/warehouses", icon: Warehouse },
     { nameKey: "stockByWarehouse", label: "Stock by warehouse", href: "/inventory/stock-by-warehouse", icon: Layers },
-    // Only for businesses Pesaa switched branch prices on for (entitlements feature "branch_pricing").
-    { nameKey: "branchPrices", label: "Branch prices", href: "/inventory/branch-prices", icon: Tag, feature: "branch_pricing", requires: "branch_prices:manage" },
     // Categories, brands, units and attributes: how the catalogue is set up.
     { nameKey: "productSettings", label: "Settings", href: "/inventory/products/settings", icon: Settings,
       activeFor: ["/inventory/categories", "/inventory/brands", "/inventory/units", "/inventory/variants"] },
@@ -137,6 +137,9 @@ export const MODULE_NAV: Record<ModuleKey, NavConfigItem[]> = {
       activeFor: ["/reports/sales-report"] },
     { nameKey: "accounting", label: "Finance",                href: "/reports/finance",    icon: DollarSign, requires: "reports:read", feature: "accounting",
       activeFor: ["/reports/accounting", "/reports/accounting-overview", "/reports/expenses-overview", "/reports/debts-overview"] },
+    // The Undeposited Funds reports, also kept in Finance → Undeposited Funds → Reports.
+    { nameKey: "undeposited", label: "Undeposited funds",     href: "/reports/undeposited", icon: Wallet, feature: "accounting",
+      requires: "cash_deposits:read|cash_deposits:approve|banking:approve" },
     { nameKey: "stock",      label: "Stock",                  href: "/reports/stock",      icon: Package, requires: "reports:read", feature: "inventory",
       activeFor: ["/reports/operations", "/reports/inventory", "/reports/inventory-overview", "/reports/inventory-report", "/reports/manufacturing-overview", "/reports/services-overview"] },
     { nameKey: "purchases",  label: "Purchases",              href: "/reports/purchases",  icon: Truck, requires: "reports:read", feature: "procurement",
