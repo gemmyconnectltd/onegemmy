@@ -286,7 +286,10 @@ def _describe(c: dict) -> str:
     return f"{c['branch']}: {', '.join(parts)}"
 
 
-async def _history(db: AsyncSession, user: Any, changed: list[dict]) -> None:
+SOURCES = {"inline": "Branch prices table", "bulk": "Bulk change", "product": "Product"}
+
+
+async def _history(db: AsyncSession, user: Any, changed: list[dict], source: str = "inline") -> None:
     """One entry per product in its History (and the audit log): who, when, which branch, old → new."""
     from app.modules.audit.service import record_audit
     by_product: dict[str, list[dict]] = {}
@@ -296,10 +299,11 @@ async def _history(db: AsyncSession, user: Any, changed: list[dict]) -> None:
         await record_audit(db, tenant_id=user.tenant_id, actor_user_id=user.id, actor_name=user.full_name,
                            action="product.branch_price", entity_type="product", entity_id=product_id,
                            summary=f"Branch prices for {rows[0]['product']}: " + "; ".join(_describe(r) for r in rows)[:240],
-                           changes={"branches": [{k: r[k] for k in ("branch_id", "branch", "before", "after")} for r in rows]})
+                           changes={"source": source, "product": rows[0]["product"],
+                                    "branches": [{k: r[k] for k in ("branch_id", "branch", "before", "after")} for r in rows]})
 
 
-async def _change(db: AsyncSession, user: Any, changes: list[Any]) -> int:
+async def _change(db: AsyncSession, user: Any, changes: list[Any], source: str = "inline", commit: bool = True) -> int:
     tenant_id = user.tenant_id
     await require_enabled(db, tenant_id)
     require_manage(user)
@@ -318,14 +322,15 @@ async def _change(db: AsyncSession, user: Any, changes: list[Any]) -> int:
     changed: list[dict] = []
     for pid, product in products.items():
         changed += await _apply(db, user, product, [c for c in changes if c.product_id == pid], branches, existing.setdefault(pid, {}), currency)
-    await _history(db, user, changed)
-    await db.commit()
+    await _history(db, user, changed, source)
+    if commit:
+        await db.commit()
     return len(changed)
 
 
 async def set_product_branches(db: AsyncSession, user: Any, product_id: uuid.UUID, changes: list[Any]) -> dict:
     from app.modules.inventory.schemas.branch_pricing import BranchPriceChange
-    await _change(db, user, [BranchPriceChange(product_id=product_id, **c.model_dump()) for c in changes])
+    await _change(db, user, [BranchPriceChange(product_id=product_id, **c.model_dump()) for c in changes], source="product")
     return await product_branches(db, user, product_id)
 
 
@@ -337,7 +342,7 @@ async def bulk_set(db: AsyncSession, user: Any, changes: list[Any]) -> int:
 async def set_visibility(db: AsyncSession, user: Any, product_ids: list[uuid.UUID], branch_id: uuid.UUID, visible: bool) -> int:
     """Show or hide many products in one branch (the products list's bulk action). Their branch prices are kept."""
     from app.modules.inventory.schemas.branch_pricing import BranchPriceChange
-    return await _change(db, user, [BranchPriceChange(product_id=p, branch_id=branch_id, is_available=visible, keep_price=True) for p in product_ids])
+    return await _change(db, user, [BranchPriceChange(product_id=p, branch_id=branch_id, is_available=visible, keep_price=True) for p in product_ids], source="bulk")
 
 
 async def price_list(db: AsyncSession, user: Any, offset: int, limit: int, search: str | None, show: str,
@@ -347,11 +352,13 @@ async def price_list(db: AsyncSession, user: Any, offset: int, limit: int, searc
     await require_enabled(db, tenant_id)
     require_manage(user)
     branches = await _branches(db, tenant_id)
-    differs = exists().where(ProductBranchSetting.tenant_id == tenant_id, ProductBranchSetting.product_id == Product.id)
-    hidden = exists().where(ProductBranchSetting.tenant_id == tenant_id, ProductBranchSetting.product_id == Product.id,
-                            ProductBranchSetting.is_available.is_(False))
-    own = exists().where(ProductBranchSetting.tenant_id == tenant_id, ProductBranchSetting.product_id == Product.id,
-                         ProductBranchSetting.price.is_not(None))
+    # A product counts when it, or one of its variants, has a custom price or is switched off in some branch.
+    def either(*extra):
+        return or_(exists().where(ProductBranchSetting.tenant_id == tenant_id, ProductBranchSetting.product_id == Product.id, *extra[0]),
+                   exists().where(VariantBranchSetting.tenant_id == tenant_id, VariantBranchSetting.product_id == Product.id, *extra[1]))
+    differs = either((), ())
+    hidden = either((ProductBranchSetting.is_available.is_(False),), (VariantBranchSetting.is_available.is_(False),))
+    own = either((ProductBranchSetting.price.is_not(None),), (VariantBranchSetting.price.is_not(None),))
     where = [Product.tenant_id == tenant_id, Product.is_active.is_(True)]
     if search:
         like = f"%{search.strip()}%"
@@ -369,6 +376,18 @@ async def price_list(db: AsyncSession, user: Any, offset: int, limit: int, searc
     by_product: dict[uuid.UUID, dict[uuid.UUID, ProductBranchSetting]] = {}
     for s in await _settings(db, tenant_id, [p.id for p in products]):
         by_product.setdefault(s.product_id, {})[s.branch_id] = s
+    # Products with variants: each variant and how each branch sells it (the row expands to them).
+    variant_rows: dict[uuid.UUID, list[ProductVariant]] = {}
+    for v in (await db.execute(select(ProductVariant).where(ProductVariant.product_id.in_([p.id for p in products if p.has_variants]))
+                               .order_by(ProductVariant.created_at, ProductVariant.id))).scalars().all():
+        variant_rows.setdefault(v.product_id, []).append(v)
+    vsettings = {(x.variant_id, x.branch_id): x for x in await _variant_settings(db, tenant_id, [v.id for vs in variant_rows.values() for v in vs])}
+
+    def vcell(v: ProductVariant, b: Branch) -> dict:
+        x = vsettings.get((v.id, b.id))
+        own = x.price if x is not None else None
+        return {"branch_id": str(b.id), "is_available": x.is_available if x is not None else True,
+                "price": float(own) if own is not None else None, "effective_price": float(own if own is not None else v.price)}
     base = [Product.tenant_id == tenant_id, Product.is_active.is_(True)]
 
     def count(clause):
@@ -385,8 +404,11 @@ async def price_list(db: AsyncSession, user: Any, offset: int, limit: int, searc
         "total": total,
         "items": [{
             "id": str(p.id), "name": p.name, "sku": p.sku, "default_price": float(p.price), "cost": float(p.cost),
-            "has_variants": p.has_variants,
+            "has_variants": p.has_variants, "image_url": p.image_url, "category": p.category.name if p.category else None,
             "branches": [_row(b, by_product.get(p.id, {}).get(b.id), p.price, _editable(user, b.id)) for b in branches],
+            "variants": [{"id": str(v.id), "label": variant_label(v), "sku": v.sku, "barcode": v.barcode, "attributes": v.attributes or {},
+                          "price": float(v.price), "cost": float(v.cost), "is_active": v.is_active,
+                          "branches": [vcell(v, b) for b in branches]} for v in variant_rows.get(p.id, [])],
         } for p in products],
     }
 
@@ -490,9 +512,16 @@ async def product_variant_branches(db: AsyncSession, user: Any, product_id: uuid
     }
 
 
-async def set_variant_branches(db: AsyncSession, user: Any, product_id: uuid.UUID, changes: list[Any]) -> dict:
+async def set_variant_branches(db: AsyncSession, user: Any, product_id: uuid.UUID, changes: list[Any], source: str = "product") -> dict:
     """Save variant × branch changes for one product, all or nothing. Prices are above zero and not below the variant's cost;
     the same as the variant's own price means "follow it". Only branches this person may change. Recorded in History."""
+    await _variant_change(db, user, product_id, changes, source)
+    await db.commit()
+    return await product_variant_branches(db, user, product_id)
+
+
+async def _variant_change(db: AsyncSession, user: Any, product_id: uuid.UUID, changes: list[Any], source: str) -> int:
+    """Apply one product's variant × branch changes (checked) and record them; the caller commits."""
     tenant_id = user.tenant_id
     await require_enabled(db, tenant_id)
     require_manage(user)
@@ -555,6 +584,155 @@ async def set_variant_branches(db: AsyncSession, user: Any, product_id: uuid.UUI
                            action="product.variant_branch_price", entity_type="product", entity_id=str(product.id),
                            summary=(f"Variant branch prices for {product.name}: "
                                     + "; ".join(f"{c['variant']} · {_describe(c)}" for c in changed))[:240],
-                           changes={"variants": changed})
+                           changes={"source": source, "product": product.name, "variants": changed})
+    return len(changed)
+
+
+
+# ── Bulk changes ─────────────────────────────────────────────────────────────
+
+def _round(value: Decimal) -> Decimal:
+    return value.quantize(Decimal("0.01"))
+
+
+async def bulk_change(db: AsyncSession, user: Any, request: Any) -> dict:
+    """Many products and variants × chosen branches at once: a fixed price, up or down by a percentage or an amount, back to
+    the default, or available / not available. ``preview`` lists every cell that would change (before → after, and why one
+    can't) without saving; otherwise all of it is saved, or none of it if any cell can't be. Recorded in History as a bulk change."""
+    tenant_id = user.tenant_id
+    await require_enabled(db, tenant_id)
+    require_manage(user)
+    branches = {b.id: b for b in await _branches(db, tenant_id)}
+    if any(b not in branches for b in request.branch_ids):
+        raise ValidationError("Choose active branches of this business")
+    targets_branches = [branches[b] for b in request.branch_ids]
+    products = {p.id: p for p in (await db.execute(
+        select(Product).where(Product.tenant_id == tenant_id, Product.id.in_(set(request.product_ids)))
+    )).unique().scalars().all()}
+    if len(products) != len(set(request.product_ids)):
+        raise NotFoundError("A product was not found in this business")
+    variants = list((await db.execute(
+        select(ProductVariant).join(Product, Product.id == ProductVariant.product_id)
+        .where(Product.tenant_id == tenant_id, or_(ProductVariant.id.in_(set(request.variant_ids)),
+                                                   ProductVariant.product_id.in_([p.id for p in products.values() if p.has_variants])))
+    )).scalars().all())
+    if any(v not in {x.id for x in variants} for v in request.variant_ids):
+        raise NotFoundError("A variant was not found in this business")
+    picked = set(request.variant_ids)
+    picked_parents = {v.product_id for v in variants if v.id in picked}
+    # A product with variants means all its variants, unless some of its variants were picked: then only those.
+    variants = [v for v in variants if v.id in picked or (v.product_id in products and v.product_id not in picked_parents)]
+    parents = {p.id: p for p in (await db.execute(
+        select(Product).where(Product.id.in_({v.product_id for v in variants} - set(products)))
+    )).unique().scalars().all()} | products
+    psettings = {(x.product_id, x.branch_id): x for x in await _settings(db, tenant_id, [p.id for p in products.values() if not p.has_variants])}
+    vsettings = {(x.variant_id, x.branch_id): x for x in await _variant_settings(db, tenant_id, [v.id for v in variants])}
+    from app.core.cost_visibility import hiding_costs
+    from app.modules.currency.service import get_base_currency
+    currency = await get_base_currency(db, tenant_id)
+    action, value = request.action, request.value
+    if action in ("set", "increase_pct", "decrease_pct", "increase_amount", "decrease_amount") and (value is None or value < 0):
+        raise ValidationError("Enter a value of 0 or more")
+    if action == "decrease_pct" and value >= 100:
+        raise ValidationError("A decrease must be less than 100%")
+
+    rows: list[dict] = []
+
+    def plan(product: Product, variant: ProductVariant | None, branch: Branch, setting: Any) -> None:
+        default = Decimal(str(variant.price if variant else product.price))
+        cost = Decimal(str(variant.cost if variant else product.cost))
+        own = setting.price if setting is not None else None
+        available = setting.is_available if setting is not None else True
+        current = Decimal(str(own)) if own is not None else default
+        price, sold = own, available
+        if action == "set":
+            price = _round(value)
+        elif action in ("increase_pct", "decrease_pct"):
+            price = _round(current * (1 + (value if action == "increase_pct" else -value) / 100))
+        elif action in ("increase_amount", "decrease_amount"):
+            price = _round(current + (value if action == "increase_amount" else -value))
+        elif action == "reset":
+            price = None
+        else:
+            sold = action == "available"
+        if price is not None and price == _round(default):
+            price = None  # the same as the default: follow it
+        error = None
+        if not _editable(user, branch.id):
+            error = f"You can't change prices in {branch.name}"
+        elif price is not None and price <= 0:
+            error = "The price must be more than 0"
+        elif price is not None and price < _round(cost):
+            error = "Below cost" + ("" if hiding_costs() else f" ({_money(currency, _round(cost))})")
+        if (own, available) == (price, sold) and error is None:
+            return
+        rows.append({"product_id": str(product.id), "product": product.name, "variant_id": str(variant.id) if variant else None,
+                     "variant": variant_label(variant) if variant else None, "branch_id": str(branch.id), "branch": branch.name,
+                     "before": {"price": float(current), "own": own is not None, "sold": available},
+                     "after": {"price": float(price if price is not None else default), "own": price is not None, "sold": sold},
+                     "set_price": float(price) if price is not None else None, "error": error})
+
+    for p in products.values():
+        if not p.has_variants:
+            for b in targets_branches:
+                plan(p, None, b, psettings.get((p.id, b.id)))
+    for v in variants:
+        for b in targets_branches:
+            plan(parents[v.product_id], v, b, vsettings.get((v.id, b.id)))
+    if len(rows) > 5000:
+        raise ValidationError("That changes more than 5,000 prices at once. Choose fewer products or branches.")
+    errors = [r for r in rows if r["error"]]
+    result = {"rows": rows, "changes": len(rows), "errors": len(errors),
+              "products": len({r["product_id"] for r in rows}), "branches": sorted({r["branch"] for r in rows})}
+    if request.preview or not rows:
+        return {**result, "saved": False}
+    if errors:
+        first = errors[0]
+        raise ValidationError(f"{len(errors)} of the changes can't be saved, e.g. {first['product']}"
+                              f"{' (' + first['variant'] + ')' if first['variant'] else ''} in {first['branch']}: {first['error']}. Nothing was saved.")
+    from app.modules.inventory.schemas.branch_pricing import BranchPriceChange, VariantBranchChange
+    simple = [BranchPriceChange(product_id=uuid.UUID(r["product_id"]), branch_id=uuid.UUID(r["branch_id"]), is_available=r["after"]["sold"],
+                                price=Decimal(str(r["set_price"])) if r["set_price"] is not None else None)
+              for r in rows if r["variant_id"] is None]
+    if simple:
+        await _change(db, user, simple, source="bulk", commit=False)
+    by_product: dict[uuid.UUID, list[Any]] = {}
+    for r in rows:
+        if r["variant_id"] is not None:
+            by_product.setdefault(uuid.UUID(r["product_id"]), []).append(VariantBranchChange(
+                variant_id=uuid.UUID(r["variant_id"]), branch_id=uuid.UUID(r["branch_id"]), is_available=r["after"]["sold"],
+                price=Decimal(str(r["set_price"])) if r["set_price"] is not None else None))
+    for product_id, changes in by_product.items():
+        await _variant_change(db, user, product_id, changes, "bulk")
     await db.commit()
-    return await product_variant_branches(db, user, product_id)
+    return {**result, "saved": True}
+
+
+# ── History ──────────────────────────────────────────────────────────────────
+
+async def price_history(db: AsyncSession, user: Any, product_id: uuid.UUID | None, offset: int, limit: int) -> dict:
+    """Every branch price and availability change (products and variants), newest first: what, where, before → after, who,
+    when and from where (the table, a bulk change, the product). Read from the audit log, which is never rewritten."""
+    from app.modules.audit.models import AuditLog
+    tenant_id = user.tenant_id
+    await require_enabled(db, tenant_id)
+    require_manage(user)
+    where = [AuditLog.tenant_id == tenant_id, AuditLog.action.in_(("product.branch_price", "product.variant_branch_price"))]
+    if product_id is not None:
+        where.append(AuditLog.entity_id == str(product_id))
+    total = (await db.execute(select(func.count()).select_from(AuditLog).where(*where))).scalar_one()
+    logs = list((await db.execute(select(AuditLog).where(*where).order_by(AuditLog.created_at.desc()).offset(offset).limit(limit))).scalars().all())
+    names = {str(p.id): p.name for p in (await db.execute(
+        select(Product).where(Product.tenant_id == tenant_id, Product.id.in_([uuid.UUID(x.entity_id) for x in logs if x.entity_id]))
+    )).unique().scalars().all()}
+    items = []
+    for log in logs:
+        c = log.changes or {}
+        cells = c.get("variants") or c.get("branches") or []
+        items.append({
+            "id": str(log.id), "at": log.created_at.isoformat() if log.created_at else None, "by": log.actor_name,
+            "product_id": log.entity_id, "product": c.get("product") or names.get(log.entity_id or "", "Product"),
+            "source": SOURCES.get(c.get("source") or "inline", "Branch prices table"),
+            "changes": [{"variant": x.get("variant"), "branch": x.get("branch"), "before": x.get("before"), "after": x.get("after")} for x in cells],
+        })
+    return {"items": items, "total": total}

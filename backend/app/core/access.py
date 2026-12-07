@@ -89,6 +89,8 @@ EXACT: list[tuple[str, re.Pattern[str], tuple[str, ...]]] = [
     # feature on or off is the owner's alone).
     ("PUT", re.compile(r"^/inventory/branch-prices(/visibility)?$"), ("branch_prices:manage",)),
     ("PUT", re.compile(r"^/inventory/products/[^/]+/branches$"), ("branch_prices:manage",)),
+    ("PUT", re.compile(r"^/inventory/products/[^/]+/variant-branches$"), ("branch_prices:manage",)),
+    ("POST", re.compile(r"^/inventory/branch-prices/bulk$"), ("branch_prices:manage",)),
     ("PUT", re.compile(r"^/inventory/branch-pricing/status$"), ("tenants:update",)),
     ("POST", re.compile(r"^/sales/customers(/bulk)?$"), ("contacts:create",)),
     ("POST", re.compile(r"^/sales/customers/[^/]+/status$"), ("contacts:update",)),

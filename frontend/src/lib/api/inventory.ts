@@ -103,6 +103,21 @@ export interface BranchSettingInput { branch_id: string; is_available: boolean; 
 export interface BranchPricingStatus { enabled: boolean; self_service: boolean; can_toggle: boolean; can_manage: boolean; editable_branch_ids: string[] }
 export interface ApiBranchPriceRow {
   id: string; name: string; sku: string | null; default_price: number; cost: number; has_variants: boolean; branches: ApiBranchSetting[];
+  image_url: string | null; category: string | null;
+  /** A product with variants: each variant and its cell per branch (the row expands to them). */
+  variants: { id: string; label: string; sku: string | null; barcode: string | null; attributes: Record<string, string>; price: number; cost: number | null;
+    is_active: boolean; branches: { branch_id: string; is_available: boolean; price: number | null; effective_price: number }[] }[];
+}
+export type BulkPriceAction = "set" | "increase_pct" | "decrease_pct" | "increase_amount" | "decrease_amount" | "reset" | "available" | "unavailable";
+export interface BulkPriceInput { product_ids: string[]; variant_ids: string[]; branch_ids: string[]; action: BulkPriceAction; value: number | null; preview: boolean }
+export interface BulkPriceResult {
+  saved: boolean; changes: number; errors: number; products: number; branches: string[];
+  rows: { product_id: string; product: string; variant_id: string | null; variant: string | null; branch_id: string; branch: string;
+    before: { price: number; own: boolean; sold: boolean }; after: { price: number; own: boolean; sold: boolean }; error: string | null }[];
+}
+export interface ApiPriceHistoryItem {
+  id: string; at: string | null; by: string | null; product_id: string | null; product: string; source: string;
+  changes: { variant: string | null; branch: string; before: { sold: boolean; price: number | "default" }; after: { sold: boolean; price: number | "default" } }[];
 }
 export interface ApiBranchPriceList {
   items: ApiBranchPriceRow[]; total: number; page: number; page_size: number;
@@ -220,6 +235,10 @@ export const inventoryApi = {
     request<SingleResponse<ApiProductBranches>>(`${BASE}/products/${id}/branches`),
   updateProductBranches: (id: string, branches: BranchSettingInput[]) =>
     request<SingleResponse<ApiProductBranches>>(`${BASE}/products/${id}/branches`, { method: "PUT", body: JSON.stringify({ branches }) }),
+  bulkBranchPrices: (body: BulkPriceInput) =>
+    request<SingleResponse<BulkPriceResult>>(`${BASE}/branch-prices/bulk`, { method: "POST", body: JSON.stringify(body) }),
+  branchPriceHistory: (page: number, pageSize: number, productId?: string) =>
+    request<PaginatedResponse<ApiPriceHistoryItem>>(`${BASE}/branch-prices/history${qs({ page, page_size: pageSize, product_id: productId })}`),
   variantBranches: (id: string) =>
     request<SingleResponse<ApiVariantBranches>>(`${BASE}/products/${id}/variant-branches`),
   updateVariantBranches: (id: string, changes: VariantBranchInput[]) =>

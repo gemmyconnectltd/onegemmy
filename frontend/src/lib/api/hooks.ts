@@ -32,7 +32,7 @@ import {
   usersApi,
   serviceCategoriesApi, servicesApi, employeeServicesApi, appointmentsApi, queueApi,
   type ApiSerial, type ApiStockTransfer, type ApiWarrantyClaim, type ApiProductionOrder,
-  type ApiProduct, type ApiVariant, type ApiVariantListItem, type BranchSettingInput, type VariantBranchInput, type BranchPriceShow, type ProductMoreFilters,
+  type ApiProduct, type ApiVariant, type ApiVariantListItem, type BranchSettingInput, type VariantBranchInput, type BulkPriceInput, type BranchPriceShow, type ProductMoreFilters,
   type ApiCategory, type ApiBrand, type ApiUnit, type ApiSupplier,
   type InventoryValuationReport,
   type ApiCustomer, type ApiDeal, type ApiOrder, type ApiOrderPayment, type ApiReturn, type ApiTarget,
@@ -183,6 +183,10 @@ export const useBranchPricingStatus = (opts?: QueryOpts) => useQ([...BRANCH_PRIC
 export const useSwitchBranchPricing = mutation((enabled: boolean) => inventoryApi.switchBranchPricing(enabled), [[...BRANCH_PRICES], [...PRODUCTS], ["tenants", "me"]]);
 export const useSetBranchVisibility = mutation(inventoryApi.setBranchVisibility, [[...PRODUCTS], [...BRANCH_PRICES]]);
 export const useUpdateBranchPrices = mutation((changes: (BranchSettingInput & { product_id: string })[]) => inventoryApi.updateBranchPrices(changes), [[...PRODUCTS], [...BRANCH_PRICES]]);
+// A preview changes nothing, so only a save refreshes the price screens.
+export const useBulkBranchPrices = mutation((body: BulkPriceInput) => inventoryApi.bulkBranchPrices(body), [[...PRODUCTS], [...BRANCH_PRICES]]);
+export const useBranchPriceHistory = (page: number, productId?: string, opts?: QueryOpts) =>
+  useQ([...BRANCH_PRICES, "history", page, productId ?? ""], () => inventoryApi.branchPriceHistory(page, 20, productId), (r) => r, opts);
 export const useProductGallery = (id: string | undefined, opts?: QueryOpts) =>
   useQ([...PRODUCTS, id, "gallery"], () => inventoryApi.productGallery(id!), (r) => r.data, { ...opts, enabled: !!id && (opts?.enabled ?? true) });
 export const useImportProductPictures = mutation((file: File) => inventoryApi.importProductPictures(file), [[...PRODUCTS]]);

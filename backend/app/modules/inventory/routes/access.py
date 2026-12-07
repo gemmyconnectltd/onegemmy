@@ -9,7 +9,7 @@ from app.core.exceptions import ForbiddenError
 def _branch_prices(path: str) -> bool:
     """Branch-price screens and switch: guarded by their own rules in routes/branch_pricing.py (branch_prices:manage, own branches,
     owner-only switch), not by the generic item permissions."""
-    return "/inventory/branch-prices" in path or "/inventory/branch-pricing/" in path or (path.rstrip("/").endswith("/branches") and "/inventory/products/" in path)
+    return "/inventory/branch-prices" in path or "/inventory/branch-pricing/" in path or ("/inventory/products/" in path and (path.rstrip("/").endswith("/branches") or path.rstrip("/").endswith("/variant-branches")))
 
 
 async def inventory_access(request: Request, user: CurrentUser) -> None:

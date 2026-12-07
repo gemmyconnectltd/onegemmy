@@ -13,6 +13,7 @@ from app.modules.inventory.schemas.branch_pricing import (
     BranchPricesUpdate,
     BranchPricingSwitch,
     BranchVisibilityUpdate,
+    BulkPriceChange,
     ProductBranchesUpdate,
     VariantBranchesUpdate,
 )
@@ -48,6 +49,23 @@ async def list_branch_prices(db: DbSession, current_user: CurrentUser, page: Pag
     return paginated_response(items=data["items"], total=data["total"], page=page.page, page_size=page.page_size,
                               message="Branch prices retrieved",
                               summary={**data["summary"], "branches": data["branches"], "currency": data["currency"]})
+
+
+@router.post("/inventory/branch-prices/bulk")
+async def bulk_branch_prices(data: BulkPriceChange, db: DbSession, current_user: CurrentUser):
+    """Preview (``preview: true``) or save a bulk change across products, variants and branches. All or nothing."""
+    _require_tenant(current_user.tenant_id)
+    if not data.product_ids and not data.variant_ids:
+        raise ValidationError("Choose at least one product or variant")
+    result = await branch_pricing.bulk_change(db, current_user, data)
+    return success_response(data=result, message=f"{result['changes']} prices {'to change' if data.preview else 'changed'}")
+
+
+@router.get("/inventory/branch-prices/history")
+async def branch_price_history(db: DbSession, current_user: CurrentUser, page: PageQuery, product_id: uuid.UUID | None = None):
+    _require_tenant(current_user.tenant_id)
+    data = await branch_pricing.price_history(db, current_user, product_id, page.offset, page.limit)
+    return paginated_response(items=data["items"], total=data["total"], page=page.page, page_size=page.page_size, message="Price history")
 
 
 @router.put("/inventory/branch-prices")

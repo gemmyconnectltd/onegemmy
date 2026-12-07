@@ -1,5 +1,6 @@
 import uuid
 from decimal import Decimal
+from typing import Literal
 
 from pydantic import BaseModel, Field
 
@@ -47,3 +48,14 @@ class VariantBranchChange(BaseModel):
 
 class VariantBranchesUpdate(BaseModel):
     changes: list[VariantBranchChange] = Field(min_length=1, max_length=1000)
+
+
+class BulkPriceChange(BaseModel):
+    """Many products (and/or chosen variants) × chosen branches. A product with variants means all its variants unless some of
+    them are listed in ``variant_ids``. ``preview`` = list what would change without saving."""
+    product_ids: list[uuid.UUID] = Field(default_factory=list, max_length=500)
+    variant_ids: list[uuid.UUID] = Field(default_factory=list, max_length=2000)
+    branch_ids: list[uuid.UUID] = Field(min_length=1, max_length=200)
+    action: Literal["set", "increase_pct", "decrease_pct", "increase_amount", "decrease_amount", "reset", "available", "unavailable"]
+    value: Decimal | None = Field(default=None, max_digits=12, decimal_places=2)
+    preview: bool = True
