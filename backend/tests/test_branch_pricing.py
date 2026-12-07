@@ -170,7 +170,7 @@ async def test_below_cost_zero_negative_and_variant_prices_are_refused(db):
             await branch_pricing.set_product_branches(db, s.owner, s.paper.id, [BranchSettingIn(branch_id=s.huye.id, price=bad)])
     s.paper.has_variants = True
     await db.flush()
-    with pytest.raises(ValidationError, match="Branch prices aren't supported for products with variants yet"):
+    with pytest.raises(ValidationError, match="has variants: set each variant's price per branch"):
         await branch_pricing.set_product_branches(db, s.owner, s.paper.id, [BranchSettingIn(branch_id=s.huye.id, price=D(6000))])
     await branch_pricing.set_product_branches(db, s.owner, s.paper.id, [BranchSettingIn(branch_id=s.huye.id, is_available=False)])  # hiding still works
     assert await branch_pricing.hidden_products(db, s.t.id, s.huye.id, {s.paper.id}) == {s.paper.id}

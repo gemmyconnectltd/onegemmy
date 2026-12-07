@@ -761,7 +761,11 @@ async def change_salesperson(db: AsyncSession, tenant_id: uuid.UUID, id: uuid.UU
 
 async def _refuse_hidden_products(db: AsyncSession, tenant_id: uuid.UUID, branch_id: uuid.UUID | None, items) -> None:
     """Branch prices: a product hidden in this branch can't be sold there, on any sale path. No query unless the business uses them."""
-    from app.modules.inventory.service.branch_pricing import is_enabled, refuse_hidden
+    from app.modules.inventory.service.branch_pricing import (
+        is_enabled,
+        refuse_hidden,
+        refuse_hidden_variants,
+    )
     if branch_id is None or not await is_enabled(db, tenant_id):
         return
     product_ids = {i.product_id for i in items if i.product_id}
@@ -769,24 +773,32 @@ async def _refuse_hidden_products(db: AsyncSession, tenant_id: uuid.UUID, branch
     if variant_ids:
         product_ids |= set((await db.execute(select(ProductVariant.product_id).where(ProductVariant.id.in_(variant_ids)))).scalars().all())
     await refuse_hidden(db, tenant_id, branch_id, product_ids)
+    await refuse_hidden_variants(db, tenant_id, branch_id, variant_ids)  # a variant switched off in this branch on its own
 
 
 async def _server_prices(db: AsyncSession, tenant_id: uuid.UUID, branch_id: uuid.UUID | None, data: OrderCreate,
                          currency_code: str, base_ccy: str, fx_rate) -> OrderCreate:
     """Branch prices: the price of each product line is the server's, never the one sent: this branch's price when it has one,
-    otherwise the product's default. Variants keep their own prices. Nothing changes for a business without branch prices."""
-    from app.modules.inventory.service.branch_pricing import branch_prices, is_enabled
+    otherwise the product's default. A variant with its own price in this branch sells at that price; other variants keep the
+    price sent (their own). Nothing changes for a business without branch prices."""
+    from app.modules.inventory.service.branch_pricing import (
+        branch_prices,
+        is_enabled,
+        variant_branch_prices,
+    )
     if branch_id is None or not await is_enabled(db, tenant_id):
         return data
     ids = {i.product_id for i in data.items if i.product_id and not i.variant_id}
-    if not ids:
+    variant_own = await variant_branch_prices(db, tenant_id, branch_id, {i.variant_id for i in data.items if i.variant_id})
+    if not ids and not variant_own:
         return data
-    defaults = {p.id: Decimal(str(p.price)) for p in (await db.execute(select(Product).where(Product.tenant_id == tenant_id, Product.id.in_(ids)))).scalars()}
+    defaults = {p.id: Decimal(str(p.price)) for p in (await db.execute(select(Product).where(Product.tenant_id == tenant_id, Product.id.in_(ids)))).scalars()} if ids else {}
     own = await branch_prices(db, tenant_id, branch_id, ids)
     rate = Decimal(str(fx_rate or 1)) if currency_code != base_ccy else Decimal(1)
     items = []
     for item in data.items:
-        base = own.get(item.product_id, defaults.get(item.product_id)) if item.product_id and not item.variant_id else None
+        base = (variant_own.get(item.variant_id) if item.variant_id
+                else own.get(item.product_id, defaults.get(item.product_id)) if item.product_id else None)
         if base is None:
             items.append(item)
             continue

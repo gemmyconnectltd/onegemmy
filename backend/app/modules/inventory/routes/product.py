@@ -158,6 +158,12 @@ async def get_product_by_barcode(code: str, db: DbSession, current_user: Current
             raise NotFoundError("Not sold in this branch")
         if getattr(obj, "product_id", None) is None:
             await branch_pricing.apply_prices(db, current_user.tenant_id, branch, [obj])
+        else:  # a variant's barcode: switched off here, or this branch's own price for it
+            if await branch_pricing.hidden_variants(db, current_user.tenant_id, branch, {obj.id}):
+                raise NotFoundError("Not sold in this branch")
+            own = await branch_pricing.variant_branch_prices(db, current_user.tenant_id, branch, {obj.id})
+            if obj.id in own:
+                obj.price = float(own[obj.id])
     return success_response(data=obj.model_dump(), message="Product retrieved successfully")
 
 

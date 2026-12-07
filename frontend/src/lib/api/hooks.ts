@@ -32,7 +32,7 @@ import {
   usersApi,
   serviceCategoriesApi, servicesApi, employeeServicesApi, appointmentsApi, queueApi,
   type ApiSerial, type ApiStockTransfer, type ApiWarrantyClaim, type ApiProductionOrder,
-  type ApiProduct, type ApiVariant, type ApiVariantListItem, type BranchSettingInput, type BranchPriceShow, type ProductMoreFilters,
+  type ApiProduct, type ApiVariant, type ApiVariantListItem, type BranchSettingInput, type VariantBranchInput, type BranchPriceShow, type ProductMoreFilters,
   type ApiCategory, type ApiBrand, type ApiUnit, type ApiSupplier,
   type InventoryValuationReport,
   type ApiCustomer, type ApiDeal, type ApiOrder, type ApiOrderPayment, type ApiReturn, type ApiTarget,
@@ -173,6 +173,9 @@ const BRANCH_PRICES = ["inventory", "branch-prices"] as const;
 export const useProductBranches = (id: string | undefined, opts?: QueryOpts) =>
   useQ([...PRODUCTS, id, "branches"], () => inventoryApi.productBranches(id!), (r) => r.data, { ...opts, enabled: !!id && (opts?.enabled ?? true) });
 export const useUpdateProductBranches = mutation(({ id, branches }: { id: string; branches: BranchSettingInput[] }) => inventoryApi.updateProductBranches(id, branches), [[...PRODUCTS], [...BRANCH_PRICES]]);
+export const useVariantBranches = (id: string | undefined, opts?: QueryOpts) =>
+  useQ([...PRODUCTS, id, "variant-branches"], () => inventoryApi.variantBranches(id!), (r) => r.data, { ...opts, enabled: !!id && (opts?.enabled ?? true) });
+export const useUpdateVariantBranches = mutation(({ id, changes }: { id: string; changes: VariantBranchInput[] }) => inventoryApi.updateVariantBranches(id, changes), [[...PRODUCTS], [...BRANCH_PRICES]]);
 export const useBranchPrices = (page: number, pageSize: number, search: string | undefined, show: BranchPriceShow, categoryId?: string, opts?: QueryOpts) =>
   useQ([...BRANCH_PRICES, page, pageSize, search ?? "", show, categoryId ?? ""], () => inventoryApi.branchPrices(page, pageSize, search, show, categoryId), (r) => r.data, opts);
 export const useBranchPricingStatus = (opts?: QueryOpts) => useQ([...BRANCH_PRICES, "status"], () => inventoryApi.branchPricingStatus(), (r) => r.data, opts);

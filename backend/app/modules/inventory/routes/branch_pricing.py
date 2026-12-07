@@ -14,6 +14,7 @@ from app.modules.inventory.schemas.branch_pricing import (
     BranchPricingSwitch,
     BranchVisibilityUpdate,
     ProductBranchesUpdate,
+    VariantBranchesUpdate,
 )
 from app.modules.inventory.service import branch_pricing
 
@@ -74,3 +75,17 @@ async def update_product_branches(id: uuid.UUID, data: ProductBranchesUpdate, db
     _require_tenant(current_user.tenant_id)
     result = await branch_pricing.set_product_branches(db, current_user, id, data.branches)
     return success_response(data=result, message="Branch prices saved")
+
+
+@router.get("/inventory/products/{id}/variant-branches")
+async def get_variant_branches(id: uuid.UUID, db: DbSession, current_user: CurrentUser):
+    """A product's variants against every branch: sold there or not, price there, stock there."""
+    _require_tenant(current_user.tenant_id)
+    return success_response(data=await branch_pricing.product_variant_branches(db, current_user, id))
+
+
+@router.put("/inventory/products/{id}/variant-branches")
+async def update_variant_branches(id: uuid.UUID, data: VariantBranchesUpdate, db: DbSession, current_user: CurrentUser):
+    _require_tenant(current_user.tenant_id)
+    result = await branch_pricing.set_variant_branches(db, current_user, id, data.changes)
+    return success_response(data=result, message="Variant branch prices saved")

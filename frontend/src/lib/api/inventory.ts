@@ -109,6 +109,17 @@ export interface ApiBranchPriceList {
   summary: { products: number; with_own_price: number; hidden_somewhere: number; currency: string; branches: { id: string; name: string; is_main: boolean; editable: boolean }[] };
 }
 export type BranchPriceShow = "all" | "differences" | "hidden";
+/** One variant in one branch: sold there or not, its own price there (null = the variant's price) and stock there
+ *  (null when the business keeps one stock figure). */
+export interface ApiVariantBranchCell { branch_id: string; is_available: boolean; price: number | null; effective_price: number; stock: number | null }
+/** A product's variants against every branch. Global values (label, SKU, price, cost, active) are apart from the cells. */
+export interface ApiVariantBranches {
+  product_id: string; name: string; currency: string; branch_stock: boolean;
+  branches: { id: string; name: string; is_main: boolean; editable: boolean; product_hidden: boolean }[];
+  variants: { id: string; label: string; sku: string | null; barcode: string | null; attributes: Record<string, string>; price: number; cost: number | null;
+    is_active: boolean; stock: number; branches: ApiVariantBranchCell[] }[];
+}
+export interface VariantBranchInput { variant_id: string; branch_id: string; is_available: boolean; price: number | null }
 /** The Products list's narrower filters. Stock reads the branch being viewed (or the business). */
 export interface ProductMoreFilters {
   brandId?: string; supplierId?: string; unitId?: string; kind?: "simple" | "variants" | "serials" | "weight"; stock?: "in" | "low" | "out" | "negative";
@@ -209,6 +220,10 @@ export const inventoryApi = {
     request<SingleResponse<ApiProductBranches>>(`${BASE}/products/${id}/branches`),
   updateProductBranches: (id: string, branches: BranchSettingInput[]) =>
     request<SingleResponse<ApiProductBranches>>(`${BASE}/products/${id}/branches`, { method: "PUT", body: JSON.stringify({ branches }) }),
+  variantBranches: (id: string) =>
+    request<SingleResponse<ApiVariantBranches>>(`${BASE}/products/${id}/variant-branches`),
+  updateVariantBranches: (id: string, changes: VariantBranchInput[]) =>
+    request<SingleResponse<ApiVariantBranches>>(`${BASE}/products/${id}/variant-branches`, { method: "PUT", body: JSON.stringify({ changes }) }),
   branchPrices: (page: number, pageSize: number, search: string | undefined, show: BranchPriceShow, categoryId?: string) =>
     request<SingleResponse<ApiBranchPriceList>>(`${BASE}/branch-prices${qs({ page, page_size: pageSize, search, show, category_id: categoryId })}`),
   branchPricingStatus: () => request<SingleResponse<BranchPricingStatus>>(`${BASE}/branch-pricing/status`),

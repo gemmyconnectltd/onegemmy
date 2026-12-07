@@ -103,8 +103,9 @@ async def catalog_prices(db: AsyncSession, user: User, data: CatalogPriceIn, bra
     if ids != set(products):
         raise NotFoundError("A catalogue product was not found in this business")
     # Branch prices: the till's catalogue shows what this branch charges (the sale is priced the same way on the server).
-    from app.modules.inventory.service.branch_pricing import branch_prices
+    from app.modules.inventory.service.branch_pricing import branch_prices, variant_branch_prices
     branch_price = await branch_prices(db, tenant_id, branch if isinstance(branch, uuid.UUID) else None, ids)
+    variant_price = await variant_branch_prices(db, tenant_id, branch if isinstance(branch, uuid.UUID) else None, variant_ids)
 
     def price_of(product: Product) -> Decimal:
         return engine.D(branch_price.get(product.id, product.price)) if not product.has_variants else engine.D(product.price)
@@ -149,7 +150,7 @@ async def catalog_prices(db: AsyncSession, user: User, data: CatalogPriceIn, bra
         variant = variants.get(ref.variant_id) if ref.variant_id else None
         if ref.variant_id and (not variant or variant.product_id != ref.product_id):
             raise NotFoundError("A catalogue variant was not found in this business")
-        catalog_price = engine.D(variant.price) if variant else price_of(product)
+        catalog_price = engine.D(variant_price.get(variant.id, variant.price)) if variant else price_of(product)
         cost = engine.D(variant.cost if variant else product.cost)
         candidate = engine.Line(
             "catalog",

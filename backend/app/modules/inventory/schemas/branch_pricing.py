@@ -34,3 +34,16 @@ class BranchVisibilityUpdate(BaseModel):
 
 class BranchPricingSwitch(BaseModel):
     enabled: bool
+
+
+class VariantBranchChange(BaseModel):
+    """How one branch sells one variant. ``price`` None = the variant's own price. Checked by the service (above zero, not below
+    the variant's cost) so the message can name the variant, the branch and the amounts."""
+    variant_id: uuid.UUID
+    branch_id: uuid.UUID
+    is_available: bool = True
+    price: Decimal | None = Field(default=None, max_digits=12, decimal_places=2)
+
+
+class VariantBranchesUpdate(BaseModel):
+    changes: list[VariantBranchChange] = Field(min_length=1, max_length=1000)
