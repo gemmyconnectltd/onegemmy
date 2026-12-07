@@ -32,8 +32,28 @@ def _f(value) -> float:
     return float(value or 0)
 
 
+# Columns, lines and totals that show what goods cost the business, left out of a download for people who may not see costs.
+COST_COLUMNS = {"cost", "gross_profit", "margin", "value"}
+COST_LINES = ("cost of goods", "gross profit", "at cost")
+
+
 async def build(db: AsyncSession, user: User, kind: Kind, start: date | None, end: date | None, branch_id: uuid.UUID | None,
                 dimension: str = "category") -> tuple[dict, list[dict]]:
+    """The export for one report tab, the same as the screen: costs, gross profit, margins and values at cost are left out
+    for people without "See cost prices" (the screen hides them too)."""
+    from app.core.cost_visibility import hiding_costs, redact
+    meta, rows = await _build(db, user, kind, start, end, branch_id, dimension)
+    if not hiding_costs():
+        return meta, rows
+    hidden = lambda name: any(word in str(name).lower() for word in COST_LINES)
+    rows = [r for r in redact(rows) if not hidden(r.get("name", ""))]
+    columns = [c for c in meta.get("columns", []) if c.get("key") not in COST_COLUMNS]
+    totals = {k: v for k, v in (meta.get("totals") or {}).items() if not hidden(k)}
+    return {**meta, "columns": columns, "totals": totals}, rows
+
+
+async def _build(db: AsyncSession, user: User, kind: Kind, start: date | None, end: date | None, branch_id: uuid.UUID | None,
+                 dimension: str = "category") -> tuple[dict, list[dict]]:
     """The export for one report tab: (metadata for ExportWriter, rows with section headings)."""
     from app.modules.reporting.service import breakdowns
     from app.modules.reporting.service import performance as perf

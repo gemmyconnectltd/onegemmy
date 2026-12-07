@@ -118,3 +118,38 @@ def test_only_the_people_running_the_business_get_cost_prices_by_default():
     holders = lambda name: sorted(role for role, perms in roles.items() if any(p.name == name for p in perms))
     assert holders("cost_prices:read") == ["Admin", "General Manager", "Operations Manager", "Owner/CEO"]
     assert holders("cost_prices:update") == ["Admin", "Operations Manager", "Owner/CEO"]
+
+
+def test_profit_figures_and_report_downloads_hide_costs():
+    """Gross profit and cost of goods reveal the cost, so they are blanked like the cost itself; a report download leaves out
+    the cost columns, lines and totals for people who may not see costs."""
+    from app.core.cost_visibility import COST_KEYS, _hide, redact
+    assert {"gross_profit", "gross_margin", "cogs", "cost_of_goods"} <= COST_KEYS
+    token = _hide.set(True)
+    try:
+        assert redact({"revenue": 10, "cogs": 6, "gross_profit": 4, "net_profit": 1}) == {"revenue": 10, "cogs": None, "gross_profit": None, "net_profit": 1}
+    finally:
+        _hide.reset(token)
+
+
+async def test_a_report_download_leaves_costs_out(monkeypatch):
+    from app.core.cost_visibility import _hide
+    from app.modules.reporting.service import export
+
+    async def fake(*_a, **_k):
+        meta = {"columns": [export.col("name", "Name"), export.col("sales", "Sales"), export.col("cost", "Cost"), export.col("gross_profit", "Gross profit")],
+                "totals": {"Net sales (no VAT)": 100, "Gross profit": 40, "Stock value at cost (today)": 900}}
+        rows = [{"name": "Phones", "sales": 100, "cost": 60, "gross_profit": 40, "margin": 40.0},
+                {"name": "Cost of goods sold", "amount": 60}, {"name": "Net profit", "amount": 10}]
+        return meta, rows
+    monkeypatch.setattr(export, "_build", fake)
+    token = _hide.set(True)
+    try:
+        meta, rows = await export.build(None, None, "sales", None, None, None)
+    finally:
+        _hide.reset(token)
+    assert [c["key"] for c in meta["columns"]] == ["name", "sales"]
+    assert meta["totals"] == {"Net sales (no VAT)": 100}
+    assert rows == [{"name": "Phones", "sales": 100, "cost": None, "gross_profit": None, "margin": None}, {"name": "Net profit", "amount": 10}]
+    shown, _ = await export.build(None, None, "sales", None, None, None)  # someone who may see costs gets everything
+    assert "cost" in [c["key"] for c in shown["columns"]]

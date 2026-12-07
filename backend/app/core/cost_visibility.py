@@ -23,6 +23,8 @@ COST_INPUTS = ("cost", "unit_cost")
 COST_KEYS = frozenset({
     "cost", "unit_cost", "cost_price", "average_cost", "avg_cost", "last_cost", "landed_cost",
     "cost_value", "value_cost", "stock_value_cost", "margin", "margin_pct", "unit_margin",
+    # Figures that are sales minus cost: they reveal the cost as surely as the cost itself.
+    "gross_profit", "gross_margin", "cogs", "cost_of_goods", "total_cogs", "previous_gross_profit",
 })
 # APIs (after /api/v1/tenants) where product costs appear and are hidden.
 SCOPED_PATHS = ("/inventory", "/sales", "/reports", "/services")

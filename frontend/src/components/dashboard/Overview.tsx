@@ -266,7 +266,7 @@ function ProfitTrend({ o, money, c }: { o: OverviewData; money: Money; c: ChartP
 /** Profit & loss from posted accounting entries (the Income Statement), so it matches Accounting → Reports. */
 function ProfitLoss({ p, money, href, name }: { p: NonNullable<OverviewData["profit"]>; money: Money; href: string; name: string }) {
   const lines: [string, string, boolean?][] = [
-    ["Revenue", money(p.revenue)], ["Cost of goods sold", `− ${money(p.cogs)}`], ["Gross profit", money(p.gross_profit), true],
+    ["Revenue", money(p.revenue)], ["Cost of goods sold", p.cogs == null ? "—" : `− ${money(p.cogs)}`], ["Gross profit", money(p.gross_profit), true],
     ["Operating expenses", `− ${money(p.operating_expenses)}`], ["Other income", money(p.other_income)], ["Other expenses", `− ${money(p.other_expenses)}`],
   ];
   const loss = p.net_profit < 0;
