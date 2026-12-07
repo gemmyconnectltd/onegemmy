@@ -109,11 +109,12 @@ async def test_a_refused_cost_screen_is_recorded(db):
     assert len(db.rows) == 1
 
 
-def test_only_operations_and_administrators_get_cost_prices_by_default():
+def test_only_the_people_running_the_business_get_cost_prices_by_default():
+    """Seen by Owner/CEO, General Manager and Operations Manager (plus administrators); changed only by Owner/CEO and Operations."""
     assert "cost_prices" in _EXPLICIT_RESOURCES
     catalog = [SimpleNamespace(name=f"{r}:{a}", resource=r, action=a)
                for r, a in [("cost_prices", "read"), ("cost_prices", "update"), ("items", "read"), ("items", "update")]]
     roles = default_role_permissions(catalog)
-    for name in ("cost_prices:read", "cost_prices:update"):
-        holders = sorted(role for role, perms in roles.items() if any(p.name == name for p in perms))
-        assert holders == ["Admin", "Operations Manager", "Owner/CEO"], name
+    holders = lambda name: sorted(role for role, perms in roles.items() if any(p.name == name for p in perms))
+    assert holders("cost_prices:read") == ["Admin", "General Manager", "Operations Manager", "Owner/CEO"]
+    assert holders("cost_prices:update") == ["Admin", "Operations Manager", "Owner/CEO"]

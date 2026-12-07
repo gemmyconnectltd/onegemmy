@@ -35,7 +35,7 @@ _PERMISSION_RESOURCES = [
     "branch_prices",
     # Cost prices: cost_prices:read = see what products cost the business (cost, stock value at cost, margins). Without it the
     # figures are removed from every inventory, sales and report response. cost_prices:update = enter or change a purchase
-    # price. Owners and administrators always have both; by default only the Operations Manager role gets them too.
+    # price. Owners and administrators always have both; by default Operations Manager gets both and General Manager gets read.
     "cost_prices",
     # Undeposited funds: cash_deposits:create = bank one's own till cash and explain cash still held; read = see every
     # collection in one's branches; approve = review retained cash; update = set the retention policy.
@@ -304,8 +304,9 @@ def default_role_permissions(permissions: list[Permission]) -> dict[str, list[Pe
         "Member": [p for p in operational if p.action in {"create", "read", "update"}],
         "Viewer": [p for p in operational if p.action == "read"],
         "Owner/CEO": permissions,
-        "General Manager": [p for p in permissions if p.resource not in {"roles", "permissions", "billing", "tenants", "cost_prices"}
-                            and p.name != "cash_deposits:update"],
+        # Sees cost prices (cost_prices:read) but does not change them: purchase prices are entered by Operations.
+        "General Manager": [p for p in permissions if p.resource not in {"roles", "permissions", "billing", "tenants"}
+                            and p.name not in ("cash_deposits:update", "cost_prices:update")],
         "Branch Manager": [p for p in operational if p.resource not in {"bom", "routing", "mrp", "work_orders", "shop_floor", "quality", "costing", "branches"}]
                           + [p for p in permissions if p.name in ("branch_prices:manage", "cash_deposits:read", "cash_deposits:create", "cash_deposits:approve")],  # their own branch only (checked by the route)
         "Factory Manager": [p for p in permissions if p.resource in {"bom", "routing", "mrp", "work_orders", "shop_floor", "quality", "costing", "stock", "items", "warehouses"}],
