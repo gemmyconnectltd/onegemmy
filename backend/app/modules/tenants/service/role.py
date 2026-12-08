@@ -94,6 +94,8 @@ FOCUSED_ROLES: dict[str, tuple[str, dict[str, tuple[str, ...]]]] = {
         "orders": (*_CRUD, "approve"), "pos": _CRUD, "invoices": _CRUD, "returns": (*_CRUD, "approve"), "pricing": ("read", "update"),
         "items": ("read",), "stock": ("read",), "contacts": _CRUD, "accounts": _CRUD, "leads": _CRUD, "opportunities": (*_CRUD, "approve"),
         "activities": _CRUD, "campaigns": _CRUD, "tickets": ("read",),
+        # End of day: bank the branches' till cash and record the deposit; finance confirms it (separation of duties).
+        "cash_deposits": ("read", "create"),
         "accounts_receivable": ("create", "read"),  # records customer payments on credit sales; reversing stays with finance
     }),
     "Sales Representative": ("Sells and looks after customers and their leads. Can't approve, price or see finance.", {
