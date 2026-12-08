@@ -92,6 +92,7 @@ async def create_request(db: AsyncSession, user, *, kind: str, subject_id: uuid.
     request = ApprovalRequest(
         tenant_id=tenant_id, branch_id=branch_id, kind=kind, status="pending", subject_id=subject_id, title=title, reason=reason,
         payload={**payload, **snapshot}, requested_by=user.id, requested_by_name=user.full_name or user.email,
+        reference=await next_reference(db, tenant_id),
     )
     db.add(request)
     await db.flush()
@@ -180,16 +181,67 @@ async def decide(db: AsyncSession, user, request_id: uuid.UUID, *, approve: bool
     if not approve and not note:
         raise ValidationError("Say why it is rejected, so the requester knows what to change")
     request.decided_by, request.decided_by_name, request.decided_at, request.decision_note = user.id, user.full_name or user.email, datetime.now(UTC), note
-    if approve:
-        await _apply(db, request)
-        if request.kind != "discount":
-            request.applied_at = datetime.now(UTC)
     request.status = "approved" if approve else "rejected"
+    if approve:
+        await execute(db, request, user)
     await record_audit(db, tenant_id=user.tenant_id, actor_user_id=user.id, actor_name=request.decided_by_name, action=f"approval.{request.status}",
                        entity_type="approval", entity_id=str(request.id), summary=f"{KIND_LABEL[request.kind]} {request.status}: {request.title}", changes={"note": note, "payload": request.payload})
     await db.commit()
     await notify_decision(db, request)
     return request
+
+
+async def next_reference(db: AsyncSession, tenant_id: uuid.UUID) -> str:
+    from sqlalchemy import Integer, cast, func
+    last = (await db.execute(select(func.max(cast(func.substring(ApprovalRequest.reference, 5), Integer))).where(
+        ApprovalRequest.tenant_id == tenant_id, ApprovalRequest.reference.like("REQ-%")))).scalar_one() or 0
+    return f"REQ-{last + 1:05d}"
+
+
+# Approving these unlocks something people still do later (the discounted sale, moving the stock): executed when that happens.
+LATER = {"discount": "Used when the discounted sale is completed", "stock_transfer": "Done when the transfer is completed"}
+
+
+async def execute(db: AsyncSession, request: ApprovalRequest, user) -> None:
+    """Run the approved business operation with the module's own service, in a savepoint: if it fails, the approval stays
+    recorded and the failure is kept with its reason (retry with retry_execution), never shown as done."""
+    if request.kind in LATER:
+        request.execution_status = "waiting"
+        return
+    try:
+        async with db.begin_nested():
+            await _apply(db, request)
+        now = datetime.now(UTC)
+        request.execution_status, request.executed_at, request.applied_at, request.execution_error = "executed", now, now, None
+        request.result_ref = request.result_ref or str(request.payload.get("order_number") or request.title)[:120]
+        await record_audit(db, tenant_id=request.tenant_id, actor_user_id=user.id, actor_name=user.full_name or user.email, action="approval.executed",
+                           entity_type="approval", entity_id=str(request.id), summary=f"{KIND_LABEL[request.kind]} carried out: {request.title}")
+    except Exception as e:  # noqa: BLE001 - kept on the request, the decision stands
+        request.execution_status, request.execution_error = "failed", (getattr(e, "detail", None) or str(e) or e.__class__.__name__)[:500]
+        await record_audit(db, tenant_id=request.tenant_id, actor_user_id=user.id, actor_name=user.full_name or user.email, action="approval.execution_failed",
+                           entity_type="approval", entity_id=str(request.id), summary=f"{KIND_LABEL[request.kind]} approved but not carried out: {request.execution_error}")
+
+
+async def retry_execution(db: AsyncSession, user, request_id: uuid.UUID) -> ApprovalRequest:
+    request = await _get(db, user.tenant_id, request_id, lock=True)
+    if not can_decide(user, request.kind):
+        raise ForbiddenError("You don't have approval authority")
+    if request.status != "approved" or request.execution_status != "failed":
+        raise ConflictError("Only an approved request that failed to be carried out can be tried again")
+    await execute(db, request, user)
+    await db.commit()
+    return request
+
+
+async def mark_executed(db: AsyncSession, tenant_id: uuid.UUID, request: ApprovalRequest | None, result_ref: str | None) -> None:
+    """A request approved earlier whose operation was just done elsewhere (the transfer completed, the discount used)."""
+    if request is None or request.status != "approved" or request.execution_status == "executed":
+        return
+    now = datetime.now(UTC)
+    request.execution_status, request.executed_at, request.result_ref = "executed", now, (result_ref or request.result_ref)
+    request.applied_at = request.applied_at or now
+    await record_audit(db, tenant_id=tenant_id, actor_user_id=None, actor_name=None, action="approval.executed", entity_type="approval",
+                       entity_id=str(request.id), summary=f"{KIND_LABEL[request.kind]} carried out: {request.title}" + (f" ({result_ref})" if result_ref else ""))
 
 
 async def _apply(db: AsyncSession, request: ApprovalRequest) -> None:
@@ -298,7 +350,9 @@ def to_dict(r: ApprovalRequest) -> dict:
             "branch_id": str(r.branch_id) if r.branch_id else None, "subject_id": str(r.subject_id) if r.subject_id else None,
             "requested_by": r.requested_by_name, "requested_by_id": str(r.requested_by) if r.requested_by else None,
             "requested_at": r.created_at.isoformat() if r.created_at else None,
-            "decided_by": r.decided_by_name, "decided_at": r.decided_at.isoformat() if r.decided_at else None, "decision_note": r.decision_note}
+            "decided_by": r.decided_by_name, "decided_at": r.decided_at.isoformat() if r.decided_at else None, "decision_note": r.decision_note,
+            "reference": r.reference, "execution_status": r.execution_status, "executed_at": r.executed_at.isoformat() if r.executed_at else None,
+            "execution_error": r.execution_error, "result_ref": r.result_ref}
 
 
 async def list_requests(db: AsyncSession, user, *, status: str | None, kind: str | None, mine: bool, offset: int, limit: int) -> tuple[list[dict], int]:
@@ -345,16 +399,96 @@ async def _send(recipients: list[tuple[str, str]], subject: str, title: str, bod
 
 
 async def notify_approvers(db: AsyncSession, request: ApprovalRequest) -> None:
-    people = [p for p in await _approver_emails(db, request.tenant_id) if p[0] != (request.requested_by_name or "")]
-    await _send(people, f"Approval needed: {request.title}", f"{KIND_LABEL[request.kind]} waiting for your decision",
-                f"<p><strong>{request.requested_by_name}</strong> asked for: <strong>{request.title}</strong>.</p><p>Reason: {request.reason or '—'}</p><p>Open Approvals in Pesaa to approve or reject it.</p>")
+    """In-app and (as the business set it) email to everyone who may decide this request, never the requester."""
+    from app.modules.notifications.engine import publish
+    roles = (await db.execute(select(Role).where(Role.tenant_id == request.tenant_id))).scalars().all()
+    ids = [r.id for r in roles if any(p.name == AUTHORITY for p in r.permissions)]
+    approvers = set((await db.execute(select(User.id).where(User.tenant_id == request.tenant_id, User.is_active.is_(True),
+                                                            (User.is_superuser.is_(True)) | (User.role_id.in_(ids))))).scalars())
+    await publish(db, request.tenant_id, "approval.requested", title=f"{KIND_LABEL[request.kind]}: {request.title}",
+                  body=f"{request.requested_by_name} asked for this. Reason: {request.reason or '—'}", dedupe=f"approval:{request.id}:requested",
+                  link=f"/approvals?request={request.id}", branch_ids=[request.branch_id], reference=request.title,
+                  details=[("Requested by", request.requested_by_name or ""), ("Reason", request.reason or "")],
+                  to=approvers, actor=request.requested_by)
+    await db.commit()
 
 
 async def notify_decision(db: AsyncSession, request: ApprovalRequest) -> None:
-    people = list(await _gm_emails(db, request.tenant_id))
-    requester = await db.get(User, request.requested_by) if request.requested_by else None
-    if requester is not None and requester.email:
-        people.append((requester.email, requester.full_name))
+    """Tell the requester (and anyone the business named for decisions) what was decided."""
+    from app.modules.notifications.engine import publish
     verdict = "approved" if request.status == "approved" else "rejected"
-    await _send(people, f"{KIND_LABEL[request.kind]} {verdict}: {request.title}", f"{KIND_LABEL[request.kind]} {verdict}",
-                f"<p><strong>{request.decided_by_name}</strong> {verdict} <strong>{request.title}</strong>, asked by {request.requested_by_name}.</p><p>Note: {request.decision_note or '—'}</p>")
+    await publish(db, request.tenant_id, "approval.decided", title=f"{KIND_LABEL[request.kind]} {verdict}: {request.title}",
+                  body=f"{request.decided_by_name} {verdict} it. Note: {request.decision_note or '—'}", dedupe=f"approval:{request.id}:{verdict}",
+                  link=f"/approvals?request={request.id}", branch_ids=[request.branch_id], reference=request.title,
+                  details=[("Decided by", request.decided_by_name or ""), ("Note", request.decision_note or "")],
+                  to={request.requested_by} if request.requested_by else set(), actor=request.decided_by,
+                  severity="info" if verdict == "approved" else "warning")
+    await db.commit()
+
+
+
+# ── Sidebar badges ───────────────────────────────────────────────────────────
+
+URGENT_AFTER_DAYS = 2
+MODULE_OF = {"sale_void": "/pos", "discount": "/pos", "debt_over_limit": "/debts", "price_change": "/inventory",
+             "stock_adjustment": "/inventory", "stock_transfer": "/inventory"}
+
+
+def _branch_ok(user, branch_id) -> bool:
+    if branch_id is None or user.is_superuser:
+        return True
+    assigned = getattr(user, "branch_ids", None)
+    if assigned is not None:
+        return str(branch_id) in {str(b) for b in assigned}
+    fixed = getattr(user, "branch_id", None)
+    return fixed is None or fixed == branch_id
+
+
+async def badges(db: AsyncSession, user) -> dict:
+    """What waits for this person, per sidebar module (keyed by the module's link), from saved records: only what they may
+    decide (their permission, their branches, never their own request). "urgent" = something waiting over 2 days.
+    /approvals is the total of approval requests (and credit sales) they may decide; module counts are not added to it twice."""
+    from datetime import timedelta
+
+    from app.modules.accounting.models.expense import Expense
+    from app.modules.hr.models.leave import LeaveRequest
+    from app.modules.procurement.models.requisition import PurchaseRequisition
+    from app.modules.sales.models.order import Order
+    tenant_id = user.tenant_id
+    old = datetime.now(UTC) - timedelta(days=URGENT_AFTER_DAYS)
+    perms = set(getattr(user, "permissions_names", []) or [])
+    can = lambda name: user.is_superuser or (user.role or "").lower() in ("admin", "owner") or name in perms
+    out: dict[str, dict] = {}
+
+    def add(module: str, created, n: int = 1) -> None:
+        b = out.setdefault(module, {"count": 0, "urgent": False})
+        b["count"] += n
+        b["urgent"] = b["urgent"] or (created is not None and created < old)
+
+    rows = (await db.execute(select(ApprovalRequest.kind, ApprovalRequest.branch_id, ApprovalRequest.requested_by, ApprovalRequest.created_at)
+                             .where(ApprovalRequest.tenant_id == tenant_id, ApprovalRequest.status == "pending"))).all()
+    for kind, branch_id, requested_by, created in rows:
+        if requested_by == user.id or not can_decide(user, kind) or not _branch_ok(user, branch_id):
+            continue
+        add("/approvals", created)
+        if kind in MODULE_OF:
+            add(MODULE_OF[kind], created)
+    if can("credit:approve"):
+        for (created,) in (await db.execute(select(Order.ordered_at).where(Order.tenant_id == tenant_id, Order.status == "Awaiting Approval"))).all():
+            add("/approvals", created)
+            add("/sales", created)
+    for perm, model, module, owner_field in (("expenses:approve", Expense, "/expenses", "created_by"),
+                                             ("requisitions:approve", PurchaseRequisition, "/procurement", None),
+                                             ("leave:approve", LeaveRequest, "/hr", None)):
+        if not can(perm):
+            continue
+        stmt = select(model.created_at, *( [model.branch_id] if hasattr(model, "branch_id") else [] ), *([getattr(model, owner_field)] if owner_field else []))\
+            .where(model.tenant_id == tenant_id, model.status == "Pending")
+        for row in (await db.execute(stmt)).all():
+            created = row[0]
+            branch_id = row[1] if hasattr(model, "branch_id") else None
+            if owner_field and row[-1] == user.id:
+                continue
+            if _branch_ok(user, branch_id):
+                add(module, created)
+    return out

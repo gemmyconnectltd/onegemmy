@@ -1,12 +1,14 @@
 import uuid
+from datetime import date
 from typing import Literal
 
 from fastapi import APIRouter, Query
+from fastapi.encoders import jsonable_encoder
 from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 
 from app.core.deps import CurrentUser, DbSession
-from app.core.exceptions import ForbiddenError
+from app.core.exceptions import ForbiddenError, ValidationError
 from app.core.pagination import PageQuery
 from app.core.response import paginated_response, success_response
 from app.modules.approvals import service
@@ -55,6 +57,57 @@ async def summary(db: DbSession, user: CurrentUser):
     authority = service.can_decide(user)
     credit = (await db.execute(select(func.count()).select_from(Order).where(Order.tenant_id == user.tenant_id, Order.status == "Awaiting Approval"))).scalar_one() if (authority or user.is_superuser or "credit:approve" in user.permissions_names) else 0
     return success_response(data={"can_decide": authority, "pending": pending if authority else mine, "mine_pending": mine, "credit_awaiting": credit}, message="Summary retrieved")
+
+
+@router.get("/workspace")
+async def workspace_requests(db: DbSession, user: CurrentUser, page: PageQuery, tab: str = "all", search: str | None = None, source: str | None = None,
+                             kind: str | None = None, status: str | None = None, branch_id: uuid.UUID | None = None,
+                             from_date: date | None = None, to_date: date | None = None):
+    """Every request this person may see, across modules, by tab (mine, submitted, pending, approved, rejected, completed, all)."""
+    from app.modules.approvals import workspace
+    _tenant(user)
+    if tab not in workspace.TABS:
+        raise ValidationError("Unknown tab")
+    data = await workspace.requests(db, user, tab=tab, search=search, source=source, kind=kind, status=status, branch_id=branch_id,
+                                    start=from_date, end=to_date, offset=page.offset, limit=page.limit)
+    return paginated_response(items=jsonable_encoder(data["items"]), total=data["total"], page=page.page, page_size=page.page_size, message="Requests")
+
+
+@router.get("/workspace/summary")
+async def workspace_summary(db: DbSession, user: CurrentUser):
+    from app.modules.approvals import workspace
+    _tenant(user)
+    return success_response(data=await workspace.summary(db, user), message="Summary")
+
+
+@router.get("/workspace/history")
+async def workspace_history(db: DbSession, user: CurrentUser, page: PageQuery):
+    from app.modules.approvals import workspace
+    _tenant(user)
+    data = await workspace.history(db, user, page.offset, page.limit)
+    return paginated_response(items=jsonable_encoder(data["items"]), total=data["total"], page=page.page, page_size=page.page_size, message="History")
+
+
+@router.get("/workspace/{source}/{record_id}")
+async def workspace_detail(source: str, record_id: uuid.UUID, db: DbSession, user: CurrentUser):
+    from app.modules.approvals import workspace
+    _tenant(user)
+    return success_response(data=jsonable_encoder(await workspace.detail(db, user, source, record_id)), message="Request")
+
+
+@router.post("/{request_id}/retry")
+async def retry_execution(request_id: uuid.UUID, db: DbSession, user: CurrentUser):
+    """Carry out again an approved request whose operation failed."""
+    _tenant(user)
+    r = await service.retry_execution(db, user, request_id)
+    return success_response(data=service.to_dict(r), message="Carried out" if r.execution_status == "executed" else "Still failing")
+
+
+@router.get("/badges")
+async def badges(db: DbSession, user: CurrentUser):
+    """Pending items this person can act on, per sidebar module, for the badges."""
+    _tenant(user)
+    return success_response(data=await service.badges(db, user), message="Badges")
 
 
 @router.get("/credit")

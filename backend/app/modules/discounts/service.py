@@ -274,6 +274,8 @@ async def record_sale(db, user, order, pricing: tuple, created_items: list) -> N
         if row is not None:
             row.applied_at = datetime.now(UTC)
             row.payload = {**(row.payload or {}), "used_order_id": str(order.id)}
+            from app.modules.approvals.service import mark_executed
+            await mark_executed(db, order.tenant_id, row, getattr(order, "order_number", None))
     await db.flush()
 
 

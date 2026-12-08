@@ -21,6 +21,8 @@ class ApprovalRequest(UUIDPKMixin, TenantScopedMixin, TimestampMixin, Base):
     __table_args__ = (
         Index("ix_approval_requests_tenant_status", "tenant_id", "status", "created_at"),
         Index("ix_approval_requests_subject", "tenant_id", "kind", "subject_id"),
+        Index("ix_approval_requests_reference", "tenant_id", "reference"),
+        Index("ix_approval_requests_requester", "tenant_id", "requested_by", "created_at"),
     )
 
     branch_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), ForeignKey("branches.id", ondelete="SET NULL"), nullable=True)
@@ -37,3 +39,10 @@ class ApprovalRequest(UUIDPKMixin, TenantScopedMixin, TimestampMixin, Base):
     decided_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     decision_note: Mapped[str | None] = mapped_column(Text)
     applied_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # A number people can quote (REQ-00042), and what happened after the decision: approval and execution are kept apart.
+    reference: Mapped[str | None] = mapped_column(String(20))
+    # None while undecided or when rejected/withdrawn; waiting (done later, e.g. at the sale) | executed | failed
+    execution_status: Mapped[str | None] = mapped_column(String(12))
+    executed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    execution_error: Mapped[str | None] = mapped_column(Text)
+    result_ref: Mapped[str | None] = mapped_column(String(120))  # the business record it produced or unlocked

@@ -47,6 +47,9 @@ async def create_requisition(db: AsyncSession, tenant_id: uuid.UUID, user_id: uu
         status="Pending",
     )
     await repo.save(obj)
+    from app.modules.audit.service import record_audit
+    await record_audit(db, tenant_id=tenant_id, actor_user_id=user_id, actor_name=None, action="requisition.create", entity_type="purchase_requisition",
+                       entity_id=str(obj.id), summary=f"Requisition {reference} submitted: {data.item_name} × {data.quantity:g}")
     await db.commit()
     obj = await repo.get_by_id_for_tenant(tenant_id, obj.id)
     return _to_read(obj)
@@ -68,6 +71,9 @@ async def _decide(db: AsyncSession, tenant_id: uuid.UUID, id: uuid.UUID, user_id
         await db.rollback()
         await db.refresh(obj)
         raise ValidationError(f"Cannot decide a requisition with status '{obj.status}'")
+    from app.modules.audit.service import record_audit
+    await record_audit(db, tenant_id=tenant_id, actor_user_id=user_id, actor_name=None, action=f"requisition.{status.lower()}", entity_type="purchase_requisition",
+                       entity_id=str(id), summary=f"Requisition {obj.reference} {status.lower()}")
     await db.commit()
     await db.refresh(obj)
     obj = await repo.get_by_id_for_tenant(tenant_id, id)

@@ -81,7 +81,7 @@ def client(db, user):
 
 @pytest.mark.db
 async def test_a_branch_manager_cannot_change_price_or_stock_directly_but_can_ask(db, quiet):
-    _, manager, ops, gm, _, product, kabuga, _, roaming = await people(db)
+    _, manager, ops, _gm, _, product, kabuga, _, roaming = await people(db)
     try:
         async with client(db, manager) as c:
             blocked = await c.patch(f"{API}/inventory/products/{product.id}", json={"price": 12000})
@@ -100,7 +100,9 @@ async def test_a_branch_manager_cannot_change_price_or_stock_directly_but_can_as
             assert (await c.patch(f"{API}/inventory/products/{product.id}", json={"stock": 99})).status_code == 409
         async with client(db, manager) as c:
             assert (await c.post(f"{API}/approvals/{req_id}/approve")).status_code == 403  # no authority
-        assert any(to == ops.email and subject.startswith("Approval needed: New price for Charger") for to, subject in quiet)  # the approver was emailed
+        from app.modules.notifications.models import NotificationDelivery
+        rows = (await db.execute(select(NotificationDelivery))).scalars().all()
+        assert any(d.email == ops.email and d.subject.startswith("Approval required — Price change: New price for Charger") for d in rows)  # the approver's email is queued
         async with client(db, ops) as c:
             inbox = (await c.get(f"{API}/approvals?status=pending")).json()["data"]
             assert inbox["total"] == 1 and inbox["items"][0]["requested_by"] == "Manager"
@@ -110,7 +112,8 @@ async def test_a_branch_manager_cannot_change_price_or_stock_directly_but_can_as
             assert (await c.post(f"{API}/approvals/{req_id}/approve")).status_code == 409  # already decided
         await db.refresh(product)
         assert float(product.price) == 12000
-        assert any(to == gm.email for to, _ in quiet) and any(to == manager.email for to, _ in quiet)  # the GM and the requester were told
+        rows = (await db.execute(select(NotificationDelivery))).scalars().all()
+        assert any(d.email == manager.email and "approved" in d.subject for d in rows)  # the requester is told (the GM too if the business adds that rule)
     finally:
         app.dependency_overrides.clear()
 

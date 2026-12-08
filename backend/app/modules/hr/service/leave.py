@@ -40,6 +40,9 @@ async def create_leave(db: AsyncSession, tenant_id: uuid.UUID, data: LeaveCreate
         **data.model_dump(),
     )
     obj = await repo.save(obj)
+    from app.modules.audit.service import record_audit
+    await record_audit(db, tenant_id=tenant_id, actor_user_id=None, actor_name=None, action="leave.create", entity_type="leave_request",
+                       entity_id=str(obj.id), summary=f"{obj.leave_type} leave requested: {obj.days} days from {obj.from_date}")
     await db.commit()
     obj = await repo.get_by_id_for_tenant(tenant_id, obj.id)
     return LeaveRead.model_validate(obj)
@@ -79,6 +82,9 @@ async def set_leave_status(db: AsyncSession, tenant_id: uuid.UUID, id: uuid.UUID
         await db.rollback()
         await db.refresh(obj)
         raise ValidationError(f"Leave request is already {obj.status}")
+    from app.modules.audit.service import record_audit
+    await record_audit(db, tenant_id=tenant_id, actor_user_id=user_id, actor_name=None, action=f"leave.{status.lower()}", entity_type="leave_request",
+                       entity_id=str(id), summary=f"{obj.leave_type} leave {status.lower()} ({obj.days} days from {obj.from_date})")
     await db.commit()
     await db.refresh(obj)
     obj = await repo.get_by_id_for_tenant(tenant_id, id)
@@ -90,5 +96,7 @@ async def delete_leave(db: AsyncSession, tenant_id: uuid.UUID, id: uuid.UUID) ->
     obj = await repo.get_by_id_for_tenant(tenant_id, id)
     if obj is None:
         raise NotFoundError("Leave request not found")
+    if obj.status != "Pending":  # a decided request is kept for the record
+        raise ValidationError(f"An {obj.status.lower()} leave request is kept for the record and can't be deleted")
     await repo.delete(obj)
     await db.commit()
