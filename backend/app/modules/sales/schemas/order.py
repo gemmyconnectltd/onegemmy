@@ -26,6 +26,8 @@ class OrderCreate(BaseModel):
     manual_discount: ManualDiscount | None = None
     discount_approval_id: uuid.UUID | None = None
     pricing_channel: Literal["pos", "sales_order"] = "sales_order"
+    # Retail (default) or wholesale price list. Wholesale needs a wholesale customer and respects minimum quantities.
+    sales_channel: Literal["retail", "wholesale"] = "retail"
     customer_id: uuid.UUID | None = None
     # Who is responsible for the sale. Omit it and the person entering the sale is the salesperson.
     salesperson_id: uuid.UUID | None = None
@@ -116,6 +118,7 @@ class OrderCorrection(BaseModel):
 
 class OrderRead(BaseModel):
     discount_details: list[dict] = Field(default_factory=list)
+    sales_channel: str = "retail"
     original_subtotal: float | None = None
     total_discount: float | None = None
     model_config = ConfigDict(from_attributes=True)

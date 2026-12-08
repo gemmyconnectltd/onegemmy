@@ -142,6 +142,8 @@ export interface ApiOrder {
   /** On a single-order read (documents): the branch it was sold in and who approved its credit. */
   branch_name?: string | null;
   approved_by_name?: string | null;
+  /** retail | wholesale: the price list it was charged at (one shared stock). */
+  sales_channel?: string;
   order_number: string;
   customer_id: string | null;
   deal_id: string | null;

@@ -15,6 +15,8 @@ class Order(UUIDPKMixin, TenantScopedMixin, TimestampMixin, DocumentCurrencyMixi
     __tablename__ = "sales_orders"
 
     credit_granted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    # retail | wholesale: which price list the sale was charged at (one shared stock either way).
+    sales_channel: Mapped[str] = mapped_column(String(12), nullable=False, default="retail", server_default="retail")
 
     order_number: Mapped[str] = mapped_column(String(50), nullable=False)
     status: Mapped[str] = mapped_column(String(20), nullable=False, default="Pending")

@@ -17,6 +17,8 @@ export interface ApiVariant {
   attributes: Record<string, string>;
   price: number;
   cost: number;
+  wholesale_price?: number | null;
+  wholesale_min_qty?: number | null;
   stock: number;
   min_stock: number;
   image_url: string | null;
@@ -49,6 +51,8 @@ export interface ApiProduct {
   image_url: string | null;
   price: number;
   cost: number;
+  wholesale_price?: number | null;
+  wholesale_min_qty?: number | null;
   stock: number;
   min_stock: number;
   is_active: boolean;

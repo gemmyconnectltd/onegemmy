@@ -19,6 +19,9 @@ class ProductVariant(UUIDPKMixin, TimestampMixin, Base):
     barcode: Mapped[str | None] = mapped_column(String(100), nullable=True)
     attributes: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)
     price: Mapped[float] = mapped_column(Numeric(12, 2), default=0)
+    # Wholesale channel: its own price (None = not sold at wholesale) and the least quantity sold at it. Same stock as retail.
+    wholesale_price: Mapped[float | None] = mapped_column(Numeric(12, 2), nullable=True)
+    wholesale_min_qty: Mapped[float | None] = mapped_column(Numeric(14, 3), nullable=True)
     cost: Mapped[float] = mapped_column(Numeric(12, 2), default=0)
     stock: Mapped[float] = mapped_column(Numeric(14, 3), default=0)
     min_stock: Mapped[float] = mapped_column(Numeric(14, 3), default=0)

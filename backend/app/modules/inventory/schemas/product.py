@@ -26,6 +26,8 @@ class VariantCreate(BaseModel):
     attributes: dict = {}
     price: float = 0
     cost: float = 0
+    wholesale_price: float | None = None  # None = not sold at wholesale
+    wholesale_min_qty: float | None = None  # least quantity at the wholesale price
     stock: float = 0
     min_stock: float = 0
     is_active: bool = True
@@ -40,6 +42,8 @@ class VariantUpdate(BaseModel):
     attributes: dict | None = None
     price: float | None = None
     cost: float | None = None
+    wholesale_price: float | None = None  # None = not sold at wholesale
+    wholesale_min_qty: float | None = None  # least quantity at the wholesale price
     stock: float | None = None
     min_stock: float | None = None
     is_active: bool | None = None
@@ -58,6 +62,8 @@ class VariantRead(BaseModel):
     attributes: dict
     price: float
     cost: float
+    wholesale_price: float | None = None  # None = not sold at wholesale
+    wholesale_min_qty: float | None = None  # least quantity at the wholesale price
     stock: float
     min_stock: float
     image_url: str | None = None
@@ -83,6 +89,8 @@ class ProductCreate(BaseModel):
     image_url: str | None = None
     price: float = 0
     cost: float = 0
+    wholesale_price: float | None = None  # None = not sold at wholesale
+    wholesale_min_qty: float | None = None  # least quantity at the wholesale price
     stock: float = 0
     min_stock: float = 0
     is_active: bool = True
@@ -152,6 +160,8 @@ class ProductUpdate(BaseModel):
     image_url: str | None = None
     price: float | None = None
     cost: float | None = None
+    wholesale_price: float | None = None  # None = not sold at wholesale
+    wholesale_min_qty: float | None = None  # least quantity at the wholesale price
     stock: float | None = None
     min_stock: float | None = None
     is_active: bool | None = None
@@ -201,6 +211,8 @@ class ProductRead(BaseModel):
     image_url: str | None
     price: float
     cost: float
+    wholesale_price: float | None = None  # None = not sold at wholesale
+    wholesale_min_qty: float | None = None  # least quantity at the wholesale price
     stock: float
     min_stock: float
     is_active: bool

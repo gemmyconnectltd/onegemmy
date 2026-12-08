@@ -12,6 +12,9 @@ export type Product = {
   id: string;
   name: string;
   price: number;
+  /** Wholesale channel price (none = not sold at wholesale) and the least quantity sold at it. */
+  wholesale_price?: number | null;
+  wholesale_min_qty?: number | null;
   cost?: number;
   category: string;
   emoji: string;
@@ -28,6 +31,8 @@ export type Product = {
 };
 
 export type Variant = {
+  wholesale_price?: number | null;
+  wholesale_min_qty?: number | null;
   barcode?: string | null;
   id: string;
   sku?: string | null;
@@ -58,6 +63,7 @@ export type CartItem = {
 };
 
 export type HeldOrder = {
+  channel?: "retail" | "wholesale";
   discountContext?: { couponCode: string; manualValue: string; manualKind: "percent" | "fixed"; discountReason: string; approvalId?: string };
   id: string;
   label: string;

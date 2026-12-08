@@ -18,6 +18,7 @@ const DIMENSIONS: { key: SalesDimension; label: string; column: string }[] = [
   { key: "product", label: "Products", column: "Product" }, { key: "category", label: "Categories", column: "Category" },
   { key: "customer", label: "Customers", column: "Customer" }, { key: "branch", label: "Branches", column: "Branch" },
   { key: "employee", label: "Salespeople", column: "Salesperson" }, { key: "payment", label: "Payment methods", column: "Payment method" },
+  { key: "channel", label: "Retail vs wholesale", column: "Sales channel" },
 ];
 
 export function SalesProfitability() {

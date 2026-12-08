@@ -17,7 +17,7 @@ from app.modules.tenants.models import User
 Kind = Literal["overview", "sales", "stock", "customers", "purchases", "finance", "team"]
 TITLES = {"overview": "Business Overview", "sales": "Sales & Profitability", "stock": "Stock Report", "customers": "Customer Report",
           "purchases": "Purchases Report", "finance": "Finance Report", "team": "Team Performance"}
-DIMENSION_LABELS = {"product": "Product", "category": "Category", "customer": "Customer", "branch": "Branch", "employee": "Salesperson", "payment": "Payment method"}
+DIMENSION_LABELS = {"product": "Product", "category": "Category", "customer": "Customer", "branch": "Branch", "employee": "Salesperson", "payment": "Payment method", "channel": "Sales channel"}
 
 
 def col(key: str, label: str, kind: str = "text") -> dict:

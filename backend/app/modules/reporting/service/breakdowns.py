@@ -30,7 +30,7 @@ from app.modules.sales.models.order_item import OrderItem
 from app.modules.tenants.models import Tenant, User
 from app.modules.tenants.service.feature import feature_enabled
 
-DIMENSIONS = ("product", "category", "customer", "branch", "employee", "payment")
+DIMENSIONS = ("product", "category", "customer", "branch", "employee", "payment", "channel")
 
 
 def can(user: User, permission: str) -> bool:
@@ -82,6 +82,8 @@ async def sales_breakdown(db: AsyncSession, user: User, start: date | None, end:
         key = label = func.coalesce(User.full_name, "Not recorded")
     elif dimension == "payment":
         key = label = func.coalesce(Order.payment_method, "Not recorded")
+    elif dimension == "channel":  # retail or wholesale: two price lists, one stock
+        key = label = func.initcap(func.coalesce(Order.sales_channel, "retail"))
     else:
         key, label = Order.branch_id, Order.branch_id
     stmt = _orders(base.add_columns(key), tenant.id, branches, s, e).group_by(key).order_by(func.sum(LINE).desc()).limit(limit)

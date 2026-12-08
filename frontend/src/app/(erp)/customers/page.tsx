@@ -71,7 +71,7 @@ function parseCustomerRow(raw: Record<string, string>): { data: CustomerImportRo
   };
 }
 
-const TYPE_OPTS = ["individual", "business", "vip", "wholesale"];
+const TYPE_OPTS = ["individual", "business", "vip", "wholesale", "distributor", "reseller"];  // wholesale, distributor and reseller may buy at wholesale prices
 
 const EMPTY_FORM = {
   name: "", email: "", phone: "", address: "", tin: "",

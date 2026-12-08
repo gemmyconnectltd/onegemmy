@@ -31,6 +31,9 @@ export interface ProductFormValues {
   cost: number;
   stock: number;
   minStock: number;
+  /** Wholesale channel: its price (none = not sold at wholesale) and the least quantity sold at it. */
+  wholesalePrice?: number | null;
+  wholesaleMinQty?: number | null;
   image_url?: string | null;
   /** "" = not reviewed yet. */
   vatTreatment?: ProductVatTreatment | "";
@@ -100,6 +103,8 @@ function toForm(initial?: ProductFormValues | null) {
     price: initial?.price != null ? String(initial.price) : "",
     cost: initial?.cost != null ? String(initial.cost) : "",
     stock: initial?.stock != null ? String(initial.stock) : "",
+    wholesalePrice: initial?.wholesalePrice != null ? String(initial.wholesalePrice) : "",
+    wholesaleMinQty: initial?.wholesaleMinQty != null ? String(initial.wholesaleMinQty) : "",
     minStock: initial?.minStock != null ? String(initial.minStock) : "",
     vatTreatment: initial?.vatTreatment ?? "",
     taxCode: initial?.taxCode ?? "",
@@ -129,6 +134,8 @@ function parseForm(f: Record<string, string>): ProductFormValues {
     cost: Number(f.cost),
     stock: Number(f.stock),
     minStock: Number(f.minStock),
+    wholesalePrice: f.wholesalePrice?.trim() ? Number(f.wholesalePrice) : null,
+    wholesaleMinQty: f.wholesaleMinQty?.trim() ? Number(f.wholesaleMinQty) : null,
     vatTreatment: (f.vatTreatment || "") as ProductVatTreatment | "",
     taxCode: f.taxCode?.trim() ?? "",
     vatReason: f.vatReason?.trim() ?? "",
@@ -329,6 +336,14 @@ function SingleForm({ initial, onClose, onSubmit, color, stockNote, minStockLabe
           </Field>}
           <Field label="Selling price" required>
             <Input type="number" min="0" value={form.price} onChange={(e) => set("price", e.target.value)} placeholder="0" className="font-mono" />
+          </Field>
+        </div>
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          <Field label="Wholesale price" hint="Leave empty if it isn't sold at wholesale">
+            <Input type="number" min="0" value={form.wholesalePrice} onChange={(e) => set("wholesalePrice", e.target.value)} placeholder="Not sold at wholesale" className="font-mono" />
+          </Field>
+          <Field label="Wholesale minimum quantity" hint="The least a wholesale customer buys at that price">
+            <Input type="number" min="0" step="any" value={form.wholesaleMinQty} onChange={(e) => set("wholesaleMinQty", e.target.value)} placeholder="No minimum" className="font-mono" disabled={!form.wholesalePrice} />
           </Field>
         </div>
         {perWarehouse && (

@@ -641,7 +641,7 @@ export default function SalesOrdersPage() {
                     <td className="p-4" onClick={(e) => e.stopPropagation()}>
                       <input type="checkbox" aria-label={`Select ${o.order_number}`} checked={bulk.selected.has(o.id)} onChange={() => bulk.toggle(o.id)} className="h-4 w-4 rounded" />
                     </td>
-                    <td className="whitespace-nowrap p-4"><button type="button" onClick={(e) => { e.stopPropagation(); setSelectedId(o.id); }} className="font-mono text-sm font-bold text-accent hover:underline focus-visible:outline-2 focus-visible:outline-accent">{o.order_number}</button></td>
+                    <td className="whitespace-nowrap p-4"><button type="button" onClick={(e) => { e.stopPropagation(); setSelectedId(o.id); }} className="font-mono text-sm font-bold text-accent hover:underline focus-visible:outline-2 focus-visible:outline-accent">{o.order_number}</button>{o.sales_channel === "wholesale" && <span className="ml-1.5 pesaa-badge pesaa-badge-neutral">Wholesale</span>}</td>
                     <td className="whitespace-nowrap p-4 text-sm text-muted">{fmtDateTime(o.ordered_at)}</td>
                     <td className="max-w-[14rem] truncate p-4 text-sm font-medium text-foreground">{o.customer?.name ?? <span className="font-normal text-muted">Walk-in customer</span>}</td>
                     <td className="whitespace-nowrap p-4 text-sm">{o.salesperson_name ?? <span className="text-muted">—</span>}</td>

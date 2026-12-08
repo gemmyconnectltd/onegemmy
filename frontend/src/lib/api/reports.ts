@@ -35,7 +35,7 @@ export interface PerformanceReport {
 export interface PerformanceQuery { from?: string; to?: string; branch?: string; compare: CompareMode; compareFrom?: string; compareTo?: string }
 
 export interface BreakdownRow { name: string; sales: number; orders: number; quantity: number; cost: number | null; gross_profit: number | null; margin: number | null }
-export type SalesDimension = "product" | "category" | "customer" | "branch" | "employee" | "payment";
+export type SalesDimension = "product" | "category" | "customer" | "branch" | "employee" | "payment" | "channel";
 export interface SalesBreakdown { from_date: string; to_date: string; currency: string; dimension: SalesDimension; rows: BreakdownRow[]; totals: PerformanceMetrics; note: string }
 export interface OperationsReport {
   from_date: string; to_date: string; currency: string;

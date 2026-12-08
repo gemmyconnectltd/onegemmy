@@ -17,8 +17,9 @@ import { Toggle } from "@/components/ui/Toggle";
 import { ProductAvatar } from "@/components/inventory/ProductAvatar";
 import { StockPill } from "@/components/inventory/BranchStock";
 
-type Draft = { name: string; price: string; cost: string; min_stock: string; unit_id: string };
-const draftOf = (p: ApiProduct): Draft => ({ name: p.name, price: String(p.price), cost: String(p.cost), min_stock: String(p.min_stock ?? 0), unit_id: p.unit_id ?? "" });
+type Draft = { name: string; price: string; cost: string; min_stock: string; unit_id: string; wholesale_price: string; wholesale_min_qty: string };
+const draftOf = (p: ApiProduct): Draft => ({ name: p.name, price: String(p.price), cost: String(p.cost), min_stock: String(p.min_stock ?? 0), unit_id: p.unit_id ?? "",
+  wholesale_price: p.wholesale_price != null ? String(p.wholesale_price) : "", wholesale_min_qty: p.wholesale_min_qty != null ? String(p.wholesale_min_qty) : "" });
 /** The attribute names a product's variants use ("Size", "Colour"…). */
 const attributeNames = (p: ApiProduct) => Array.from(new Set((p.variants ?? []).flatMap((v) => Object.keys(v.attributes ?? {}))));
 
@@ -77,7 +78,8 @@ export function ProductQuickPanel({ product: p, fmt, canEdit, onClose, onEditAll
           <dl className="divide-y divide-border rounded-lg border border-border">
             {([
               ...(seeCost ? [["Cost price", <span key="c" className="tabular-nums">{fmt(p.cost)}</span>]] : []),
-              ["Selling price", <span key="p" className="font-semibold tabular-nums">{fmt(p.price)}</span>],
+              ["Retail price", <span key="p" className="font-semibold tabular-nums">{fmt(p.price)}</span>],
+              ["Wholesale price", p.wholesale_price != null ? <span key="w" className="font-semibold tabular-nums">{fmt(p.wholesale_price)}{p.wholesale_min_qty ? <span className="font-normal text-muted"> · min {p.wholesale_min_qty}</span> : null}</span> : <span key="w" className="text-muted">Not sold at wholesale</span>],
               ...(seeCost ? [["Margin", margin == null ? "—" : <span key="m" className={`font-semibold tabular-nums ${margin < 0 ? "text-(--error)" : "text-(--success)"}`}>{margin}%</span>]] : []),
               ["VAT", p.vat_treatment ? <span key="v" className="pesaa-badge pesaa-badge-neutral">{VAT[p.vat_treatment] ?? p.vat_treatment}</span> : <span key="v" className="pesaa-badge pesaa-badge-warning">Not reviewed</span>],
               ["Category", p.category?.name ? <span key="k" className="pesaa-badge pesaa-badge-neutral">{p.category.name}</span> : "—"],
@@ -130,8 +132,13 @@ function QuickEdit({ product: p, fmt, canEdit }: { product: ApiProduct; fmt: (n:
   const [saved, setSaved] = useState(false);
 
   const num = (s: string) => (s.trim() === "" ? NaN : Number(s));
-  const changes: Record<string, string | number> = {};
+  const changes: Record<string, string | number | null> = {};
   if (!p.has_variants && num(draft.price) !== p.price) changes.price = num(draft.price);
+  // Wholesale: empty = not sold at wholesale (the minimum goes with it).
+  const wholesale = draft.wholesale_price.trim() === "" ? null : Number(draft.wholesale_price);
+  const wholesaleMin = wholesale == null || draft.wholesale_min_qty.trim() === "" ? null : Number(draft.wholesale_min_qty);
+  if (!p.has_variants && wholesale !== (p.wholesale_price ?? null)) changes.wholesale_price = wholesale;
+  if (!p.has_variants && wholesaleMin !== (p.wholesale_min_qty ?? null)) changes.wholesale_min_qty = wholesaleMin;
   if (changeCost && num(draft.cost) !== p.cost) changes.cost = num(draft.cost);
   const price = p.has_variants ? p.price : num(draft.price), cost = seeCost ? num(draft.cost) : NaN;
   const problem = Object.values(changes).some((v) => typeof v === "number" && (!Number.isFinite(v) || v < 0)) ? "Prices and levels must be 0 or more."
@@ -148,7 +155,7 @@ function QuickEdit({ product: p, fmt, canEdit }: { product: ApiProduct; fmt: (n:
   };
 
   if (!canEdit) return <dl className="divide-y divide-border rounded-lg border border-border">
-    <div className="flex justify-between px-3 py-2.5"><dt className="text-muted">Selling price</dt><dd className="font-semibold tabular-nums">{fmt(p.price)}</dd></div>
+    <div className="flex justify-between px-3 py-2.5"><dt className="text-muted">Retail price</dt><dd className="font-semibold tabular-nums">{fmt(p.price)}</dd></div>
     {seeCost && <div className="flex justify-between px-3 py-2.5"><dt className="text-muted">Cost price</dt><dd className="tabular-nums">{fmt(p.cost)}</dd></div>}
   </dl>;
   return (
@@ -157,10 +164,14 @@ function QuickEdit({ product: p, fmt, canEdit }: { product: ApiProduct; fmt: (n:
         <legend className="px-1 text-sm font-semibold text-foreground">Price</legend>
         <div className="grid grid-cols-2 gap-3">
           {p.has_variants ? <div className="col-span-2 rounded-lg bg-surface px-3 py-2 text-xs text-muted">Each variant has its own price. Change them in the Variants tab.</div>
-            : <Field label="Selling price"><Input type="number" min={0} step="any" inputMode="decimal" className="text-right tabular-nums" value={draft.price} onChange={set("price")} /></Field>}
+            : <Field label="Retail price"><Input type="number" min={0} step="any" inputMode="decimal" className="text-right tabular-nums" value={draft.price} onChange={set("price")} /></Field>}
           {changeCost ? <Field label="Cost price"><Input type="number" min={0} step="any" inputMode="decimal" className="text-right tabular-nums" value={draft.cost} onChange={set("cost")} /></Field>
             : seeCost && <div><p className="text-xs font-medium text-muted">Cost price</p><p className="mt-2 text-sm tabular-nums">{fmt(p.cost)}</p></div>}
         </div>
+        {!p.has_variants && <div className="grid grid-cols-2 gap-3">
+          <Field label="Wholesale price" hint="Empty = not sold at wholesale"><Input type="number" min={0} step="any" inputMode="decimal" className="text-right tabular-nums" value={draft.wholesale_price} placeholder="—" onChange={set("wholesale_price")} /></Field>
+          <Field label="Wholesale minimum" hint="Least quantity at that price"><Input type="number" min={0} step="any" inputMode="decimal" className="text-right tabular-nums" value={draft.wholesale_min_qty} placeholder="No minimum" disabled={!draft.wholesale_price.trim()} onChange={set("wholesale_min_qty")} /></Field>
+        </div>}
         {margin !== null && profit !== null && <p className="flex justify-between rounded-lg bg-surface px-3 py-2 text-xs">
           <span className="text-muted">Profit per {p.unit?.abbreviation || "unit"}</span>
           <span className={`font-semibold tabular-nums ${profit < 0 ? "text-(--error)" : "text-(--success)"}`}>{fmt(profit)} · {margin}% margin</span>

@@ -79,6 +79,8 @@ function toFormValues(p: ApiProduct): ProductFormValues {
     cost: p.cost,
     stock: p.stock,
     minStock: p.min_stock,
+    wholesalePrice: p.wholesale_price ?? null,
+    wholesaleMinQty: p.wholesale_min_qty ?? null,
     image_url: p.image_url,
     vatTreatment: p.vat_treatment ?? "",
     taxCode: p.tax_code ?? "",
@@ -252,6 +254,7 @@ function ProductsContent() {
       // Opening stock is set on create.
       price: v.price, cost: v.cost, ...(!editing && !restricted && can("stock","update") ? {stock:v.stock} : {}),
       ...(editing && ownBranch && usesWarehouses ? {} : { min_stock: v.minStock }),
+      wholesale_price: v.wholesalePrice ?? null, wholesale_min_qty: v.wholesalePrice != null ? v.wholesaleMinQty ?? null : null,
       // VAT fields are only sent once a treatment is chosen; the server ignores them when nothing changed.
       ...(v.vatTreatment ? { vat_treatment: v.vatTreatment, tax_code: v.taxCode || null, vat_reason: v.vatReason || null } : {}),
     };
@@ -279,6 +282,7 @@ function ProductsContent() {
       brand_id: v.brand_id && !v.brand_id.startsWith("__fb") ? v.brand_id : null,
       unit_id: v.unit_id && !v.unit_id.startsWith("__fb") ? v.unit_id : null,
       price: v.price, cost: v.cost, stock: v.stock, min_stock: v.minStock,
+      wholesale_price: v.wholesalePrice ?? null, wholesale_min_qty: v.wholesalePrice != null ? v.wholesaleMinQty ?? null : null,
       batch_number: v.batchNumber || null,
       expiry_date: v.expiryDate || null,
       manufactured_date: v.manufacturedDate || null,
@@ -371,7 +375,7 @@ function ProductsContent() {
     : stockLayout === "compact" ? [{ label: "Total", right: true }, { label: "Branches", right: false }]
     : stockLayout === "one" ? [{ label: `In ${oneBranch!.name}`, right: true }, { label: "Reorder level", right: true }, ...(seeCost ? [{ label: "Stock value", right: true }] : []), { label: "Last movement", right: false }]
     : [{ label: "Total stock", right: true }, { label: "Stock status", right: false }];
-  const heads: { label: string; right: boolean; branchId?: string }[] = [...["Product", "Category", ...(seeCost ? ["Cost price"] : []), "Selling price"].map((label) => ({ label, right: label.endsWith("price") })),
+  const heads: { label: string; right: boolean; branchId?: string }[] = [...["Product", "Category", ...(seeCost ? ["Cost price"] : []), "Retail price", "Wholesale price"].map((label) => ({ label, right: label.endsWith("price") })),
     ...stockHeads, { label: "", right: false }];
   const columnCount = heads.length + 1;
   const total_ = (p: ApiProduct) => (p.branch_stock ? p.branch_stock.reduce((n, c) => n + (c.quantity ?? 0), 0) : variantStock(p));
@@ -544,7 +548,7 @@ function ProductsContent() {
             {products.map((p) => <article key={p.id} className="min-w-0 rounded-xl border border-border bg-card p-4">
               <div className="flex items-start gap-3"><ProductAvatar name={p.name} imageUrl={p.image_url} size={48} className="rounded-lg" /><div className="min-w-0 flex-1"><h2 className="break-words text-sm font-semibold"><button type="button" className="text-left text-accent hover:underline" onClick={() => setSelectedId(p.id)}>{p.name}</button></h2><p className="break-all text-xs text-muted">{p.sku || "No SKU"}</p><p className="mt-1 text-xs text-muted">{p.category?.name || "Uncategorized"} · {p.is_active ? "Active" : "Inactive"}</p><div className="mt-1.5"><VatBadge treatment={p.vat_treatment} rate={vatRate.data?.rate} /></div></div><label className="flex h-11 w-11 shrink-0 items-center justify-center"><input type="checkbox" aria-label={`Select ${p.name}`} checked={bulk.selected.has(p.id)} onChange={() => bulk.toggle(p.id)} /></label></div>
               <div className="mt-3 flex justify-end">{productActions(p)}</div>
-              <dl className="mt-4 grid grid-cols-2 gap-3 text-sm"><div><dt className="text-xs text-muted">Selling price</dt><dd className="font-semibold">{fmt(p.price)}</dd></div><div className={stockLayout === "columns" || stockLayout === "compact" ? "col-span-2" : ""}><dt className="text-xs text-muted">{stockLayout === "one" ? `In ${oneBranch!.name}` : "Stock"}</dt><dd className="font-semibold">{mobileStock(p)}</dd></div>{seeCost && <><div><dt className="text-xs text-muted">Cost</dt><dd>{fmt(p.cost)}</dd></div><div><dt className="text-xs text-muted">Margin</dt><dd>{margin(p)}%</dd></div></>}{stockLayout === "one" && (() => { const c = cellOf(p, oneBranch!.branch_id); const moved = c?.last_movement; return <>{seeCost && <div><dt className="text-xs text-muted">Stock value</dt><dd>{c?.value != null ? fmt(c.value) : "—"}</dd></div>}<div><dt className="text-xs text-muted">Last movement</dt><dd>{moved ? `${MOVEMENT_LABEL[moved.type] ?? moved.type} ${moved.quantity > 0 ? "+" : ""}${qty(moved.quantity)} · ${fmtRelative(moved.at)}` : "—"}</dd></div></>; })()}</dl>
+              <dl className="mt-4 grid grid-cols-2 gap-3 text-sm"><div><dt className="text-xs text-muted">Retail price</dt><dd className="font-semibold">{fmt(p.price)}</dd></div><div><dt className="text-xs text-muted">Wholesale price</dt><dd className="font-semibold">{p.wholesale_price != null ? fmt(p.wholesale_price) : "—"}</dd></div><div className={stockLayout === "columns" || stockLayout === "compact" ? "col-span-2" : ""}><dt className="text-xs text-muted">{stockLayout === "one" ? `In ${oneBranch!.name}` : "Stock"}</dt><dd className="font-semibold">{mobileStock(p)}</dd></div>{seeCost && <><div><dt className="text-xs text-muted">Cost</dt><dd>{fmt(p.cost)}</dd></div><div><dt className="text-xs text-muted">Margin</dt><dd>{margin(p)}%</dd></div></>}{stockLayout === "one" && (() => { const c = cellOf(p, oneBranch!.branch_id); const moved = c?.last_movement; return <>{seeCost && <div><dt className="text-xs text-muted">Stock value</dt><dd>{c?.value != null ? fmt(c.value) : "—"}</dd></div>}<div><dt className="text-xs text-muted">Last movement</dt><dd>{moved ? `${MOVEMENT_LABEL[moved.type] ?? moved.type} ${moved.quantity > 0 ? "+" : ""}${qty(moved.quantity)} · ${fmtRelative(moved.at)}` : "—"}</dd></div></>; })()}</dl>
               {hasRowActions && <details className="mt-3 border-t border-border"><summary className="flex min-h-11 cursor-pointer items-center text-sm font-semibold text-accent">Product actions</summary><div className="flex flex-wrap gap-2">
                 {canEdit && <Button variant="outline" onClick={() => { setEditing(p); setFormMode("single"); setFormKey((k) => k + 1); setShowForm(true); }}>Edit</Button>}
                 {(canAskPrice || canAskStock) && <Button variant="outline" onClick={() => setRequestTarget(p)}>Request change</Button>}
@@ -602,6 +606,7 @@ function ProductsContent() {
                   <td className="px-5 py-3.5">{p.category?.name ? <span className="pesaa-badge pesaa-badge-neutral">{p.category.name}</span> : <span className="text-sm text-muted">—</span>}</td>
                   {seeCost && <td className="px-5 py-3.5 text-right text-sm text-muted tabular-nums">{fmt(p.cost)}</td>}
                   <td className="px-5 py-3.5 text-right text-sm font-semibold text-foreground tabular-nums">{fmt(p.price)}</td>
+                  <td className="px-5 py-3.5 text-right text-sm tabular-nums">{p.wholesale_price != null ? <span className="font-semibold text-foreground">{fmt(p.wholesale_price)}{p.wholesale_min_qty ? <span className="block text-[11px] font-normal text-muted">min {p.wholesale_min_qty}</span> : null}</span> : <span className="text-muted">—</span>}</td>
                   {stockCells(p)}
                   <td className="px-5 py-3.5 relative" onClick={(e) => e.stopPropagation()}>
                     {hasRowActions && productActions(p)}
