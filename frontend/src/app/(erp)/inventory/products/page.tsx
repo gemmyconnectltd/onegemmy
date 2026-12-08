@@ -650,6 +650,7 @@ function ProductsContent() {
         initial={editing ? { ...toFormValues(editing), ...(ownBranch && usesWarehouses && ownLevel != null ? { minStock: ownLevel } : {}) } : null}
         stockNote={editing ? (editing.has_variants ? "Stock is kept per variant. Change it under Variants." : "You don't have access to change stock here.") : undefined}
         stockProductId={editing && canRestock && !editing.has_variants ? editing.id : undefined}
+        productId={editing?.id}
         minStockLabel={editing && ownBranch && usesWarehouses ? "Reorder level in your branch" : undefined}
         onSubmit={handleSubmit}
         onBulkSubmit={handleBulkSubmit}

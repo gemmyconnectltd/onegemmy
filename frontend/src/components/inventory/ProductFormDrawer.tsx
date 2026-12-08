@@ -6,8 +6,9 @@ import { Drawer } from "@/components/ui/Drawer";
 import { Field, Input, Select, FormFooter } from "@/components/ui/Form";
 import { CsvImportDrawer, type ImportOutcome, type ImportRowMeta } from "@/components/ui/CsvImportDrawer";
 import { checkProductRow } from "@/lib/importValues";
-import { useCategories, useBrands, useUnits, useProductVatSummary } from "@/lib/api/hooks";
-import { PRODUCT_VAT_OPTIONS, type ProductVatTreatment } from "@/lib/api/inventory";
+import { useCategories, useBrands, useUnits, useProductVatSummary, useBranchPricingStatus, useProductBranches, useUpdateProductBranches } from "@/lib/api/hooks";
+import { Toggle } from "@/components/ui/Toggle";
+import { PRODUCT_VAT_OPTIONS, type ProductVatTreatment, type ApiBranchSetting, type BranchSettingInput } from "@/lib/api/inventory";
 import { resolveUploadUrl } from "@/lib/api/client";
 import { useCanChangeCost } from "@/lib/costVisibility";
 import { useStockPlaces, applyStockChange, type StockPlace } from "./RestockDrawer";
@@ -86,7 +87,12 @@ interface ProductFormDrawerProps {
   /** Editing, and allowed to change stock: the Stock field is open and a new figure is saved as a stock adjustment
    *  (for one warehouse of the branch when the business uses warehouses). */
   stockProductId?: string;
+  /** Editing: the product's id, so its prices by branch can be changed in the same form (branch prices switched on). */
+  productId?: string;
 }
+
+type BranchDraft = { is_available: boolean; price: string; wholesale: string };
+const branchFromRow = (r: ApiBranchSetting): BranchDraft => ({ is_available: r.is_available, price: r.price == null ? "" : String(r.price), wholesale: r.wholesale_price == null ? "" : String(r.wholesale_price) });
 
 function toForm(initial?: ProductFormValues | null) {
   return {
@@ -144,7 +150,7 @@ function parseForm(f: Record<string, string>): ProductFormValues {
 
 // ── Single form ──────────────────────────────────────────────────────────────
 
-function SingleForm({ initial, onClose, onSubmit, color, stockNote, minStockLabel, stockProductId }: { initial?: ProductFormValues | null; onClose: () => void; onSubmit: (v: ProductFormValues, imageFile?: File) => Promise<void>; color?: string; stockNote?: string; minStockLabel?: string; stockProductId?: string }) {
+function SingleForm({ initial, onClose, onSubmit, color, stockNote, minStockLabel, stockProductId, productId }: { initial?: ProductFormValues | null; onClose: () => void; onSubmit: (v: ProductFormValues, imageFile?: File) => Promise<void>; color?: string; stockNote?: string; minStockLabel?: string; stockProductId?: string; productId?: string }) {
   const vatSummary = useProductVatSummary();
   // The purchase price is entered and changed only by people allowed to ("Change cost prices"); for anyone else the box
   // isn't shown, a new product starts at zero and an edit leaves the cost as it is (the server ignores a zero).
@@ -174,8 +180,29 @@ function SingleForm({ initial, onClose, onSubmit, color, stockNote, minStockLabe
     : stockChange ? `${stockChange > 0 ? "+" : ""}${stockChange.toLocaleString()} units. Saved as a stock adjustment, with who and when.`
     : "A new figure is saved as a stock adjustment.";
   const stockLocked = !!stockNote && !stockOpen;
-  const valid = validBase && (!perWarehouse || countsValid);
   const branchOrder = [...new Set(stockQ.places.map((p) => p.branchId ?? ""))];
+
+  // Prices by branch: only for an existing product, with branch prices on and the right to change them.
+  const pricing = useBranchPricingStatus({ enabled: !!productId });
+  const byBranch = !!productId && !!pricing.data?.enabled && !!pricing.data?.can_manage;
+  const branchesQ = useProductBranches(productId, { enabled: byBranch });
+  const saveBranches = useUpdateProductBranches();
+  const [branchDraft, setBranchDraft] = useState<Record<string, BranchDraft>>({});
+  const branchRows = byBranch ? branchesQ.data?.branches ?? [] : [];
+  const branchChanges: BranchSettingInput[] = branchRows.flatMap((r) => {
+    const d = branchDraft[r.branch_id];
+    if (!d) return [];
+    const price = d.price.trim() === "" ? null : Number(d.price);
+    const wholesale = d.wholesale.trim() === "" ? null : Number(d.wholesale);
+    const wholesaleChanged = wholesale !== (r.wholesale_price ?? null);
+    // Only a changed wholesale price is sent, so a retail edit never clears it.
+    return d.is_available !== r.is_available || price !== r.price || wholesaleChanged
+      ? [{ branch_id: r.branch_id, is_available: d.is_available, price, ...(wholesaleChanged ? { wholesale_price: wholesale } : {}) }] : [];
+  });
+  const branchPricesValid = branchChanges.every((c) => (c.price == null || c.price > 0) && (c.wholesale_price == null || c.wholesale_price > 0));
+  const setBranch = (r: ApiBranchSetting, patch: Partial<BranchDraft>) => setBranchDraft((all) => ({ ...all, [r.branch_id]: { ...(all[r.branch_id] ?? branchFromRow(r)), ...patch } }));
+  const valid = validBase && (!perWarehouse || countsValid) && branchPricesValid;
+  const showWholesale = form.wholesalePrice.trim() !== "" || branchRows.some((r) => r.wholesale_price != null);
 
   const { data: categoriesData } = useCategories();
   const { data: brandsData } = useBrands();
@@ -209,6 +236,8 @@ function SingleForm({ initial, onClose, onSubmit, color, stockNote, minStockLabe
         ...(stockOpen ? { stockBefore } : {}),
         ...(changedCounts.length ? { stockCounts: changedCounts.map((p) => ({ warehouseId: p.id, label: `${p.branchName} · ${p.warehouseName}`, qty: Number(countOf(p)) })) } : {}),
       }, imageFile ?? undefined);
+      // The product is saved first, so a new default price is in place before the branches are compared with it.
+      if (productId && branchChanges.length) await saveBranches.mutateAsync({ id: productId, branches: branchChanges });
       onClose();
     } catch (err: unknown) {
       console.error("ProductFormDrawer error:", err);
@@ -346,6 +375,28 @@ function SingleForm({ initial, onClose, onSubmit, color, stockNote, minStockLabe
             <Input type="number" min="0" step="any" value={form.wholesaleMinQty} onChange={(e) => set("wholesaleMinQty", e.target.value)} placeholder="No minimum" className="font-mono" disabled={!form.wholesalePrice} />
           </Field>
         </div>
+        {byBranch && (
+          <fieldset className="space-y-2">
+            <legend className="text-sm font-medium text-foreground">Prices by branch</legend>
+            <p className="text-xs text-muted">Leave a price empty and that branch sells at the price above.</p>
+            {branchesQ.isLoading ? <p className="text-sm text-muted">Loading branches…</p>
+              : branchesQ.error ? <p role="alert" className="text-sm text-red-600">The branch prices could not be loaded.</p>
+              : <div className="divide-y divide-border rounded-lg border border-border">{branchRows.map((r) => {
+                  const d = branchDraft[r.branch_id] ?? branchFromRow(r);
+                  return (
+                    <div key={r.branch_id} className={`grid items-center gap-2 px-3 py-2 ${showWholesale ? "grid-cols-2 sm:grid-cols-[minmax(0,1fr)_8rem_8rem_auto]" : "grid-cols-2 sm:grid-cols-[minmax(0,1fr)_8rem_auto]"}`}>
+                      <p className="col-span-2 truncate text-sm font-medium text-foreground sm:col-span-1">{r.branch_name}{r.is_main && <span className="ml-1.5 text-xs font-normal text-muted">Main</span>}</p>
+                      <Input type="number" min="0" aria-label={`Retail price in ${r.branch_name}`} value={d.price} onChange={(e) => setBranch(r, { price: e.target.value })} placeholder={form.price || "Default"} disabled={!r.editable} className="font-mono" />
+                      {showWholesale && <Input type="number" min="0" aria-label={`Wholesale price in ${r.branch_name}`} value={d.wholesale} onChange={(e) => setBranch(r, { wholesale: e.target.value })} placeholder={form.wholesalePrice || "Wholesale"} disabled={!r.editable} className="font-mono" />}
+                      <label className="flex items-center gap-2 text-xs text-muted">
+                        <Toggle checked={d.is_available} onChange={(on) => setBranch(r, { is_available: on })} disabled={!r.editable} size="sm" label={`Sold in ${r.branch_name}`} />Sold
+                      </label>
+                    </div>
+                  );
+                })}</div>}
+            {!branchPricesValid && <p role="alert" className="text-xs text-red-600">Branch prices must be more than zero.</p>}
+          </fieldset>
+        )}
         {perWarehouse && (
           <fieldset className="space-y-2">
             <legend className="text-sm font-medium text-foreground">Stock</legend>
@@ -496,8 +547,8 @@ function BulkImport({ onClose, onBulkSubmit, money, color }: { onClose: () => vo
 
 // ── Public component ─────────────────────────────────────────────────────────
 
-export function ProductFormDrawer({ open, mode = "single", onClose, initial, onSubmit, onBulkSubmit, money = (v) => v.toLocaleString(), color, stockNote, minStockLabel, stockProductId }: ProductFormDrawerProps) {
+export function ProductFormDrawer({ open, mode = "single", onClose, initial, onSubmit, onBulkSubmit, money = (v) => v.toLocaleString(), color, stockNote, minStockLabel, stockProductId, productId }: ProductFormDrawerProps) {
   if (!open) return null;
   if (mode === "bulk") return <BulkImport onClose={onClose} onBulkSubmit={onBulkSubmit ?? (() => {})} money={money} color={color} />;
-  return <SingleForm initial={initial} onClose={onClose} onSubmit={onSubmit} color={color} stockNote={stockNote} minStockLabel={minStockLabel} stockProductId={stockProductId} />;
+  return <SingleForm initial={initial} onClose={onClose} onSubmit={onSubmit} color={color} stockNote={stockNote} minStockLabel={minStockLabel} stockProductId={stockProductId} productId={productId} />;
 }

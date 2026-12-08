@@ -78,6 +78,7 @@ export function ProductDetailsView({id, initialTab = "overview"}: {id: string; i
       initial={ownBranch && ownLevel != null ? {...initial, minStock: ownLevel} : initial}
       stockNote={p.has_variants ? "Stock is kept per variant. Change it under Variants." : "You don't have access to change stock here."}
       stockProductId={canAdjust && !p.has_variants ? id : undefined}
+      productId={id}
       minStockLabel={ownBranch ? "Reorder level in your branch" : undefined}
       onSubmit={async(v,image)=>{
       // The product update never sends stock: a changed Stock figure is saved afterwards as a stock adjustment for its warehouse.
