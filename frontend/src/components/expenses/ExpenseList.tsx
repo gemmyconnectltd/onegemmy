@@ -23,6 +23,7 @@ import { useBulkSelection } from "@/lib/useBulkSelection";
 import { ExpenseRules } from "./ExpenseRules";
 import { EXPENSE_METHODS, ExpenseDenied, ExpenseHeader, useExpenseContext } from "./ExpenseShared";
 import { useRouter } from "next/navigation";
+import { toast } from "@/lib/feedback";
 import { ExpenseEditor } from "./ExpenseEditor";
 import { ExpenseDetails } from "./ExpenseDetails";
 import { TableState } from "@/components/ui/TableState";
@@ -132,7 +133,7 @@ function List() {
       {!records.length && <div className="p-10 text-center"><p className="text-sm font-semibold">No expenses found</p><p className="mt-1 text-xs text-muted">Record an expense or adjust your filters.</p></div>}
       <div className="px-4 pb-2"><FinancialPagination page={page} total={query.data?.total || 0} size={25} onPage={setPage} /></div></>}
     </section>}
-    {editor && <ExpenseEditor key={editor} id={editor === "new" ? null : editor} onClose={() => {setEditor(null); router.replace("/expenses/list", {scroll: false});}} onSaved={id => {setEditor(null); setSelected(id); router.replace(`/expenses/list?record=${id}`, {scroll: false});}} />}
+    {editor && <ExpenseEditor key={editor} id={editor === "new" ? null : editor} onClose={() => {setEditor(null); router.replace("/expenses/list", {scroll: false});}} onSaved={() => {const editing = editor !== "new"; setEditor(null); router.replace("/expenses/list", {scroll: false}); toast(editing ? "Expense updated" : "Expense recorded");}} />}
     {selected && <ExpenseDetails key={selected} id={selected} onEdit={() => {setEditor(selected); setSelected(null);}} onClose={() => setSelected(null)} onAction={act} busy={action.isPending} />}
     <CsvImportDrawer<ImportExpense> open={importing} onClose={() => setImporting(false)} onSubmit={async items => bulkOutcome("expense", (await importExpenses.mutateAsync(items)).data)} module="expenses" templateNumberColumns={["amount"]} effects={items => [`Creates ${items.length.toLocaleString()} expense${items.length === 1 ? "" : "s"} as Pending. Nothing is posted to the accounts until each one is approved.`]} title="Import Expenses" itemNoun="expense" templateFilename="expenses_template.xlsx" templateHeaders={["title", "amount", "expenseDate", "category", "notes"]} templateSampleRows={[["Rent", "150000", "2026-10-01", "Rent", "Monthly rent"]]} previewColumns={[{key: "title", label: "Description", required: true}, {key: "amount", label: "Amount", required: true}, {key: "expensedate", label: "Date", required: true}, {key: "category", label: "Category"}, {key: "notes", label: "Notes"}]} parseRow={parseImport} />
   </div>;
