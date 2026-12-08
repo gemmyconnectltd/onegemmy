@@ -355,8 +355,8 @@ function Branches({ product: p, fmt, total, stockLabel, mode }: { product: ApiPr
               : <Input type="number" min={0} step="any" inputMode="decimal" aria-label={`Price in ${ps.branch_name}`} placeholder={String(defaultPrice)}
                   className="h-8 w-24 shrink-0 px-2 text-right text-sm tabular-nums" value={d.price} disabled={!ps.editable || !d.is_available} onChange={(e) => set(ps, { price: e.target.value })} />}
             <Toggle checked={d.is_available} onChange={(on) => set(ps, { is_available: on })} disabled={!ps.editable} size="sm" label={`${d.is_available ? "Sold" : "Not sold"} in ${ps.branch_name}`} />
-            {!p.has_variants && prices.data?.default_wholesale_price != null && <Input type="number" min={0} step="any" inputMode="decimal" aria-label={`Wholesale price in ${ps.branch_name}`}
-              placeholder={`${prices.data.default_wholesale_price} whl`} title="Wholesale price in this branch (empty = the product's)" className="h-8 w-24 shrink-0 px-2 text-right text-sm tabular-nums"
+            {!p.has_variants && prices.data && <Input type="number" min={0} step="any" inputMode="decimal" aria-label={`Wholesale price in ${ps.branch_name}`}
+              placeholder={prices.data.default_wholesale_price != null ? `${prices.data.default_wholesale_price} whl` : "Whl"} title="Wholesale price in this branch (empty = the product's)" className="h-8 w-24 shrink-0 px-2 text-right text-sm tabular-nums"
               value={d.wholesale} disabled={!ps.editable || !d.is_available} onChange={(e) => set(ps, { wholesale: e.target.value })} />}
           </li>;
           return <li key={r.key} className={`space-y-2 px-3 py-2.5 ${d && !d.is_available ? "bg-surface/60" : ""}`}>

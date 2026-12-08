@@ -305,14 +305,12 @@ async def _apply(db: AsyncSession, user: Any, product: Product, changes: list[An
 
 def _wholesale_change(change: Any, row: Any, default: Any, cost: Any, where: str, currency: str) -> Decimal | None:
     """The branch's wholesale price after this change: left out of the request = as it was; empty = the product's own
-    wholesale price; otherwise above zero, not below cost, and the same as the default means "follow the default"."""
+    wholesale price (none = not sold at wholesale in this branch); otherwise above zero, not below cost, and the same as the default means "follow the default"."""
     if "wholesale_price" not in getattr(change, "model_fields_set", set()):
         return row.wholesale_price if row is not None else None
     value = change.wholesale_price
     if value is None:
         return None
-    if default is None:
-        raise ValidationError(f"{where} has no wholesale price to adjust per branch. Set its wholesale price first.")
     value = Decimal(str(value)).quantize(Decimal("0.01"))
     if value <= 0:
         raise ValidationError(f"The wholesale price in {where} must be more than {_money(currency, Decimal(0))}. Leave it empty to use the default.")
@@ -320,7 +318,8 @@ def _wholesale_change(change: Any, row: Any, default: Any, cost: Any, where: str
     if value < floor:
         from app.core.cost_visibility import hiding_costs
         raise ValidationError(f"The wholesale price in {where} ({_money(currency, value)}) is below cost{'' if hiding_costs() else f' ({_money(currency, floor)})'}.")
-    return None if value == Decimal(str(default)).quantize(Decimal("0.01")) else value
+    # No product-wide wholesale price: this branch's own is the only one (wholesale is set per branch).
+    return None if default is not None and value == Decimal(str(default)).quantize(Decimal("0.01")) else value
 
 
 def _w(v: Any) -> Any:
@@ -722,21 +721,21 @@ async def bulk_change(db: AsyncSession, user: Any, request: Any) -> dict:
     def plan(product: Product, variant: ProductVariant | None, branch: Branch, setting: Any) -> None:
         if wholesale_list:  # the wholesale price list: the branch's wholesale price over the product's (or variant's) own
             base = (variant.wholesale_price if variant is not None and variant.wholesale_price is not None else product.wholesale_price)
-            if base is None:
-                if action not in ("available", "unavailable"):
+            own = setting.wholesale_price if setting is not None else None
+            if base is None and own is None and action not in ("set", "available", "unavailable"):
+                if action != "reset":
                     rows.append({"product_id": str(product.id), "product": product.name, "variant_id": str(variant.id) if variant else None,
                                  "variant": variant_label(variant) if variant else None, "branch_id": str(branch.id), "branch": branch.name,
                                  "before": {"price": 0, "own": False, "sold": True}, "after": {"price": 0, "own": False, "sold": True},
                                  "set_price": None, "retail_own": None, "error": "No wholesale price set on the product"})
                 return
-            default = Decimal(str(base))
-            own = setting.wholesale_price if setting is not None else None
+            default = Decimal(str(base)) if base is not None else None
         else:
             default = Decimal(str(variant.price if variant else product.price))
             own = setting.price if setting is not None else None
         cost = Decimal(str(variant.cost if variant else product.cost))
         available = setting.is_available if setting is not None else True
-        current = Decimal(str(own)) if own is not None else default
+        current = Decimal(str(own)) if own is not None else (default if default is not None else Decimal(0))
         price, sold = own, available
         if action == "set":
             price = _round(value)
@@ -748,7 +747,7 @@ async def bulk_change(db: AsyncSession, user: Any, request: Any) -> dict:
             price = None
         else:
             sold = action == "available"
-        if price is not None and price == _round(default):
+        if price is not None and default is not None and price == _round(default):
             price = None  # the same as the default: follow it
         error = None
         if not _editable(user, branch.id):
@@ -762,7 +761,7 @@ async def bulk_change(db: AsyncSession, user: Any, request: Any) -> dict:
         rows.append({"product_id": str(product.id), "product": product.name, "variant_id": str(variant.id) if variant else None,
                      "variant": variant_label(variant) if variant else None, "branch_id": str(branch.id), "branch": branch.name,
                      "before": {"price": float(current), "own": own is not None, "sold": available},
-                     "after": {"price": float(price if price is not None else default), "own": price is not None, "sold": sold},
+                     "after": {"price": float(price if price is not None else (default if default is not None else 0)), "own": price is not None, "sold": sold},
                      "set_price": float(price) if price is not None else None, "error": error,
                      "retail_own": float(setting.price) if wholesale_list and setting is not None and setting.price is not None else None})
 

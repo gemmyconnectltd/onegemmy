@@ -138,11 +138,11 @@ export function VariantBranchMatrix({ productId, fmt }: { productId: string; fmt
                       <Toggle checked={c.is_available && !b.product_hidden} onChange={(on) => edit(v, b.id, { is_available: on })} disabled={locked} size="sm"
                         label={`Sell ${v.label} in ${b.name}`} />
                     </div>
-                    {v.wholesale_price != null && <div className="mt-1 flex items-center gap-1.5">
+                    <div className="mt-1 flex items-center gap-1.5">
                       <span className="w-6 text-[10px] font-semibold uppercase text-muted" title="Wholesale price">Whl</span>
-                      <Input type="number" min={0} step="any" inputMode="decimal" aria-label={`${v.label} wholesale price in ${b.name}`} placeholder={String(v.wholesale_price)}
+                      <Input type="number" min={0} step="any" inputMode="decimal" aria-label={`${v.label} wholesale price in ${b.name}`} placeholder={v.wholesale_price != null ? String(v.wholesale_price) : "None"}
                         className="h-8 w-[5.5rem] text-right text-xs tabular-nums" value={c.wholesale} disabled={locked || !c.is_available} onChange={(ev) => edit(v, b.id, { wholesale: ev.target.value })} />
-                    </div>}
+                    </div>
                     <p className="mt-1 text-[11px] text-muted">
                       {b.product_hidden ? "Hidden with the product" : !c.is_available ? "Not sold here" : own ? <span className="font-semibold text-accent">Branch price</span> : "Own price"}
                       {stock != null && <> · <span className={cn("tabular-nums", stock <= 0 && "text-(--warning)")}>{stock.toLocaleString()} in stock</span></>}

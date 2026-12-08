@@ -96,8 +96,26 @@ async def test_each_branch_can_have_its_own_wholesale_price(db):
                                                                   action="increase_amount", value=D(100), preview=False))
     rows = {b["branch_id"]: b for b in (await branch_pricing.product_branches(db, s.owner, eggs.id))["branches"]}
     assert (rows[str(s.kigali.id)]["wholesale_price"], rows[str(s.huye.id)]["wholesale_price"], rows[str(s.huye.id)]["price"]) == (4100, 3900, 4700)
-    # Below cost, or on a product with no wholesale price, is refused.
+    # Below cost is refused.
     with pytest.raises(ValidationError, match="below cost"):
         await branch_pricing.set_product_branches(db, s.owner, eggs.id, [BranchSettingIn(branch_id=s.huye.id, wholesale_price=D(1000))])
-    with pytest.raises(ValidationError, match="has no wholesale price"):
-        await branch_pricing.set_product_branches(db, s.owner, s.paper.id, [BranchSettingIn(branch_id=s.huye.id, wholesale_price=D(6000))])
+
+
+async def test_a_branch_can_sell_at_wholesale_with_no_product_wide_wholesale_price(db):
+    from decimal import Decimal as D
+
+    from app.modules.inventory.schemas.branch_pricing import BranchSettingIn
+    from app.modules.inventory.service import branch_pricing
+    s, _eggs, shop, _ = await world(db)
+    assert s.paper.wholesale_price is None
+    wholesale = D(str(s.paper.cost)) + 100
+    view = await branch_pricing.set_product_branches(db, s.owner, s.paper.id, [BranchSettingIn(branch_id=s.huye.id, wholesale_price=wholesale)])
+    huye = next(b for b in view["branches"] if b["branch_id"] == str(s.huye.id))
+    assert (huye["wholesale_price"], huye["effective_wholesale"]) == (float(wholesale), float(wholesale))
+    s.paper.stock = 100
+    await db.flush()
+    done = await order_service.create_order(db, s.t.id, s.owner.id, sale(s.paper, 2, float(wholesale), "wholesale", shop), active_branch_id=s.huye.id)
+    assert float(done.items[0].unit_price) == float(wholesale)
+    # Kigali has no wholesale price for it: not sold at wholesale there.
+    with pytest.raises(ValidationError, match="no wholesale price"):
+        await order_service.create_order(db, s.t.id, s.owner.id, sale(s.paper, 2, float(wholesale), "wholesale", shop), active_branch_id=s.kigali.id)

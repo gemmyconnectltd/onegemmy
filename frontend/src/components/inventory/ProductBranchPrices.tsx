@@ -75,7 +75,7 @@ export function ProductBranchPrices({ productId, fmt, vatRate = 0 }: { productId
       <div className="rounded-xl border border-border bg-card">
         <TableScroll label="Branches and prices">
           <table className="w-full min-w-[640px] text-left text-sm">
-            <thead className="text-xs text-muted"><tr><th className="px-4 py-2.5 font-medium">Branch</th><th className="px-4 py-2.5 font-medium">Retail price</th>{data.default_wholesale_price != null && <th className="px-4 py-2.5 font-medium">Wholesale price</th>}{seeCost && <th className="px-4 py-2.5 text-right font-medium">Margin (excl. VAT)</th>}<th className="px-4 py-2.5 font-medium">Hidden</th></tr></thead>
+            <thead className="text-xs text-muted"><tr><th className="px-4 py-2.5 font-medium">Branch</th><th className="px-4 py-2.5 font-medium">Retail price</th>{<th className="px-4 py-2.5 font-medium">Wholesale price</th>}{seeCost && <th className="px-4 py-2.5 text-right font-medium">Margin (excl. VAT)</th>}<th className="px-4 py-2.5 font-medium">Hidden</th></tr></thead>
             <tbody className="divide-y divide-border">{data.branches.map((r) => {
               const d = draft[r.branch_id] ?? fromRow(r);
               const own = d.price.trim() !== "";
@@ -99,14 +99,14 @@ export function ProductBranchPrices({ productId, fmt, vatRate = 0 }: { productId
                       </div>
                     )}
                   </td>
-                  {data.default_wholesale_price != null && <td className="px-4 py-3">
+                  {<td className="px-4 py-3">
                     {data.has_variants ? <span className="text-xs text-muted">Per variant</span> : (
                       <div className="flex flex-wrap items-center gap-2">
                         <Input type="number" min={0} step="any" inputMode="decimal" className="w-32 text-right tabular-nums" aria-label={`Wholesale price in ${r.branch_name}`}
-                          placeholder={String(data.default_wholesale_price)} value={d.wholesale} disabled={!editable || !d.is_available}
+                          placeholder={data.default_wholesale_price != null ? String(data.default_wholesale_price) : "None"} value={d.wholesale} disabled={!editable || !d.is_available}
                           onChange={(e) => set(r, { wholesale: e.target.value })} />
-                        {d.wholesale.trim() !== "" ? editable && <Button size="sm" variant="ghost" onClick={() => set(r, { wholesale: "" })}>Use default</Button>
-                          : <span className="rounded-full bg-surface px-2 py-0.5 text-xs font-semibold text-muted">Default</span>}
+                        {d.wholesale.trim() !== "" ? editable && <Button size="sm" variant="ghost" onClick={() => set(r, { wholesale: "" })}>{data.default_wholesale_price != null ? "Use default" : "Clear"}</Button>
+                          : <span className="rounded-full bg-surface px-2 py-0.5 text-xs font-semibold text-muted">{data.default_wholesale_price != null ? "Default" : "Not sold at wholesale"}</span>}
                       </div>)}
                   </td>}
                   {seeCost && <td className={`px-4 py-3 text-right tabular-nums ${margin != null && margin < 0 ? "text-destructive" : "text-muted"}`}>{margin == null ? "—" : `${margin.toFixed(1)}%`}</td>}

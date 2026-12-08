@@ -40,7 +40,7 @@ function PriceCell({ cell, fallback, wholesaleFallback, label, locked, dirty, on
   cell: Cell; fallback: number; wholesaleFallback?: number | null; label: string; locked: boolean; dirty: boolean; onChange: (patch: Partial<Cell>) => void;
 }) {
   const custom = cell.is_available && cell.price.trim() !== "" && priceOf(cell.price) !== fallback;
-  const customW = wholesaleFallback != null && cell.wholesale.trim() !== "" && priceOf(cell.wholesale) !== wholesaleFallback;
+  const customW = cell.wholesale.trim() !== "" && priceOf(cell.wholesale) !== (wholesaleFallback ?? null);
   return (
     <div className="min-w-[168px]">
       <div className="flex items-center gap-2">
@@ -49,13 +49,13 @@ function PriceCell({ cell, fallback, wholesaleFallback, label, locked, dirty, on
           disabled={locked || !cell.is_available} onChange={(e) => onChange({ price: e.target.value })} />
         <Toggle checked={cell.is_available} onChange={(on) => onChange({ is_available: on })} disabled={locked} size="sm" label={`Sell ${label}`} />
       </div>
-      {wholesaleFallback != null && <div className="mt-1 flex items-center gap-1.5">
+      <div className="mt-1 flex items-center gap-1.5">
         <span className="w-6 text-[10px] font-semibold uppercase text-muted" title="Wholesale price">Whl</span>
-        <Input type="number" min={0} step="any" inputMode="decimal" aria-label={`Wholesale price ${label}`} placeholder={String(wholesaleFallback)} value={cell.wholesale}
+        <Input type="number" min={0} step="any" inputMode="decimal" aria-label={`Wholesale price ${label}`} placeholder={wholesaleFallback != null ? String(wholesaleFallback) : "None"} value={cell.wholesale}
           className={cn("h-8 w-[5.5rem] text-right text-xs tabular-nums", customW && "border-accent/50 font-semibold")}
           disabled={locked || !cell.is_available} onChange={(e) => onChange({ wholesale: e.target.value })} />
         {customW && !locked && <button type="button" onClick={() => onChange({ wholesale: "" })} className="text-muted hover:text-accent" title="Back to the default wholesale price"><RotateCcw size={11} aria-hidden /></button>}
-      </div>}
+      </div>
       <p className="mt-1 flex items-center gap-1.5 text-[11px]">
         {!cell.is_available ? <span className="pesaa-badge pesaa-badge-neutral">Unavailable</span>
           : custom ? <><span className="pesaa-badge pesaa-badge-success">Custom</span>
