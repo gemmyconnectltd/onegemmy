@@ -13,7 +13,7 @@ export interface ReceiptOptions {
   money: (value: number) => string;
   dateTime: (value: Date) => string;
   paymentLabel: (method: string) => string;
-  receiptTitle: string;            // "Receipt for SALE-0102" (from documentWords)
+  receiptTitle: string;            // "Order SO-0102" (from documentWords)
   vatEnabled: boolean;
   vatLabel?: (treatment: string) => string;
   header?: string;
@@ -32,7 +32,7 @@ export function buildReceipt(sale: SaleResult, business: ReceiptBusiness | undef
 
   p.align("center");
   if (o.logo) p.image(o.logo).feed(1);
-  p.bold(true).size(true, true).para(business?.name?.trim() || "Receipt", true).size(false, false).bold(false);
+  p.bold(true).size(true, true).para(business?.name?.trim() || "Order", true).size(false, false).bold(false);
   const place = [business?.address, business?.city, business?.country].filter(Boolean).join(", ");
   if (place) p.para(place);
   if (o.branchName) p.para(`Branch: ${o.branchName}`);
@@ -42,9 +42,10 @@ export function buildReceipt(sale: SaleResult, business: ReceiptBusiness | undef
   if (showTax && business?.vat_number) p.bold(true).para(`VAT No: ${business.vat_number}`).bold(false);
   if (o.header?.trim()) p.feed(1).para(o.header.trim());
 
-  p.feed(1).bold(true).line("RECEIPT").bold(false).para(o.receiptTitle).line(o.dateTime(sale.timestamp));
+  p.feed(1).bold(true).line(o.receiptTitle).bold(false).line(o.dateTime(sale.timestamp));
   p.align("left");
   if (sale.cashierName) p.para(`Cashier: ${sale.cashierName}`);
+  if (sale.salespersonName && sale.salespersonName !== sale.cashierName) p.para(`Salesperson: ${sale.salespersonName}`);
   if (o.showCustomer !== false) {
     if (sale.customerName) p.para(`Customer: ${sale.customerName}`);
     if (sale.customerTin) p.para(`Customer TIN: ${sale.customerTin}`);

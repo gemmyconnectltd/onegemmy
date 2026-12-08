@@ -10,7 +10,8 @@ export function saleDocument(number: string): { title: "Invoice" | "Order" | "Sa
   return { title: "Invoice", dateLabel: "Invoice date" };
 }
 
-export const receiptFor = (number: string) => `Receipt for ${saleDocument(number).title.toLowerCase()} ${number}`;
+/** The heading of a sale's receipt: "Order SO-0102" (the sales order it was printed for). */
+export const receiptFor = (number: string) => `Order ${number}`;
 
 /** "Invoice INV-0017.pdf", "Receipt INV-0017.pdf", "Sales order SO-0012.pdf". */
 export const documentFileName = (title: string, number: string) => `${title} ${number.replace(/[\\/:*?"<>|]+/g, "-")}.pdf`;

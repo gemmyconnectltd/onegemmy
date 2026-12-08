@@ -1,8 +1,7 @@
 /* Receipt logos are cloned into an isolated print document and must remain native images. */
 /* eslint-disable @next/next/no-img-element */
-import { receiptFor } from "@/lib/documentWords";
+import qrcode from "qrcode-generator";
 import { resolveUploadUrl } from "@/lib/api/client";
-import { fmtDateTime } from "@/lib/date";
 import type { Tenant } from "@/lib/api";
 import type { SaleResult } from "./types";
 import { VAT_LABELS } from "@/lib/api/sales";
@@ -16,41 +15,76 @@ export function paymentLines(sale: Pick<SaleResult, "payment" | "tenders">, mone
   return [["Payment", paymentLabel(tenders[0]?.method ?? sale.payment)]];
 }
 
-/** Single receipt rendering for viewing and isolated printing, using the persisted completed sale. */
+/** A QR code (as SVG markup) that opens this sale in Pesaa; people still have to sign in to see it. None without a saved order id. */
+export function orderQrSvg(orderId: string | undefined): string | null {
+  if (!orderId || typeof window === "undefined") return null;
+  const code = qrcode(0, "M");
+  code.addData(`${window.location.origin}/sales/orders/${orderId}`);
+  code.make();
+  return code.createSvgTag({ cellSize: 2, margin: 0, scalable: true });
+}
+
+const day = (d: Date | string) => new Date(d).toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric" });
+const clock = (d: Date | string) => new Date(d).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
+
+/** Single receipt rendering for viewing and isolated printing, using the persisted completed sale: the business, the order
+ *  (number, date, time, branch, cashier, salesperson, customer), the products, the totals and the payment. */
 export function ReceiptDocument({ sale, tenant, currencySymbol, fmt, vatEnabled }: {
   sale: SaleResult; tenant?: Tenant; currencySymbol: string; fmt: (value: number) => string; vatEnabled: boolean;
 }) {
   const money = (value: number) => `${currencySymbol} ${fmt(value)}`;
+  const qr = orderQrSvg(sale.backendOrderId);
   const row = (label: string, value: string) => <div className="receipt-row flex justify-between gap-3 py-0.5"><span>{label}</span><strong className="text-right tabular-nums">{value}</strong></div>;
+  const info = (label: string, value: string | null | undefined) => value ? <div className="receipt-info flex justify-between gap-3"><span className="text-muted">{label}</span><span className="text-right font-medium">{value}</span></div> : null;
+  const address = tenant ? [tenant.address, tenant.city, tenant.country].filter(Boolean).join(", ") : "";
+  const contact = tenant ? [tenant.phone, tenant.email].filter(Boolean).join(" · ") : "";
+  const tax = [tenant?.tin ? `TIN ${tenant.tin}` : "", vatEnabled && tenant?.vat_number ? `VAT ${tenant.vat_number}` : ""].filter(Boolean).join(" · ");
   return <article className="pos-receipt bg-card p-4 text-xs text-foreground" data-pos-receipt>
-    <header className="receipt-heading mb-3 border-b border-dashed border-border pb-3 text-left">
-      {tenant?.logo_url && <img className="receipt-logo mb-2 max-h-12 max-w-32 object-contain" src={resolveUploadUrl(tenant.logo_url) ?? undefined} alt={tenant.name} />}
-      <h1 className="text-base font-bold">{tenant?.name ?? "Receipt"}</h1>
-      {tenant && <p>{[tenant.address, tenant.city, tenant.country].filter(Boolean).join(", ")}</p>}
-      {sale.branchName && <p>Branch: {sale.branchName}</p>}
-      {tenant?.phone && <p>{tenant.phone}</p>}{tenant?.email && <p>{tenant.email}</p>}{tenant?.website && <p>{tenant.website}</p>}
-      {tenant?.tin && <p className="font-semibold">TIN: {tenant.tin}</p>}
-      {vatEnabled && tenant?.vat_number && <p className="font-semibold">VAT No: {tenant.vat_number}</p>}
-      <p className="mt-2 font-bold tracking-wide">RECEIPT</p><p className="font-semibold">{receiptFor(sale.orderId)}</p><p>{fmtDateTime(sale.timestamp)}</p>
-      {sale.cashierName && <p>Cashier: {sale.cashierName}</p>}{sale.customerName && <p>Customer: {sale.customerName}</p>}{sale.customerTin && <p>Customer TIN: {sale.customerTin}</p>}
+    <header className="receipt-heading mb-3 border-b border-dashed border-border pb-3 text-center">
+      {tenant?.logo_url && <div className="receipt-logo-frame mx-auto mb-2 flex h-16 w-16 items-center justify-center overflow-hidden rounded-xl border border-border bg-white p-1.5">
+        <img className="receipt-logo max-h-full max-w-full object-contain" src={resolveUploadUrl(tenant.logo_url) ?? undefined} alt={tenant.name} /></div>}
+      <h1 className="text-base font-bold">{tenant?.name ?? "Order"}</h1>
+      {address && <p className="text-muted">{address}</p>}
+      {contact && <p className="text-muted">{contact}</p>}
+      {tax && <p className="font-semibold">{tax}</p>}
     </header>
-    <table className="w-full table-fixed text-left"><thead><tr><th className="border-b border-border pb-2">Item / quantity × price</th><th className="w-[31%] border-b border-border pb-2 text-right">Amount</th></tr></thead><tbody>{sale.items.map(item => <tr key={item.id}><td className="py-2 pr-2 align-top"><p className="receipt-item-name break-words font-medium">{item.name}</p>{item.variant_attributes && <small className="receipt-meta block text-muted">{Object.entries(item.variant_attributes).map(([key,value]) => `${key}: ${value}`).join(" · ")}</small>}<small className="receipt-meta block text-muted">{item.qty} × {item.discount > 0 ? <s>{money(item.price)}</s> : money(item.price)}</small>{item.discount > 0 && <small className="receipt-meta block text-muted">Discount: {money(item.discount)}</small>}</td><td className="py-2 text-right align-top font-medium tabular-nums">{money(item.price * item.qty - item.discount)}</td></tr>)}</tbody></table>
+    <section className="receipt-order mb-3 border-b border-dashed border-border pb-3">
+      <p className="receipt-title text-center text-[11px] font-semibold uppercase tracking-[0.2em] text-muted">Order</p>
+      <p className="receipt-number mb-2 text-center text-[15px] font-bold tabular-nums">{sale.orderId}</p>
+      {info("Date", day(sale.timestamp))}{info("Time", clock(sale.timestamp))}{info("Branch", sale.branchName)}
+      {info("Cashier", sale.cashierName)}{sale.salespersonName !== sale.cashierName && info("Salesperson", sale.salespersonName)}
+      {info("Customer", sale.customerName)}{info("Customer TIN", sale.customerTin)}
+    </section>
+    <table className="receipt-items w-full table-fixed text-left">
+      <thead><tr><th className="border-b border-border pb-1.5 text-[10px] font-semibold uppercase tracking-wide text-muted">Item</th>
+        <th className="receipt-qty w-[14%] border-b border-border pb-1.5 text-center text-[10px] font-semibold uppercase tracking-wide text-muted">Qty</th>
+        <th className="w-[32%] border-b border-border pb-1.5 text-right text-[10px] font-semibold uppercase tracking-wide text-muted">Amount</th></tr></thead>
+      <tbody>{sale.items.map(item => <tr key={item.id} className="border-b border-dotted border-border/70 last:border-0">
+        <td className="py-1.5 pr-2 align-top"><p className="receipt-item-name break-words font-medium">{item.name}</p>
+          {item.variant_attributes && <small className="receipt-meta block text-muted">{Object.values(item.variant_attributes).filter(Boolean).join(" · ")}</small>}
+          <small className="receipt-meta block text-muted">@ {item.discount > 0 ? <s>{money(item.price)}</s> : money(item.price)}{item.discount > 0 ? ` · −${money(item.discount)}` : ""}</small></td>
+        <td className="receipt-qty py-1.5 text-center align-top tabular-nums">{item.qty}</td>
+        <td className="py-1.5 text-right align-top font-medium tabular-nums">{money(item.price * item.qty - item.discount)}</td></tr>)}</tbody>
+    </table>
     {!!sale.discountDetails?.length && <p className="mt-2 break-words text-xs">Offers: {sale.discountDetails.map(item => `${item.name}${item.coupon_code ? ` (${item.coupon_code})` : ""}`).join(" · ")}</p>}
     <section className="receipt-totals mt-3 border-t border-dashed border-border pt-2">
-      {row(vatEnabled ? (sale.vatExclusive ? "Subtotal (excl. VAT)" : "Subtotal (VAT inclusive)") : "Subtotal", money(sale.subtotal))}
+      {row(vatEnabled ? (sale.vatExclusive ? "Subtotal (excl. VAT)" : "Subtotal (VAT incl.)") : "Subtotal", money(sale.subtotal))}
       {sale.discount > 0 && row("Discount", `−${money(sale.discount)}`)}
       {vatEnabled && sale.tax > 0 && row(sale.vatExclusive ? "VAT" : "VAT (included)", money(sale.tax))}
       {vatEnabled && sale.vatBreakdown && sale.vatBreakdown.length > 1 && <div className="receipt-vat mt-1 border-t border-dashed border-border pt-1 text-[11px]">
         {sale.vatBreakdown.map(group => row(`${VAT_LABELS[group.treatment as keyof typeof VAT_LABELS] ?? group.treatment}${group.rate ? ` ${group.rate}%` : ""}: ${money(group.base)}`, `VAT ${money(group.tax)}`))}
       </div>}
       <div className="receipt-grand mt-2 border-t border-border pt-2 text-base font-bold">{row("Total", money(sale.total))}</div>
-      {paymentLines(sale, money).map(([label, value]) => <div key={label}>{row(label, value)}</div>)}{row("Amount paid", money(sale.amountPaid ?? sale.total))}
-      {!!sale.balanceDue && sale.balanceDue > 0 ? <>{row("Balance due", money(sale.balanceDue))}{sale.dueDate && row("Due date", sale.dueDate)}</> : row("Change", money(sale.change))}
+      {paymentLines(sale, money).map(([label, value]) => <div key={label}>{row(label, value)}</div>)}{row("Paid", money(sale.amountPaid ?? sale.total))}
+      {!!sale.balanceDue && sale.balanceDue > 0 ? <>{row("Balance due", money(sale.balanceDue))}{sale.dueDate && row("Due date", sale.dueDate)}</> : sale.change > 0 ? row("Change", money(sale.change)) : null}
     </section>
     <footer className="receipt-footer mt-4 border-t border-dashed border-border pt-3 text-center">
+      {qr && <figure className="receipt-qr mb-2 flex flex-col items-center gap-1">
+        <div className="receipt-qr-code h-24 w-24 bg-white p-1 [&_svg]:h-full [&_svg]:w-full" role="img" aria-label={`QR code for order ${sale.orderId}`} dangerouslySetInnerHTML={{ __html: qr }} />
+        <figcaption className="text-[10px] text-muted">Scan to view order {sale.orderId}</figcaption>
+      </figure>}
       <p className="receipt-thanks text-[13px] font-semibold text-foreground">Thank you for shopping with {tenant?.name?.trim() || "us"}!</p>
-      <p className="receipt-welcome mt-0.5 text-[11px] text-muted">We look forward to seeing you again.</p>
-      <p className="receipt-powered mt-3 border-t border-dashed border-border pt-2 text-center text-[10px] tracking-wide">Powered by <strong className="font-semibold text-foreground">Pesaa</strong></p>
+      <p className="receipt-powered mt-3 text-center text-[10px] tracking-wide text-muted">Powered by <strong className="font-semibold text-foreground">Pesaa</strong></p>
     </footer>
   </article>;
 }

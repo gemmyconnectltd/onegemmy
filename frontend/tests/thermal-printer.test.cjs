@@ -46,14 +46,14 @@ const sale = {
   amountPaid: 3700, balanceDue: 0, timestamp: new Date('2026-12-05T10:00:00Z'),
 };
 const business = { name: 'Kigali Fresh Market', address: 'KG 7 Ave', city: 'Kigali', country: 'Rwanda', phone: '+250 788 000 000', tin: '100200300', vat_number: 'VAT-1' };
-const options = extra => ({ paper: '58mm', money: v => `RWF ${v.toLocaleString('en-US')}`, dateTime: () => '05/12/2026, 12:00', paymentLabel: m => ({ cash: 'Cash' })[m] ?? m, receiptTitle: 'Receipt for SALE-0102', vatEnabled: true, ...extra });
+const options = extra => ({ paper: '58mm', money: v => `RWF ${v.toLocaleString('en-US')}`, dateTime: () => '05/12/2026, 12:00', paymentLabel: m => ({ cash: 'Cash' })[m] ?? m, receiptTitle: 'Order SALE-0102', vatEnabled: true, ...extra });
 
 test('a 58 mm receipt prints the saved sale within 32 columns', () => {
   const lines = printed(buildReceipt(sale, business, options()));
   const text = lines.join('\n');
   // Double-width lines hold 16 characters; every other line 32.
   assert(lines.every(l => l.length <= 32), lines.filter(l => l.length > 32).join(' | '));
-  for (const expected of ['RECEIPT', 'Receipt for SALE-0102', 'Cashier: Jean', 'Customer: Aline Uwase', 'TIN: 100200300', 'VAT No: VAT-1', 'Size: Large', 'Cash', 'Powered by Pesaa'])
+  for (const expected of ['Order SALE-0102', 'Cashier: Jean', 'Customer: Aline Uwase', 'TIN: 100200300', 'VAT No: VAT-1', 'Size: Large', 'Cash', 'Powered by Pesaa'])
     assert(text.includes(expected), expected);
   assert.match(text, /3 x RWF 800 +RWF 2,400/);
   assert.match(text, /TOTAL +RWF 3,700/);

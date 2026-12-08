@@ -76,6 +76,8 @@ export type PaymentMethod = "cash" | "mobile" | "card" | "bank";
 export type SaleResult = {
   discountDetails?: { name: string; kind: string; type: string; amount: string; coupon_code?: string | null }[];
   cashierName?: string;
+  /** Who made the sale (the salesperson credited), printed on the receipt for accountability. */
+  salespersonName?: string | null;
   /** The branch the sale was made in, when the order says so. */
   branchName?: string | null;
   orderId: string;

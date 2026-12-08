@@ -15,8 +15,8 @@ test('a document is titled after its number', () => {
 });
 
 test('the receipt carries the same number, and file names follow the title', () => {
-  assert.equal(w.receiptFor('INV-0017'), 'Receipt for invoice INV-0017');
-  assert.equal(w.receiptFor('ORD-0097'), 'Receipt for order ORD-0097');
+  assert.equal(w.receiptFor('INV-0017'), 'Order INV-0017');  // a receipt is headed by the sales order it was printed for
+  assert.equal(w.receiptFor('ORD-0097'), 'Order ORD-0097');
   assert.equal(w.documentFileName('Order', 'ORD-0097'), 'Order ORD-0097.pdf');
   assert.equal(w.documentFileName('Invoice', 'INV-0017'), 'Invoice INV-0017.pdf');
   assert.equal(w.documentFileName('Receipt', 'INV-0017'), 'Receipt INV-0017.pdf');
