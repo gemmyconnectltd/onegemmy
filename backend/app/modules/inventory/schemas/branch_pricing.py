@@ -11,6 +11,8 @@ class BranchSettingIn(BaseModel):
     branch_id: uuid.UUID
     is_available: bool = True
     price: Decimal | None = Field(default=None, max_digits=12, decimal_places=2)
+    # Wholesale in this branch: None = the product's wholesale price. Left out of the request = left as it is.
+    wholesale_price: Decimal | None = Field(default=None, max_digits=12, decimal_places=2)
     keep_price: bool = False  # change only whether it is sold there; its branch price stays as it is
 
 
@@ -44,6 +46,7 @@ class VariantBranchChange(BaseModel):
     branch_id: uuid.UUID
     is_available: bool = True
     price: Decimal | None = Field(default=None, max_digits=12, decimal_places=2)
+    wholesale_price: Decimal | None = Field(default=None, max_digits=12, decimal_places=2)  # left out = left as it is
 
 
 class VariantBranchesUpdate(BaseModel):
@@ -56,6 +59,8 @@ class BulkPriceChange(BaseModel):
     product_ids: list[uuid.UUID] = Field(default_factory=list, max_length=500)
     variant_ids: list[uuid.UUID] = Field(default_factory=list, max_length=2000)
     branch_ids: list[uuid.UUID] = Field(min_length=1, max_length=200)
+    # Which price list a price change applies to: retail (the selling price) or wholesale.
+    channel: Literal["retail", "wholesale"] = "retail"
     action: Literal["set", "increase_pct", "decrease_pct", "increase_amount", "decrease_amount", "reset", "available", "unavailable"]
     value: Decimal | None = Field(default=None, max_digits=12, decimal_places=2)
     preview: bool = True

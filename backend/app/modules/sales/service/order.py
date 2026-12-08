@@ -779,7 +779,8 @@ async def _refuse_hidden_products(db: AsyncSession, tenant_id: uuid.UUID, branch
 WHOLESALE_CUSTOMERS = frozenset({"wholesale", "distributor", "reseller"})
 
 
-async def _wholesale_prices(db: AsyncSession, tenant_id: uuid.UUID, data: OrderCreate, currency_code: str, base_ccy: str, fx_rate) -> OrderCreate:
+async def _wholesale_prices(db: AsyncSession, tenant_id: uuid.UUID, data: OrderCreate, currency_code: str, base_ccy: str, fx_rate,
+                            branch_id: uuid.UUID | None = None) -> OrderCreate:
     """Wholesale channel, priced on the server: the customer must be a wholesale customer (wholesale, distributor or reseller),
     every line is charged its wholesale price (the variant's, else the product's), and below the wholesale minimum quantity
     the line is refused. A product with no wholesale price is not sold at wholesale (never silently charged at retail).
@@ -794,6 +795,13 @@ async def _wholesale_prices(db: AsyncSession, tenant_id: uuid.UUID, data: OrderC
     products = {p.id: p for p in (await db.execute(select(Product).where(Product.tenant_id == tenant_id, Product.id.in_(product_ids)))).unique().scalars()} if product_ids else {}
     variants = {v.id: v for v in (await db.execute(select(ProductVariant).where(ProductVariant.id.in_(variant_ids)))).scalars()} if variant_ids else {}
     rate = Decimal(str(fx_rate or 1)) if currency_code != base_ccy else Decimal(1)
+    # This branch's own wholesale prices (branch prices switched on): variant's, then the product's.
+    from app.modules.inventory.service.branch_pricing import (
+        branch_wholesale_prices,
+        variant_branch_wholesale_prices,
+    )
+    branch_variant = await variant_branch_wholesale_prices(db, tenant_id, branch_id, set(variants))
+    branch_product = await branch_wholesale_prices(db, tenant_id, branch_id, set(products) | {v.product_id for v in variants.values()})
     items = []
     for item in data.items:
         product = products.get(item.product_id) if item.product_id else None
@@ -802,8 +810,12 @@ async def _wholesale_prices(db: AsyncSession, tenant_id: uuid.UUID, data: OrderC
             items.append(item)  # a free-text line keeps its price
             continue
         name = item.product_name or (product.name if product else "This item")
-        price = (variant.wholesale_price if variant is not None and variant.wholesale_price is not None else None) \
-            or (product.wholesale_price if product is not None else None)
+        pid = product.id if product is not None else variant.product_id
+        candidates = [branch_variant.get(variant.id) if variant is not None else None,
+                      variant.wholesale_price if variant is not None else None,
+                      branch_product.get(pid),
+                      product.wholesale_price if product is not None else None]
+        price = next((c for c in candidates if c is not None), None)
         if price is None:
             raise ValidationError(f"{name} has no wholesale price. Set one on the product, or sell it at retail.")
         minimum = (variant.wholesale_min_qty if variant is not None and variant.wholesale_min_qty is not None else None) \
@@ -897,7 +909,7 @@ async def create_order(
     await _refuse_hidden_products(db, tenant_id, sale_branch, data.items)
     if not preserve_quotation_prices:
         if data.sales_channel == "wholesale":
-            data = await _wholesale_prices(db, tenant_id, data, currency_code, base_ccy, fx_rate)
+            data = await _wholesale_prices(db, tenant_id, data, currency_code, base_ccy, fx_rate, sale_branch)
         else:
             data = await _server_prices(db, tenant_id, sale_branch, data, currency_code, base_ccy, fx_rate)
 

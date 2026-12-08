@@ -13,8 +13,8 @@ import { useCanSeeCost } from "@/lib/costVisibility";
 import { askConfirm, toast } from "@/lib/feedback";
 import { cn } from "@/lib/utils";
 
-type Cell = { is_available: boolean; price: string };
-type Edit = Cell & { variant_id: string; branch_id: string; was: { is_available: boolean; price: number | null } };
+type Cell = { is_available: boolean; price: string; wholesale: string };
+type Edit = Cell & { variant_id: string; branch_id: string; was: { is_available: boolean; price: number | null; wholesale: number | null } };
 const key = (variantId: string, branchId: string) => `${variantId}:${branchId}`;
 
 /**
@@ -36,11 +36,14 @@ export function VariantBranchMatrix({ productId, fmt }: { productId: string; fmt
     const e = edits[key(v.id, branchId)];
     if (e) return e;
     const c = v.branches.find((b) => b.branch_id === branchId);
-    return { is_available: c?.is_available ?? true, price: c?.price == null ? "" : String(c.price) };
+    return { is_available: c?.is_available ?? true, price: c?.price == null ? "" : String(c.price), wholesale: c?.wholesale_price == null ? "" : String(c.wholesale_price) };
   };
   const changes = useMemo(() => Object.values(edits).flatMap((e): VariantBranchInput[] => {
     const price = e.price.trim() === "" ? null : Number(e.price);
-    return e.is_available !== e.was.is_available || price !== e.was.price ? [{ variant_id: e.variant_id, branch_id: e.branch_id, is_available: e.is_available, price }] : [];
+    const wholesale = e.wholesale.trim() === "" ? null : Number(e.wholesale);
+    // Only a changed wholesale price is sent, so a retail edit never clears it.
+    return e.is_available !== e.was.is_available || price !== e.was.price || wholesale !== e.was.wholesale
+      ? [{ variant_id: e.variant_id, branch_id: e.branch_id, is_available: e.is_available, price, ...(wholesale !== e.was.wholesale ? { wholesale_price: wholesale } : {}) }] : [];
   }), [edits]);
   if (q.isLoading || q.error || !data) return <TableState loading={q.isLoading} error={q.error} onRetry={() => void q.refetch()} />;
   if (!data.variants.length) return <TableState empty title="No variants yet" hint="Add variants first; then set where each one is sold and at what price." />;
@@ -61,7 +64,7 @@ export function VariantBranchMatrix({ productId, fmt }: { productId: string; fmt
     const c = v.branches.find((b) => b.branch_id === branchId);
     setEdits((all) => ({ ...all, [key(v.id, branchId)]: {
       ...cellOf(v, branchId), ...patch, variant_id: v.id, branch_id: branchId,
-      was: all[key(v.id, branchId)]?.was ?? { is_available: c?.is_available ?? true, price: c?.price ?? null },
+      was: all[key(v.id, branchId)]?.was ?? { is_available: c?.is_available ?? true, price: c?.price ?? null, wholesale: c?.wholesale_price ?? null },
     } }));
   };
   const affected = [...new Set(changes.map((c) => branchName(c.branch_id)))];
@@ -117,11 +120,12 @@ export function VariantBranchMatrix({ productId, fmt }: { productId: string; fmt
                 <p className="font-semibold text-foreground">{v.label}{!v.is_active && <span className="ml-2 pesaa-badge pesaa-badge-neutral">Inactive</span>}</p>
                 <p className="font-mono text-xs text-muted">{v.sku ?? "No SKU"}{!data.branch_stock ? ` · ${v.stock.toLocaleString()} in stock` : ""}</p>
               </td>
-              <td className="text-right tabular-nums"><span className="font-semibold">{fmt(v.price)}</span>{seeCost && v.cost != null && <span className="block text-xs text-muted">Cost {fmt(v.cost)}</span>}</td>
+              <td className="text-right tabular-nums"><span className="font-semibold">{fmt(v.price)}</span>{v.wholesale_price != null && <span className="block text-xs text-muted">Wholesale {fmt(v.wholesale_price)}</span>}{seeCost && v.cost != null && <span className="block text-xs text-muted">Cost {fmt(v.cost)}</span>}</td>
               {branches.map((b) => {
                 const c = cellOf(v, b.id);
                 const e = edits[key(v.id, b.id)];
-                const dirty = !!e && (e.is_available !== e.was.is_available || (e.price.trim() === "" ? null : Number(e.price)) !== e.was.price);
+                const dirty = !!e && (e.is_available !== e.was.is_available || (e.price.trim() === "" ? null : Number(e.price)) !== e.was.price
+                  || (e.wholesale.trim() === "" ? null : Number(e.wholesale)) !== e.was.wholesale);
                 const stock = v.branches.find((x) => x.branch_id === b.id)?.stock;
                 const locked = !b.editable || b.product_hidden;
                 const own = c.price.trim() !== "" && Number(c.price) !== v.price;
@@ -134,6 +138,11 @@ export function VariantBranchMatrix({ productId, fmt }: { productId: string; fmt
                       <Toggle checked={c.is_available && !b.product_hidden} onChange={(on) => edit(v, b.id, { is_available: on })} disabled={locked} size="sm"
                         label={`Sell ${v.label} in ${b.name}`} />
                     </div>
+                    {v.wholesale_price != null && <div className="mt-1 flex items-center gap-1.5">
+                      <span className="w-6 text-[10px] font-semibold uppercase text-muted" title="Wholesale price">Whl</span>
+                      <Input type="number" min={0} step="any" inputMode="decimal" aria-label={`${v.label} wholesale price in ${b.name}`} placeholder={String(v.wholesale_price)}
+                        className="h-8 w-[5.5rem] text-right text-xs tabular-nums" value={c.wholesale} disabled={locked || !c.is_available} onChange={(ev) => edit(v, b.id, { wholesale: ev.target.value })} />
+                    </div>}
                     <p className="mt-1 text-[11px] text-muted">
                       {b.product_hidden ? "Hidden with the product" : !c.is_available ? "Not sold here" : own ? <span className="font-semibold text-accent">Branch price</span> : "Own price"}
                       {stock != null && <> · <span className={cn("tabular-nums", stock <= 0 && "text-(--warning)")}>{stock.toLocaleString()} in stock</span></>}

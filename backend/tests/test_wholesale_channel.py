@@ -71,3 +71,33 @@ async def test_the_sales_report_splits_retail_and_wholesale(db):
     report = await sales_breakdown(db, await fresh(db, s.owner), None, None, None, "channel")
     by = {r["name"]: (r["orders"], r["quantity"], r["sales"]) for r in report["rows"]}
     assert by == {"Retail": (1, 5.0, 22500.0), "Wholesale": (1, 20.0, 80000.0)}
+
+
+async def test_each_branch_can_have_its_own_wholesale_price(db):
+    from decimal import Decimal as D
+
+    from app.modules.inventory.schemas.branch_pricing import BranchSettingIn, BulkPriceChange
+    from app.modules.inventory.service import branch_pricing
+    s, eggs, shop, _ = await world(db)
+    view = await branch_pricing.set_product_branches(db, s.owner, eggs.id, [BranchSettingIn(branch_id=s.huye.id, wholesale_price=D(3800))])
+    huye = next(b for b in view["branches"] if b["branch_id"] == str(s.huye.id))
+    assert (huye["wholesale_price"], huye["effective_wholesale"], huye["price"]) == (3800, 3800, None)
+    # A retail-only change leaves the wholesale price alone.
+    await branch_pricing.set_product_branches(db, s.owner, eggs.id, [BranchSettingIn(branch_id=s.huye.id, price=D(4700))])
+    huye = next(b for b in (await branch_pricing.product_branches(db, s.owner, eggs.id))["branches"] if b["branch_id"] == str(s.huye.id))
+    assert (huye["price"], huye["wholesale_price"]) == (4700, 3800)
+    # Checkout: Huye charges its own wholesale price, Kigali the product's.
+    pay = {"amount_paid": 20 * 3800}
+    in_huye = await order_service.create_order(db, s.t.id, s.owner.id, sale(eggs, 20, 1, "wholesale", shop).model_copy(update=pay), active_branch_id=s.huye.id)
+    in_kigali = await order_service.create_order(db, s.t.id, s.owner.id, sale(eggs, 20, 1, "wholesale", shop).model_copy(update={"amount_paid": 80000}), active_branch_id=s.kigali.id)
+    assert (float(in_huye.items[0].unit_price), float(in_kigali.items[0].unit_price)) == (3800, 4000)
+    # Bulk on the wholesale list: retail branch prices stay as they are.
+    await branch_pricing.bulk_change(db, s.owner, BulkPriceChange(product_ids=[eggs.id], branch_ids=[s.kigali.id, s.huye.id], channel="wholesale",
+                                                                  action="increase_amount", value=D(100), preview=False))
+    rows = {b["branch_id"]: b for b in (await branch_pricing.product_branches(db, s.owner, eggs.id))["branches"]}
+    assert (rows[str(s.kigali.id)]["wholesale_price"], rows[str(s.huye.id)]["wholesale_price"], rows[str(s.huye.id)]["price"]) == (4100, 3900, 4700)
+    # Below cost, or on a product with no wholesale price, is refused.
+    with pytest.raises(ValidationError, match="below cost"):
+        await branch_pricing.set_product_branches(db, s.owner, eggs.id, [BranchSettingIn(branch_id=s.huye.id, wholesale_price=D(1000))])
+    with pytest.raises(ValidationError, match="has no wholesale price"):
+        await branch_pricing.set_product_branches(db, s.owner, s.paper.id, [BranchSettingIn(branch_id=s.huye.id, wholesale_price=D(6000))])

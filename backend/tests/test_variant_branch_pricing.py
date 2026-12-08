@@ -50,7 +50,7 @@ async def test_the_view_keeps_global_and_branch_values_apart(db):
     assert set(by_label) == {"M", "L"}
     first = by_label["M"]
     assert first["price"] == 2500 and first["sku"] == m.sku and first["attributes"] == {"Size": "M"}  # global
-    assert first["branches"][1] == {"branch_id": str(s.huye.id), "is_available": True, "price": None, "effective_price": 2500, "stock": None}
+    assert first["branches"][1] == {"branch_id": str(s.huye.id), "is_available": True, "price": None, "effective_price": 2500, "stock": None, "wholesale_price": None, "effective_wholesale": None}
 
 
 async def test_a_variant_gets_its_own_price_and_is_switched_off_in_one_branch_only(db):

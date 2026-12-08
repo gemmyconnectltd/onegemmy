@@ -90,7 +90,7 @@ async def test_availability_in_bulk_and_the_history(db, client):  # noqa: F811
     assert history["total"] == 2
     latest, first = history["items"]
     assert latest["product"] == "QA-A4 paper" and latest["source"] == "Bulk change" and latest["by"] == "QA-Owner"
-    assert latest["changes"] == [{"variant": None, "branch": "QA-Huye", "before": {"sold": True, "price": "default"}, "after": {"sold": True, "price": 5600.0}}]
+    assert latest["changes"] == [{"variant": None, "branch": "QA-Huye", "before": {"sold": True, "price": "default", "wholesale": "default"}, "after": {"sold": True, "price": 5600.0, "wholesale": "default"}}]
     assert first["changes"][0]["variant"] == "L" and first["changes"][0]["after"]["sold"] is False
     only_shirt = await branch_pricing.price_history(db, s.owner, shirt.id, 0, 20)
     assert [i["product"] for i in only_shirt["items"]] == ["QA-T-shirt"]

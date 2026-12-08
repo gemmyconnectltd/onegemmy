@@ -25,9 +25,10 @@ import { askConfirm, toast } from "@/lib/feedback";
 import { useDebouncedValue } from "@/lib/useDebouncedValue";
 import { cn } from "@/lib/utils";
 
-type Cell = { is_available: boolean; price: string };
+type Cell = { is_available: boolean; price: string; wholesale: string };
 /** An edited cell remembers what it was, so edits survive paging, search and filters until saved or discarded. */
-type Edit = Cell & { product_id: string; variant_id: string | null; branch_id: string; was: { is_available: boolean; price: number | null } };
+type Edit = Cell & { product_id: string; variant_id: string | null; branch_id: string; was: { is_available: boolean; price: number | null; wholesale: number | null } };
+type Saved = { branch_id: string; is_available: boolean; price: number | null; wholesale_price?: number | null };
 type Branch = { id: string; name: string; is_main: boolean; editable: boolean };
 const key = (productId: string, variantId: string | null, branchId: string) => `${variantId ?? productId}:${branchId}`;
 const SHOW: [BranchPriceShow, string][] = [["all", "All products"], ["differences", "With custom prices or hidden"], ["hidden", "Not sold somewhere"]];
@@ -35,10 +36,11 @@ const priceOf = (s: string) => (s.trim() === "" ? null : Number(s));  // empty =
 
 /** One branch cell: its price (empty inherits the default, shown faintly), whether it sells it, and which of the three
  *  states it is in (Inherited, Custom with a reset, Unavailable). */
-function PriceCell({ cell, fallback, label, locked, dirty, onChange }: {
-  cell: Cell; fallback: number; label: string; locked: boolean; dirty: boolean; onChange: (patch: Partial<Cell>) => void;
+function PriceCell({ cell, fallback, wholesaleFallback, label, locked, dirty, onChange }: {
+  cell: Cell; fallback: number; wholesaleFallback?: number | null; label: string; locked: boolean; dirty: boolean; onChange: (patch: Partial<Cell>) => void;
 }) {
   const custom = cell.is_available && cell.price.trim() !== "" && priceOf(cell.price) !== fallback;
+  const customW = wholesaleFallback != null && cell.wholesale.trim() !== "" && priceOf(cell.wholesale) !== wholesaleFallback;
   return (
     <div className="min-w-[168px]">
       <div className="flex items-center gap-2">
@@ -47,6 +49,13 @@ function PriceCell({ cell, fallback, label, locked, dirty, onChange }: {
           disabled={locked || !cell.is_available} onChange={(e) => onChange({ price: e.target.value })} />
         <Toggle checked={cell.is_available} onChange={(on) => onChange({ is_available: on })} disabled={locked} size="sm" label={`Sell ${label}`} />
       </div>
+      {wholesaleFallback != null && <div className="mt-1 flex items-center gap-1.5">
+        <span className="w-6 text-[10px] font-semibold uppercase text-muted" title="Wholesale price">Whl</span>
+        <Input type="number" min={0} step="any" inputMode="decimal" aria-label={`Wholesale price ${label}`} placeholder={String(wholesaleFallback)} value={cell.wholesale}
+          className={cn("h-8 w-[5.5rem] text-right text-xs tabular-nums", customW && "border-accent/50 font-semibold")}
+          disabled={locked || !cell.is_available} onChange={(e) => onChange({ wholesale: e.target.value })} />
+        {customW && !locked && <button type="button" onClick={() => onChange({ wholesale: "" })} className="text-muted hover:text-accent" title="Back to the default wholesale price"><RotateCcw size={11} aria-hidden /></button>}
+      </div>}
       <p className="mt-1 flex items-center gap-1.5 text-[11px]">
         {!cell.is_available ? <span className="pesaa-badge pesaa-badge-neutral">Unavailable</span>
           : custom ? <><span className="pesaa-badge pesaa-badge-success">Custom</span>
@@ -90,29 +99,31 @@ export default function BranchPricesPage() {
   const branches: Branch[] = data?.summary.branches ?? [];
   const rows = data?.items ?? [];
 
-  const changes = useMemo(() => Object.values(edits).filter((e) => e.is_available !== e.was.is_available || priceOf(e.price) !== e.was.price), [edits]);
+  const changes = useMemo(() => Object.values(edits).filter((e) => e.is_available !== e.was.is_available || priceOf(e.price) !== e.was.price || priceOf(e.wholesale) !== e.was.wholesale), [edits]);
   if (status.isLoading || !allowed) return <TableState loading={status.isLoading} error={status.error} onRetry={() => void status.refetch()} />;
 
-  const savedCell = (cells: { branch_id: string; is_available: boolean; price: number | null }[], branchId: string) => cells.find((c) => c.branch_id === branchId);
-  const cellOf = (productId: string, variantId: string | null, cells: { branch_id: string; is_available: boolean; price: number | null }[], branchId: string): Cell => {
+  const savedCell = (cells: Saved[], branchId: string) => cells.find((c) => c.branch_id === branchId);
+  const cellOf = (productId: string, variantId: string | null, cells: Saved[], branchId: string): Cell => {
     const e = edits[key(productId, variantId, branchId)];
     if (e) return e;
     const s = savedCell(cells, branchId);
-    return { is_available: s?.is_available ?? true, price: s?.price == null ? "" : String(s.price) };
+    return { is_available: s?.is_available ?? true, price: s?.price == null ? "" : String(s.price), wholesale: s?.wholesale_price == null ? "" : String(s.wholesale_price) };
   };
-  const edit = (productId: string, variantId: string | null, cells: { branch_id: string; is_available: boolean; price: number | null }[], branchId: string, patch: Partial<Cell>) => {
+  const edit = (productId: string, variantId: string | null, cells: Saved[], branchId: string, patch: Partial<Cell>) => {
     setProblem(null);
     const s = savedCell(cells, branchId);
     setEdits((all) => {
       const k = key(productId, variantId, branchId);
       return { ...all, [k]: { ...cellOf(productId, variantId, cells, branchId), ...patch, product_id: productId, variant_id: variantId, branch_id: branchId,
-        was: all[k]?.was ?? { is_available: s?.is_available ?? true, price: s?.price ?? null } } };
+        was: all[k]?.was ?? { is_available: s?.is_available ?? true, price: s?.price ?? null, wholesale: s?.wholesale_price ?? null } } };
     });
   };
-  const isDirty = (k: string) => { const e = edits[k]; return !!e && (e.is_available !== e.was.is_available || priceOf(e.price) !== e.was.price); };
+  const isDirty = (k: string) => { const e = edits[k]; return !!e && (e.is_available !== e.was.is_available || priceOf(e.price) !== e.was.price || priceOf(e.wholesale) !== e.was.wholesale); };
   const branchName = (id: string) => branches.find((b) => b.id === id)?.name ?? "a branch";
   const affected = [...new Set(changes.map((c) => branchName(c.branch_id)))];
-  const invalid = changes.find((c) => { const p = priceOf(c.price); return p != null && (!Number.isFinite(p) || p <= 0); });
+  const invalid = changes.find((c) => [priceOf(c.price), priceOf(c.wholesale)].some((p) => p != null && (!Number.isFinite(p) || p <= 0)));
+  // Only what changed is sent: a retail edit never clears a branch's wholesale price, nor the other way round.
+  const wholesalePart = (c: Edit) => (priceOf(c.wholesale) !== c.was.wholesale ? { wholesale_price: priceOf(c.wholesale) } : {});
 
   const submit = async () => {
     const ok = await askConfirm({ title: `Save ${changes.length} ${changes.length === 1 ? "change" : "changes"}?`,
@@ -120,10 +131,10 @@ export default function BranchPricesPage() {
     if (!ok) return;
     setProblem(null);
     try {
-      const simple = changes.filter((c) => !c.variant_id).map((c): BranchSettingInput & { product_id: string } => ({ product_id: c.product_id, branch_id: c.branch_id, is_available: c.is_available, price: priceOf(c.price) }));
+      const simple = changes.filter((c) => !c.variant_id).map((c): BranchSettingInput & { product_id: string } => ({ product_id: c.product_id, branch_id: c.branch_id, is_available: c.is_available, price: priceOf(c.price), ...wholesalePart(c) }));
       if (simple.length) await saveProducts.mutateAsync(simple);
       const byProduct = new Map<string, VariantBranchInput[]>();
-      for (const c of changes.filter((x) => x.variant_id)) byProduct.set(c.product_id, [...(byProduct.get(c.product_id) ?? []), { variant_id: c.variant_id!, branch_id: c.branch_id, is_available: c.is_available, price: priceOf(c.price) }]);
+      for (const c of changes.filter((x) => x.variant_id)) byProduct.set(c.product_id, [...(byProduct.get(c.product_id) ?? []), { variant_id: c.variant_id!, branch_id: c.branch_id, is_available: c.is_available, price: priceOf(c.price), ...wholesalePart(c) }]);
       for (const [id, list] of byProduct) await saveVariants.mutateAsync({ id, changes: list });
       setEdits({});
       toast(`Saved for ${affected.join(", ")}`);
@@ -199,7 +210,7 @@ export default function BranchPricesPage() {
                     onChange={(e) => setPickedProducts((s) => { const next = new Set(s); rows.forEach((r) => (e.target.checked ? next.add(r.id) : next.delete(r.id))); return next; })} /></th>
                   <th scope="col" className="sticky left-0 z-10 bg-card text-left">Product</th>
                   <th scope="col" className="text-left">Category</th>
-                  <th scope="col" className="text-right">Default</th>
+                  <th scope="col" className="text-right">Default<span className="block text-[11px] font-normal normal-case text-muted">Retail · wholesale</span></th>
                   {branches.map((b) => <th key={b.id} scope="col" className="text-left">
                     <span className="block truncate">{b.name}</span>
                     <span className="block text-[11px] font-normal normal-case text-muted">{[b.is_main ? "Main" : "", !b.editable ? "View only" : ""].filter(Boolean).join(" · ") || " "}</span>
@@ -225,10 +236,10 @@ export default function BranchPricesPage() {
                           </div>
                         </td>
                         <td className="text-muted">{row.category ?? "—"}</td>
-                        <td className="text-right tabular-nums">{row.has_variants ? <span className="text-xs text-muted">Per variant</span> : fmt(row.default_price)}</td>
+                        <td className="text-right tabular-nums">{row.has_variants ? <span className="text-xs text-muted">Per variant</span> : <>{fmt(row.default_price)}{row.default_wholesale_price != null && <span className="block text-xs text-muted">{fmt(row.default_wholesale_price)}</span>}</>}</td>
                         {branches.map((b) => {
                           const c = cellOf(row.id, null, row.branches, b.id);
-                          if (!row.has_variants) return <td key={b.id}><PriceCell cell={c} fallback={row.default_price} label={`${row.name} in ${b.name}`} locked={!b.editable}
+                          if (!row.has_variants) return <td key={b.id}><PriceCell cell={c} fallback={row.default_price} wholesaleFallback={row.default_wholesale_price} label={`${row.name} in ${b.name}`} locked={!b.editable}
                             dirty={isDirty(key(row.id, null, b.id))} onChange={(patch) => edit(row.id, null, row.branches, b.id, patch)} /></td>;
                           const own = row.variants.filter((v) => v.branches.find((x) => x.branch_id === b.id)?.price != null).length;
                           return <td key={b.id}>
@@ -261,11 +272,11 @@ export default function BranchPricesPage() {
                             </div>
                           </td>
                           <td className="text-xs text-muted">{Object.entries(v.attributes).filter(([, x]) => x).map(([k, x]) => `${k}: ${x}`).join(" · ") || "—"}</td>
-                          <td className="text-right tabular-nums">{fmt(v.price)}</td>
+                          <td className="text-right tabular-nums">{fmt(v.price)}{v.wholesale_price != null && <span className="block text-xs text-muted">{fmt(v.wholesale_price)}</span>}</td>
                           {branches.map((b) => {
                             const productOff = !cellOf(row.id, null, row.branches, b.id).is_available;
                             if (productOff) return <td key={b.id}><span className="pesaa-badge pesaa-badge-neutral">Unavailable</span><span className="mt-1 block text-[11px] text-muted">Product hidden here</span></td>;
-                            return <td key={b.id}><PriceCell cell={cellOf(row.id, v.id, v.branches, b.id)} fallback={v.price} label={`${row.name} ${v.label} in ${b.name}`} locked={!b.editable}
+                            return <td key={b.id}><PriceCell cell={cellOf(row.id, v.id, v.branches, b.id)} fallback={v.price} wholesaleFallback={v.wholesale_price} label={`${row.name} ${v.label} in ${b.name}`} locked={!b.editable}
                               dirty={isDirty(key(row.id, v.id, b.id))} onChange={(patch) => edit(row.id, v.id, v.branches, b.id, patch)} /></td>;
                           })}
                           <td />

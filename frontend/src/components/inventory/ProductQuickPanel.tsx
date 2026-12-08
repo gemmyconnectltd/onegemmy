@@ -283,8 +283,8 @@ function Movements({ productId }: { productId: string }) {
   );
 }
 
-type BranchDraft = Record<string, { is_available: boolean; price: string }>;
-const fromRow = (r: ApiBranchSetting) => ({ is_available: r.is_available, price: r.price == null ? "" : String(r.price) });
+type BranchDraft = Record<string, { is_available: boolean; price: string; wholesale: string }>;
+const fromRow = (r: ApiBranchSetting) => ({ is_available: r.is_available, price: r.price == null ? "" : String(r.price), wholesale: r.wholesale_price == null ? "" : String(r.wholesale_price) });
 
 /** Every branch on one list: its stock (and warehouse), and, when the business uses branch prices, the price it sells at and
  *  whether it sells the product at all, changed right on the row and saved together. Empty price = the default. When branch
@@ -312,7 +312,10 @@ function Branches({ product: p, fmt, total, stockLabel, mode }: { product: ApiPr
     const d = draft[r.branch_id];
     if (!d) return [];
     const price = d.price.trim() === "" ? null : Number(d.price);
-    return d.is_available !== r.is_available || price !== r.price ? [{ branch_id: r.branch_id, is_available: d.is_available, price }] : [];
+    const wholesale = d.wholesale.trim() === "" ? null : Number(d.wholesale);
+    const wholesaleChanged = wholesale !== (r.wholesale_price ?? null);
+    return d.is_available !== r.is_available || price !== r.price || wholesaleChanged
+      ? [{ branch_id: r.branch_id, is_available: d.is_available, price, ...(wholesaleChanged ? { wholesale_price: wholesale } : {}) }] : [];
   });
   const cost = prices.data?.cost ?? p.cost;
   const problem = changes.map((c) => {
@@ -352,6 +355,9 @@ function Branches({ product: p, fmt, total, stockLabel, mode }: { product: ApiPr
               : <Input type="number" min={0} step="any" inputMode="decimal" aria-label={`Price in ${ps.branch_name}`} placeholder={String(defaultPrice)}
                   className="h-8 w-24 shrink-0 px-2 text-right text-sm tabular-nums" value={d.price} disabled={!ps.editable || !d.is_available} onChange={(e) => set(ps, { price: e.target.value })} />}
             <Toggle checked={d.is_available} onChange={(on) => set(ps, { is_available: on })} disabled={!ps.editable} size="sm" label={`${d.is_available ? "Sold" : "Not sold"} in ${ps.branch_name}`} />
+            {!p.has_variants && prices.data?.default_wholesale_price != null && <Input type="number" min={0} step="any" inputMode="decimal" aria-label={`Wholesale price in ${ps.branch_name}`}
+              placeholder={`${prices.data.default_wholesale_price} whl`} title="Wholesale price in this branch (empty = the product's)" className="h-8 w-24 shrink-0 px-2 text-right text-sm tabular-nums"
+              value={d.wholesale} disabled={!ps.editable || !d.is_available} onChange={(e) => set(ps, { wholesale: e.target.value })} />}
           </li>;
           return <li key={r.key} className={`space-y-2 px-3 py-2.5 ${d && !d.is_available ? "bg-surface/60" : ""}`}>
             <div className="flex items-center justify-between gap-2">

@@ -192,8 +192,8 @@ async def test_own_price_and_hiding_per_branch_with_history(db):
     history = (await db.execute(select(AuditLog).where(AuditLog.tenant_id == s.t.id, AuditLog.action == "product.branch_price",
                                                        AuditLog.entity_id == str(s.paper.id)))).scalars().all()
     assert len(history) == 1 and history[0].actor_user_id == s.owner.id
-    assert history[0].changes["branches"][0] == {"branch_id": str(s.huye.id), "branch": "QA-Huye", "before": {"sold": True, "price": "default"},
-                                                 "after": {"sold": True, "price": 5500.0}}
+    assert history[0].changes["branches"][0] == {"branch_id": str(s.huye.id), "branch": "QA-Huye", "before": {"sold": True, "price": "default", "wholesale": "default"},
+                                                 "after": {"sold": True, "price": 5500.0, "wholesale": "default"}}
     await branch_pricing.set_product_branches(db, s.owner, s.paper.id, [BranchSettingIn(branch_id=s.huye.id, price=None)])
     assert (await db.execute(select(func.count()).select_from(ProductBranchSetting).where(ProductBranchSetting.product_id == s.paper.id))).scalar_one() == 0
 

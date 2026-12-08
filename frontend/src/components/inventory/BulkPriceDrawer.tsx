@@ -34,13 +34,14 @@ export function BulkPriceDrawer({ open, onClose, productIds, variantIds, branche
   const editable = branches.filter((b) => b.editable);
   const [picked, setPicked] = useState<string[]>(() => editable.map((b) => b.id));
   const [action, setAction] = useState<BulkPriceAction>("set");
+  const [channel, setChannel] = useState<"retail" | "wholesale">("retail");
   const [value, setValue] = useState("");
   const [preview, setPreview] = useState<BulkPriceResult | null>(null);
   const [problem, setProblem] = useState("");
   const unit = ACTIONS.find((a) => a.value === action)?.unit;
   const amount = value.trim() === "" ? null : Number(value);
   const ready = picked.length > 0 && (!unit || (amount != null && Number.isFinite(amount) && amount >= 0 && !(action === "decrease_pct" && amount >= 100)));
-  const body = (save: boolean) => ({ product_ids: productIds, variant_ids: variantIds, branch_ids: picked, action, value: unit ? amount : null, preview: !save });
+  const body = (save: boolean) => ({ channel, product_ids: productIds, variant_ids: variantIds, branch_ids: picked, action, value: unit ? amount : null, preview: !save });
   const reset = () => { setPreview(null); setProblem(""); };
   const doPreview = async () => {
     setProblem("");
@@ -82,7 +83,9 @@ export function BulkPriceDrawer({ open, onClose, productIds, variantIds, branche
             ))}
           </div>
         </fieldset>
-        <div className="grid gap-3 sm:grid-cols-2">
+        <div className="grid gap-3 sm:grid-cols-3">
+          <Field label="Price list"><Select value={channel} onChange={(e) => { reset(); setChannel(e.target.value as "retail" | "wholesale"); }}>
+            <option value="retail">Retail prices</option><option value="wholesale">Wholesale prices</option></Select></Field>
           <Field label="Change"><Select value={action} onChange={(e) => { reset(); setAction(e.target.value as BulkPriceAction); }}>{ACTIONS.map((a) => <option key={a.value} value={a.value}>{a.label}</option>)}</Select></Field>
           {unit && <Field label={unit === "%" ? "Percentage" : "Amount"}><Input type="number" min={0} step="any" inputMode="decimal" className="text-right tabular-nums" value={value}
             onChange={(e) => { reset(); setValue(e.target.value); }} placeholder={unit === "%" ? "e.g. 10" : "e.g. 2500"} /></Field>}

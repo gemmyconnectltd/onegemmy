@@ -95,25 +95,29 @@ export interface ApiBranchSetting {
   is_available: boolean;
   price: number | null;
   effective_price: number;
+  /** This branch's own wholesale price (null = the product's), and what wholesale sells at here (null = not sold at wholesale). */
+  wholesale_price?: number | null;
+  effective_wholesale?: number | null;
   updated_at: string | null;
   /** Whether this person may change this branch (branch_prices:manage, and it is one of their branches). */
   editable: boolean;
 }
 export interface ApiProductBranches {
-  product_id: string; name: string; default_price: number; cost: number; has_variants: boolean; currency: string; branches: ApiBranchSetting[];
+  product_id: string; name: string; default_price: number; default_wholesale_price?: number | null; cost: number; has_variants: boolean; currency: string; branches: ApiBranchSetting[];
 }
-export interface BranchSettingInput { branch_id: string; is_available: boolean; price: number | null; keep_price?: boolean }
+export interface BranchSettingInput { branch_id: string; is_available: boolean; price: number | null; keep_price?: boolean; /** Left out = unchanged. */ wholesale_price?: number | null }
 /** Is branch pricing on, may this person switch it (the owner, when Pesaa allows) or change prices, and in which branches. */
 export interface BranchPricingStatus { enabled: boolean; self_service: boolean; can_toggle: boolean; can_manage: boolean; editable_branch_ids: string[] }
 export interface ApiBranchPriceRow {
   id: string; name: string; sku: string | null; default_price: number; cost: number; has_variants: boolean; branches: ApiBranchSetting[];
-  image_url: string | null; category: string | null;
+  image_url: string | null; category: string | null; default_wholesale_price?: number | null;
   /** A product with variants: each variant and its cell per branch (the row expands to them). */
   variants: { id: string; label: string; sku: string | null; barcode: string | null; attributes: Record<string, string>; price: number; cost: number | null;
-    is_active: boolean; branches: { branch_id: string; is_available: boolean; price: number | null; effective_price: number }[] }[];
+    is_active: boolean; wholesale_price?: number | null;
+    branches: { branch_id: string; is_available: boolean; price: number | null; effective_price: number; wholesale_price?: number | null; effective_wholesale?: number | null }[] }[];
 }
 export type BulkPriceAction = "set" | "increase_pct" | "decrease_pct" | "increase_amount" | "decrease_amount" | "reset" | "available" | "unavailable";
-export interface BulkPriceInput { product_ids: string[]; variant_ids: string[]; branch_ids: string[]; action: BulkPriceAction; value: number | null; preview: boolean }
+export interface BulkPriceInput { channel?: "retail" | "wholesale"; product_ids: string[]; variant_ids: string[]; branch_ids: string[]; action: BulkPriceAction; value: number | null; preview: boolean }
 export interface BulkPriceResult {
   saved: boolean; changes: number; errors: number; products: number; branches: string[];
   rows: { product_id: string; product: string; variant_id: string | null; variant: string | null; branch_id: string; branch: string;
@@ -130,15 +134,15 @@ export interface ApiBranchPriceList {
 export type BranchPriceShow = "all" | "differences" | "hidden";
 /** One variant in one branch: sold there or not, its own price there (null = the variant's price) and stock there
  *  (null when the business keeps one stock figure). */
-export interface ApiVariantBranchCell { branch_id: string; is_available: boolean; price: number | null; effective_price: number; stock: number | null }
+export interface ApiVariantBranchCell { branch_id: string; is_available: boolean; price: number | null; effective_price: number; stock: number | null; wholesale_price?: number | null; effective_wholesale?: number | null }
 /** A product's variants against every branch. Global values (label, SKU, price, cost, active) are apart from the cells. */
 export interface ApiVariantBranches {
   product_id: string; name: string; currency: string; branch_stock: boolean;
   branches: { id: string; name: string; is_main: boolean; editable: boolean; product_hidden: boolean }[];
   variants: { id: string; label: string; sku: string | null; barcode: string | null; attributes: Record<string, string>; price: number; cost: number | null;
-    is_active: boolean; stock: number; branches: ApiVariantBranchCell[] }[];
+    is_active: boolean; stock: number; wholesale_price?: number | null; branches: ApiVariantBranchCell[] }[];
 }
-export interface VariantBranchInput { variant_id: string; branch_id: string; is_available: boolean; price: number | null }
+export interface VariantBranchInput { variant_id: string; branch_id: string; is_available: boolean; price: number | null; wholesale_price?: number | null }
 /** The Products list's narrower filters. Stock reads the branch being viewed (or the business). */
 export interface ProductMoreFilters {
   brandId?: string; supplierId?: string; unitId?: string; kind?: "simple" | "variants" | "serials" | "weight"; stock?: "in" | "low" | "out" | "negative";

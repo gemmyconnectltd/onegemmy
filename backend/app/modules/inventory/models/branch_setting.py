@@ -32,6 +32,8 @@ class ProductBranchSetting(UUIDPKMixin, TenantScopedMixin, TimestampMixin, Base)
     is_available: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True, server_default="true")
     # None = the product's default price applies in this branch.
     price: Mapped[Decimal | None] = mapped_column(Numeric(12, 2), nullable=True)
+    # None = the product's own wholesale price applies in this branch (wholesale channel).
+    wholesale_price: Mapped[Decimal | None] = mapped_column(Numeric(12, 2), nullable=True)
     updated_by: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL"), nullable=True
     )
@@ -62,6 +64,8 @@ class VariantBranchSetting(UUIDPKMixin, TenantScopedMixin, TimestampMixin, Base)
     is_available: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True, server_default="true")
     # None = the variant's own (global) price applies in this branch.
     price: Mapped[Decimal | None] = mapped_column(Numeric(12, 2), nullable=True)
+    # None = the variant's own wholesale price applies in this branch.
+    wholesale_price: Mapped[Decimal | None] = mapped_column(Numeric(12, 2), nullable=True)
     updated_by: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL"), nullable=True
     )
