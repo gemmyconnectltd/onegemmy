@@ -9,6 +9,7 @@ import { TableState } from "@/components/ui/TableState";
 import { Toggle } from "@/components/ui/Toggle";
 import { useProductBranches, useUpdateProductBranches } from "@/lib/api/hooks";
 import { useCanSeeCost } from "@/lib/costVisibility";
+import { useWholesaleEnabled } from "@/lib/wholesale";
 import type { ApiBranchSetting } from "@/lib/api";
 
 type Draft = Record<string, { is_available: boolean; price: string; wholesale: string }>;
@@ -21,6 +22,7 @@ const fromRow = (r: ApiBranchSetting) => ({ is_available: r.is_available, price:
 export function ProductBranchPrices({ productId, fmt, vatRate = 0 }: { productId: string; fmt: (n: number) => string; vatRate?: number }) {
   const query = useProductBranches(productId);
   const save = useUpdateProductBranches();
+  const wholesaleOn = useWholesaleEnabled();  // the wholesale column only where Pesaa switched wholesale on
   const seeCost = useCanSeeCost();  // cost and margins: owners, administrators and "See cost prices"
   const data = query.data;
   const [draft, setDraft] = useState<Draft>({});
@@ -75,7 +77,7 @@ export function ProductBranchPrices({ productId, fmt, vatRate = 0 }: { productId
       <div className="rounded-xl border border-border bg-card">
         <TableScroll label="Branches and prices">
           <table className="w-full min-w-[640px] text-left text-sm">
-            <thead className="text-xs text-muted"><tr><th className="px-4 py-2.5 font-medium">Branch</th><th className="px-4 py-2.5 font-medium">Retail price</th>{<th className="px-4 py-2.5 font-medium">Wholesale price</th>}{seeCost && <th className="px-4 py-2.5 text-right font-medium">Margin (excl. VAT)</th>}<th className="px-4 py-2.5 font-medium">Hidden</th></tr></thead>
+            <thead className="text-xs text-muted"><tr><th className="px-4 py-2.5 font-medium">Branch</th><th className="px-4 py-2.5 font-medium">Retail price</th>{wholesaleOn && <th className="px-4 py-2.5 font-medium">Wholesale price</th>}{seeCost && <th className="px-4 py-2.5 text-right font-medium">Margin (excl. VAT)</th>}<th className="px-4 py-2.5 font-medium">Hidden</th></tr></thead>
             <tbody className="divide-y divide-border">{data.branches.map((r) => {
               const d = draft[r.branch_id] ?? fromRow(r);
               const own = d.price.trim() !== "";
@@ -99,7 +101,7 @@ export function ProductBranchPrices({ productId, fmt, vatRate = 0 }: { productId
                       </div>
                     )}
                   </td>
-                  {<td className="px-4 py-3">
+                  {wholesaleOn && <td className="px-4 py-3">
                     {data.has_variants ? <span className="text-xs text-muted">Per variant</span> : (
                       <div className="flex flex-wrap items-center gap-2">
                         <Input type="number" min={0} step="any" inputMode="decimal" className="w-32 text-right tabular-nums" aria-label={`Wholesale price in ${r.branch_name}`}

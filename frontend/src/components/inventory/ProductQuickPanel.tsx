@@ -16,6 +16,7 @@ import { Field, Input, Select } from "@/components/ui/Form";
 import { Toggle } from "@/components/ui/Toggle";
 import { ProductAvatar } from "@/components/inventory/ProductAvatar";
 import { StockPill } from "@/components/inventory/BranchStock";
+import { useWholesaleEnabled } from "@/lib/wholesale";
 
 type Draft = { name: string; price: string; cost: string; min_stock: string; unit_id: string; wholesale_price: string; wholesale_min_qty: string };
 const draftOf = (p: ApiProduct): Draft => ({ name: p.name, price: String(p.price), cost: String(p.cost), min_stock: String(p.min_stock ?? 0), unit_id: p.unit_id ?? "",
@@ -45,6 +46,7 @@ export function ProductQuickPanel({ product: p, fmt, canEdit, onClose, onEditAll
 }) {
   const [tab, setTab] = useState<(typeof TABS)[number]>("Overview");
   const can = useCan();
+  const wholesaleOn = useWholesaleEnabled();
   const seeCost = useCanSeeCost();
   const total = p.has_variants && p.variants?.length ? p.variants.reduce((n, v) => n + v.stock, 0) : p.stock;
   const [statusLabel, statusClass] = stockStatus(total, p.min_stock ?? 0);
@@ -79,7 +81,7 @@ export function ProductQuickPanel({ product: p, fmt, canEdit, onClose, onEditAll
             {([
               ...(seeCost ? [["Cost price", <span key="c" className="tabular-nums">{fmt(p.cost)}</span>]] : []),
               ["Retail price", <span key="p" className="font-semibold tabular-nums">{fmt(p.price)}</span>],
-              ["Wholesale price", p.wholesale_price != null ? <span key="w" className="font-semibold tabular-nums">{fmt(p.wholesale_price)}{p.wholesale_min_qty ? <span className="font-normal text-muted"> · min {p.wholesale_min_qty}</span> : null}</span> : <span key="w" className="text-muted">Not sold at wholesale</span>],
+              ...(wholesaleOn ? [["Wholesale price", p.wholesale_price != null ? <span key="w" className="font-semibold tabular-nums">{fmt(p.wholesale_price)}{p.wholesale_min_qty ? <span className="font-normal text-muted"> · min {p.wholesale_min_qty}</span> : null}</span> : <span key="w" className="text-muted">Not sold at wholesale</span>]] : []),
               ...(seeCost ? [["Margin", margin == null ? "—" : <span key="m" className={`font-semibold tabular-nums ${margin < 0 ? "text-(--error)" : "text-(--success)"}`}>{margin}%</span>]] : []),
               ["VAT", p.vat_treatment ? <span key="v" className="pesaa-badge pesaa-badge-neutral">{VAT[p.vat_treatment] ?? p.vat_treatment}</span> : <span key="v" className="pesaa-badge pesaa-badge-warning">Not reviewed</span>],
               ["Category", p.category?.name ? <span key="k" className="pesaa-badge pesaa-badge-neutral">{p.category.name}</span> : "—"],
@@ -128,6 +130,7 @@ function QuickEdit({ product: p, fmt, canEdit }: { product: ApiProduct; fmt: (n:
   const [draft, setDraft] = useState<Draft>(() => draftOf(p));
   const seeCost = useCanSeeCost();  // without it the cost is neither shown nor changed here
   const changeCost = useCanChangeCost();  // "Change cost prices": only then is it a box to edit
+  const wholesaleOn = useWholesaleEnabled();
   const [error, setError] = useState("");
   const [saved, setSaved] = useState(false);
 
@@ -168,7 +171,7 @@ function QuickEdit({ product: p, fmt, canEdit }: { product: ApiProduct; fmt: (n:
           {changeCost ? <Field label="Cost price"><Input type="number" min={0} step="any" inputMode="decimal" className="text-right tabular-nums" value={draft.cost} onChange={set("cost")} /></Field>
             : seeCost && <div><p className="text-xs font-medium text-muted">Cost price</p><p className="mt-2 text-sm tabular-nums">{fmt(p.cost)}</p></div>}
         </div>
-        {!p.has_variants && <div className="grid grid-cols-2 gap-3">
+        {wholesaleOn && !p.has_variants && <div className="grid grid-cols-2 gap-3">
           <Field label="Wholesale price" hint="Empty = not sold at wholesale"><Input type="number" min={0} step="any" inputMode="decimal" className="text-right tabular-nums" value={draft.wholesale_price} placeholder="—" onChange={set("wholesale_price")} /></Field>
           <Field label="Wholesale minimum" hint="Least quantity at that price"><Input type="number" min={0} step="any" inputMode="decimal" className="text-right tabular-nums" value={draft.wholesale_min_qty} placeholder="No minimum" disabled={!draft.wholesale_price.trim()} onChange={set("wholesale_min_qty")} /></Field>
         </div>}
@@ -294,6 +297,7 @@ function Branches({ product: p, fmt, total, stockLabel, mode }: { product: ApiPr
   const stock = useProductStockByBranch(p.id, { enabled: mode === "stock" });
   const status = useBranchPricingStatus();
   const pricingOn = !!status.data?.enabled && !!status.data.can_manage;
+  const wholesaleOn = useWholesaleEnabled();
   const prices = useProductBranches(p.id, { enabled: pricingOn && mode === "prices" });
   const save = useUpdateProductBranches();
   const [draft, setDraft] = useState<BranchDraft>({});
@@ -355,7 +359,7 @@ function Branches({ product: p, fmt, total, stockLabel, mode }: { product: ApiPr
               : <Input type="number" min={0} step="any" inputMode="decimal" aria-label={`Price in ${ps.branch_name}`} placeholder={String(defaultPrice)}
                   className="h-8 w-24 shrink-0 px-2 text-right text-sm tabular-nums" value={d.price} disabled={!ps.editable || !d.is_available} onChange={(e) => set(ps, { price: e.target.value })} />}
             <Toggle checked={d.is_available} onChange={(on) => set(ps, { is_available: on })} disabled={!ps.editable} size="sm" label={`${d.is_available ? "Sold" : "Not sold"} in ${ps.branch_name}`} />
-            {!p.has_variants && prices.data && <Input type="number" min={0} step="any" inputMode="decimal" aria-label={`Wholesale price in ${ps.branch_name}`}
+            {wholesaleOn && !p.has_variants && prices.data && <Input type="number" min={0} step="any" inputMode="decimal" aria-label={`Wholesale price in ${ps.branch_name}`}
               placeholder={prices.data.default_wholesale_price != null ? `${prices.data.default_wholesale_price} whl` : "Whl"} title="Wholesale price in this branch (empty = the product's)" className="h-8 w-24 shrink-0 px-2 text-right text-sm tabular-nums"
               value={d.wholesale} disabled={!ps.editable || !d.is_available} onChange={(e) => set(ps, { wholesale: e.target.value })} />}
           </li>;

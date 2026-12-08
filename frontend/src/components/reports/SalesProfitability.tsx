@@ -12,6 +12,7 @@ import { fmtMoney } from "@/lib/config";
 import { periodLabel } from "@/lib/period";
 import { useReportFilters } from "@/lib/reportFilters";
 import { cn } from "@/lib/utils";
+import { useWholesaleEnabled } from "@/lib/wholesale";
 import { Skeleton } from "@/components/ui/LoadState";
 
 const DIMENSIONS: { key: SalesDimension; label: string; column: string }[] = [
@@ -24,6 +25,7 @@ const DIMENSIONS: { key: SalesDimension; label: string; column: string }[] = [
 export function SalesProfitability() {
   const { filters, range, update } = useReportFilters();
   const { currencySymbol } = useAppConfig();
+  const wholesaleOn = useWholesaleEnabled();  // the retail vs wholesale split only where Pesaa switched wholesale on
   const [dimension, setDimension] = useState<SalesDimension>("product");
   const q = useSalesBreakdown({ from: range.from, to: range.to, branch: filters.branch }, dimension);
   const money = (n: number | null | undefined) => (n === null || n === undefined ? "—" : fmtMoney(n, currencySymbol));
@@ -52,7 +54,7 @@ export function SalesProfitability() {
           </div>
           <Section title={`Sales by ${col.column.toLowerCase()} · ${periodLabel(filters.period)}`}>
             <div role="tablist" aria-label="Group sales by" className="no-scrollbar mb-3 flex gap-1 overflow-x-auto">
-              {DIMENSIONS.map((x) => <button key={x.key} role="tab" aria-selected={dimension === x.key} onClick={() => setDimension(x.key)} className={cn("whitespace-nowrap rounded-full border px-3 py-1.5 text-[12px] font-semibold focus-visible:outline-2 focus-visible:outline-accent", dimension === x.key ? "border-accent bg-accent/10 text-accent" : "border-border text-muted hover:text-foreground")}>{x.label}</button>)}
+              {DIMENSIONS.filter((x) => wholesaleOn || x.key !== "channel").map((x) => <button key={x.key} role="tab" aria-selected={dimension === x.key} onClick={() => setDimension(x.key)} className={cn("whitespace-nowrap rounded-full border px-3 py-1.5 text-[12px] font-semibold focus-visible:outline-2 focus-visible:outline-accent", dimension === x.key ? "border-accent bg-accent/10 text-accent" : "border-border text-muted hover:text-foreground")}>{x.label}</button>)}
             </div>
             {d.rows.length === 0 ? <p className="py-10 text-center text-sm text-muted">No sales in this period.</p> : (
               <TableScroll mobileLayout="cards" label="Sales and profit"><table className="w-full min-w-[640px] text-left text-sm">

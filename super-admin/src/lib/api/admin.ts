@@ -32,6 +32,8 @@ export interface AdminTenant {
   branch_pricing?: boolean;
   /** Whether the business's owner may switch branch prices on and off themselves (default true). */
   branch_pricing_self_service?: boolean;
+  /** Pesaa-only switch: selling at wholesale (wholesale prices, the POS Retail/Wholesale switch). Off by default. */
+  wholesale?: boolean;
   logo_url: string | null;
   website: string | null;
   phone: string | null;

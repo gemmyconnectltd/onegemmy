@@ -208,6 +208,16 @@ function TenantDetailPageInner() {
     });
   };
 
+  const toggleWholesale = () => {
+    if (!tenant) return;
+    const next = !tenant.wholesale;
+    setNotice(null);
+    updateTenant.mutate({ id, data: { wholesale: next } }, {
+      onSuccess: () => setNotice({ kind: "success", text: `Wholesale ${next ? "switched on" : "switched off"} for ${tenant.name}. ${next ? "They now see wholesale prices, the POS Retail/Wholesale switch and wholesale customers." : "Wholesale is hidden everywhere and the POS sells at retail only; saved wholesale prices and past orders are kept."}` }),
+      onError: () => setNotice({ kind: "error", text: "Wholesale could not be changed. Try again." }),
+    });
+  };
+
   const toggleBranchPricingSelfService = () => {
     if (!tenant) return;
     const next = !(tenant.branch_pricing_self_service ?? true);
@@ -328,6 +338,10 @@ function TenantDetailPageInner() {
       <div className="flex items-center gap-2 rounded-xl border border-border bg-surface px-3 py-2" title="Different selling prices per branch, and hiding products in branches that don't sell them">
         <Toggle checked={tenant.branch_pricing ?? false} onChange={toggleBranchPricing} disabled={updateTenant.isPending} size="sm" label={tenant.branch_pricing ? `Switch off branch prices for ${tenant.name}` : `Switch on branch prices for ${tenant.name}`} />
         <span className="text-sm font-medium text-foreground">Branch prices {tenant.branch_pricing ? "on" : "off"}</span>
+      </div>
+      <div className="flex items-center gap-2 rounded-xl border border-border bg-surface px-3 py-2" title="Selling at wholesale: wholesale prices, the POS Retail/Wholesale switch, wholesale customers and the sales split by channel">
+        <Toggle checked={tenant.wholesale ?? false} onChange={toggleWholesale} disabled={updateTenant.isPending} size="sm" label={tenant.wholesale ? `Switch off wholesale for ${tenant.name}` : `Switch on wholesale for ${tenant.name}`} />
+        <span className="text-sm font-medium text-foreground">Wholesale {tenant.wholesale ? "on" : "off"}</span>
       </div>
       <div className="flex items-center gap-2 rounded-xl border border-border bg-surface px-3 py-2" title="Whether the business owner may switch branch prices on and off themselves in Business Settings">
         <Toggle checked={tenant.branch_pricing_self_service ?? true} onChange={toggleBranchPricingSelfService} disabled={updateTenant.isPending} size="sm" label={(tenant.branch_pricing_self_service ?? true) ? `Stop ${tenant.name} managing branch prices` : `Allow ${tenant.name} to manage branch prices`} />

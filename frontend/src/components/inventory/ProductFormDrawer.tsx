@@ -11,6 +11,7 @@ import { Toggle } from "@/components/ui/Toggle";
 import { PRODUCT_VAT_OPTIONS, type ProductVatTreatment, type ApiBranchSetting, type BranchSettingInput } from "@/lib/api/inventory";
 import { resolveUploadUrl } from "@/lib/api/client";
 import { useCanChangeCost } from "@/lib/costVisibility";
+import { useWholesaleEnabled } from "@/lib/wholesale";
 import { useStockPlaces, applyStockChange, type StockPlace } from "./RestockDrawer";
 
 /** Neighbouring branches alternate tints so each branch's warehouses read as one group. Only brand and neutral tints:
@@ -183,6 +184,7 @@ function SingleForm({ initial, onClose, onSubmit, color, stockNote, minStockLabe
   const branchOrder = [...new Set(stockQ.places.map((p) => p.branchId ?? ""))];
 
   // Prices by branch: only for an existing product, with branch prices on and the right to change them.
+  const wholesaleOn = useWholesaleEnabled();  // wholesale fields only where Pesaa switched wholesale on
   const pricing = useBranchPricingStatus({ enabled: !!productId });
   const byBranch = !!productId && !!pricing.data?.enabled && !!pricing.data?.can_manage;
   const branchesQ = useProductBranches(productId, { enabled: byBranch });
@@ -366,27 +368,27 @@ function SingleForm({ initial, onClose, onSubmit, color, stockNote, minStockLabe
             <Input type="number" min="0" value={form.price} onChange={(e) => set("price", e.target.value)} placeholder="0" className="font-mono" />
           </Field>
         </div>
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+        {wholesaleOn && <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <Field label="Wholesale price" hint={byBranch ? "Default for branches without their own. Set per branch below" : "Leave empty if it isn't sold at wholesale"}>
             <Input type="number" min="0" value={form.wholesalePrice} onChange={(e) => set("wholesalePrice", e.target.value)} placeholder="Not sold at wholesale" className="font-mono" />
           </Field>
           <Field label="Wholesale minimum quantity" hint="The least a wholesale customer buys at that price">
             <Input type="number" min="0" step="any" value={form.wholesaleMinQty} onChange={(e) => set("wholesaleMinQty", e.target.value)} placeholder="No minimum" className="font-mono" disabled={!byBranch && !form.wholesalePrice} />
           </Field>
-        </div>
+        </div>}
         {byBranch && (
           <fieldset className="space-y-2">
             <legend className="text-sm font-medium text-foreground">Prices by branch</legend>
-            <p className="text-xs text-muted">Retail and wholesale price for each branch. Empty = the price above; with no wholesale price anywhere, that branch doesn&apos;t sell it at wholesale.</p>
+            <p className="text-xs text-muted">{wholesaleOn ? <>Retail and wholesale price for each branch. Empty = the price above; with no wholesale price anywhere, that branch doesn&apos;t sell it at wholesale.</> : "Leave a price empty and that branch sells at the price above."}</p>
             {branchesQ.isLoading ? <p className="text-sm text-muted">Loading branches…</p>
               : branchesQ.error ? <p role="alert" className="text-sm text-red-600">The branch prices could not be loaded.</p>
               : <div className="divide-y divide-border rounded-lg border border-border">{branchRows.map((r) => {
                   const d = branchDraft[r.branch_id] ?? branchFromRow(r);
                   return (
-                    <div key={r.branch_id} className={`grid items-center gap-2 px-3 py-2 grid-cols-2 sm:grid-cols-[minmax(0,1fr)_8rem_8rem_auto]`}>
+                    <div key={r.branch_id} className={`grid items-center gap-2 px-3 py-2 ${wholesaleOn ? "grid-cols-2 sm:grid-cols-[minmax(0,1fr)_8rem_8rem_auto]" : "grid-cols-2 sm:grid-cols-[minmax(0,1fr)_8rem_auto]"}`}>
                       <p className="col-span-2 truncate text-sm font-medium text-foreground sm:col-span-1">{r.branch_name}{r.is_main && <span className="ml-1.5 text-xs font-normal text-muted">Main</span>}</p>
                       <Input type="number" min="0" aria-label={`Retail price in ${r.branch_name}`} value={d.price} onChange={(e) => setBranch(r, { price: e.target.value })} placeholder={form.price || "Default"} disabled={!r.editable} className="font-mono" />
-                      <Input type="number" min="0" aria-label={`Wholesale price in ${r.branch_name}`} value={d.wholesale} onChange={(e) => setBranch(r, { wholesale: e.target.value })} placeholder={form.wholesalePrice || "Wholesale"} disabled={!r.editable} className="font-mono" />
+                      {wholesaleOn && <Input type="number" min="0" aria-label={`Wholesale price in ${r.branch_name}`} value={d.wholesale} onChange={(e) => setBranch(r, { wholesale: e.target.value })} placeholder={form.wholesalePrice || "Wholesale"} disabled={!r.editable} className="font-mono" />}
                       <label className="flex items-center gap-2 text-xs text-muted">
                         <Toggle checked={d.is_available} onChange={(on) => setBranch(r, { is_available: on })} disabled={!r.editable} size="sm" label={`Sold in ${r.branch_name}`} />Sold
                       </label>

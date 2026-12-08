@@ -19,8 +19,9 @@ def sale(product, qty, price, channel="retail", customer=None, variant=None):
                        items=[OrderItemCreate(product_id=product.id, variant_id=variant.id if variant else None, product_name=product.name, unit_price=price, quantity=qty)])
 
 
-async def world(db):
+async def world(db, wholesale=True):
     s = await setup(db)
+    s.t.wholesale = wholesale  # Pesaa's per-business switch; off by default
     eggs = Product(tenant_id=s.t.id, name="QA-Eggs tray", sku=f"QA-E-{uuid.uuid4().hex[:6]}", price=4500, cost=3000, stock=200,
                    wholesale_price=4000, wholesale_min_qty=10)
     shop = Customer(tenant_id=s.t.id, name="QA-Shop", customer_type="wholesale")
@@ -40,15 +41,26 @@ async def test_both_channels_share_one_stock_and_each_has_its_price(db):
     assert float(eggs.stock) == 175  # 200 − 5 − 20: one physical stock
 
 
-async def test_wholesale_rules_are_enforced_on_the_server(db):
+async def test_wholesale_only_changes_the_price(db):
     s, eggs, shop, walkin = await world(db)
-    for bad, why in ((sale(eggs, 20, 4000, "wholesale"), "needs a wholesale customer"),
-                     (sale(eggs, 20, 4000, "wholesale", walkin), "isn't a wholesale customer"),
-                     (sale(eggs, 9, 4000, "wholesale", shop), "wholesale minimum is 10")):
-        with pytest.raises(ValidationError, match=why):
-            await order_service.create_order(db, s.t.id, s.owner.id, bad, active_branch_id=s.kigali.id)
-    with pytest.raises(ValidationError, match="has no wholesale price"):
-        await order_service.create_order(db, s.t.id, s.owner.id, sale(s.paper, 20, 5000, "wholesale", shop), active_branch_id=s.kigali.id)
+    # Any customer, of any type, or none at all, may buy at wholesale.
+    for who in (None, walkin, shop):
+        done = await order_service.create_order(db, s.t.id, s.owner.id, sale(eggs, 10, 1, "wholesale", who).model_copy(update={"amount_paid": 40000}), active_branch_id=s.kigali.id)
+        assert float(done.items[0].unit_price) == 4000
+    # The minimum quantity still applies to the wholesale price.
+    with pytest.raises(ValidationError, match="wholesale minimum is 10"):
+        await order_service.create_order(db, s.t.id, s.owner.id, sale(eggs, 9, 4000, "wholesale", shop), active_branch_id=s.kigali.id)
+    # A product with no wholesale price sells at its retail price.
+    done = await order_service.create_order(db, s.t.id, s.owner.id, sale(s.paper, 2, 5000, "wholesale", shop), active_branch_id=s.kigali.id)
+    assert float(done.items[0].unit_price) == 5000
+
+
+async def test_wholesale_is_refused_until_pesaa_switches_it_on(db):
+    s, eggs, shop, _ = await world(db, wholesale=False)
+    with pytest.raises(ValidationError, match="Wholesale isn't switched on"):
+        await order_service.create_order(db, s.t.id, s.owner.id, sale(eggs, 20, 4000, "wholesale", shop).model_copy(update={"amount_paid": 80000}), active_branch_id=s.kigali.id)
+    # Retail still sells as always.
+    await order_service.create_order(db, s.t.id, s.owner.id, sale(eggs, 1, 4500), active_branch_id=s.kigali.id)
 
 
 async def test_a_variant_wholesale_price_wins_over_the_product_one(db):
@@ -116,6 +128,6 @@ async def test_a_branch_can_sell_at_wholesale_with_no_product_wide_wholesale_pri
     await db.flush()
     done = await order_service.create_order(db, s.t.id, s.owner.id, sale(s.paper, 2, float(wholesale), "wholesale", shop), active_branch_id=s.huye.id)
     assert float(done.items[0].unit_price) == float(wholesale)
-    # Kigali has no wholesale price for it: not sold at wholesale there.
-    with pytest.raises(ValidationError, match="no wholesale price"):
-        await order_service.create_order(db, s.t.id, s.owner.id, sale(s.paper, 2, float(wholesale), "wholesale", shop), active_branch_id=s.kigali.id)
+    # Kigali has no wholesale price for it: a wholesale sale there charges the retail price.
+    there = await order_service.create_order(db, s.t.id, s.owner.id, sale(s.paper, 2, 5000, "wholesale", shop), active_branch_id=s.kigali.id)
+    assert float(there.items[0].unit_price) == 5000

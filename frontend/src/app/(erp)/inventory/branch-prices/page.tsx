@@ -17,6 +17,7 @@ import { StatCard } from "@/components/ui/StatCard";
 import { TableScroll } from "@/components/ui/TableScroll";
 import { TableState } from "@/components/ui/TableState";
 import { Toggle } from "@/components/ui/Toggle";
+import { useWholesaleEnabled } from "@/lib/wholesale";
 import { useBranchPrices, useBranchPricingStatus, useBulkBranchPrices, useCategories, useUpdateBranchPrices, useUpdateVariantBranches } from "@/lib/api/hooks";
 import type { ApiBranchPriceRow, BranchPriceShow, BranchSettingInput, VariantBranchInput } from "@/lib/api";
 import { useAppConfig } from "@/lib/appConfig";
@@ -41,6 +42,7 @@ function PriceCell({ cell, fallback, wholesaleFallback, label, locked, dirty, on
 }) {
   const custom = cell.is_available && cell.price.trim() !== "" && priceOf(cell.price) !== fallback;
   const customW = cell.wholesale.trim() !== "" && priceOf(cell.wholesale) !== (wholesaleFallback ?? null);
+  const wholesaleOn = useWholesaleEnabled();
   return (
     <div className="min-w-[168px]">
       <div className="flex items-center gap-2">
@@ -49,13 +51,13 @@ function PriceCell({ cell, fallback, wholesaleFallback, label, locked, dirty, on
           disabled={locked || !cell.is_available} onChange={(e) => onChange({ price: e.target.value })} />
         <Toggle checked={cell.is_available} onChange={(on) => onChange({ is_available: on })} disabled={locked} size="sm" label={`Sell ${label}`} />
       </div>
-      <div className="mt-1 flex items-center gap-1.5">
+      {wholesaleOn && <div className="mt-1 flex items-center gap-1.5">
         <span className="w-6 text-[10px] font-semibold uppercase text-muted" title="Wholesale price">Whl</span>
         <Input type="number" min={0} step="any" inputMode="decimal" aria-label={`Wholesale price ${label}`} placeholder={wholesaleFallback != null ? String(wholesaleFallback) : "None"} value={cell.wholesale}
           className={cn("h-8 w-[5.5rem] text-right text-xs tabular-nums", customW && "border-accent/50 font-semibold")}
           disabled={locked || !cell.is_available} onChange={(e) => onChange({ wholesale: e.target.value })} />
         {customW && !locked && <button type="button" onClick={() => onChange({ wholesale: "" })} className="text-muted hover:text-accent" title="Back to the default wholesale price"><RotateCcw size={11} aria-hidden /></button>}
-      </div>
+      </div>}
       <p className="mt-1 flex items-center gap-1.5 text-[11px]">
         {!cell.is_available ? <span className="pesaa-badge pesaa-badge-neutral">Unavailable</span>
           : custom ? <><span className="pesaa-badge pesaa-badge-success">Custom</span>
@@ -74,6 +76,7 @@ export default function BranchPricesPage() {
   const { currencySymbol } = useAppConfig();
   const fmt = (n: number) => fmtMoney(n, currencySymbol);
   const status = useBranchPricingStatus();
+  const wholesaleOn = useWholesaleEnabled();
   const allowed = status.data?.enabled && status.data.can_manage;
   useEffect(() => { if (status.data && !allowed) router.replace("/inventory"); }, [status.data, allowed, router]);
   const [page, setPage] = useState(1);
@@ -210,7 +213,7 @@ export default function BranchPricesPage() {
                     onChange={(e) => setPickedProducts((s) => { const next = new Set(s); rows.forEach((r) => (e.target.checked ? next.add(r.id) : next.delete(r.id))); return next; })} /></th>
                   <th scope="col" className="sticky left-0 z-10 bg-card text-left">Product</th>
                   <th scope="col" className="text-left">Category</th>
-                  <th scope="col" className="text-right">Default<span className="block text-[11px] font-normal normal-case text-muted">Retail · wholesale</span></th>
+                  <th scope="col" className="text-right">Default{wholesaleOn && <span className="block text-[11px] font-normal normal-case text-muted">Retail · wholesale</span>}</th>
                   {branches.map((b) => <th key={b.id} scope="col" className="text-left">
                     <span className="block truncate">{b.name}</span>
                     <span className="block text-[11px] font-normal normal-case text-muted">{[b.is_main ? "Main" : "", !b.editable ? "View only" : ""].filter(Boolean).join(" · ") || " "}</span>
@@ -236,7 +239,7 @@ export default function BranchPricesPage() {
                           </div>
                         </td>
                         <td className="text-muted">{row.category ?? "—"}</td>
-                        <td className="text-right tabular-nums">{row.has_variants ? <span className="text-xs text-muted">Per variant</span> : <>{fmt(row.default_price)}{row.default_wholesale_price != null && <span className="block text-xs text-muted">{fmt(row.default_wholesale_price)}</span>}</>}</td>
+                        <td className="text-right tabular-nums">{row.has_variants ? <span className="text-xs text-muted">Per variant</span> : <>{fmt(row.default_price)}{wholesaleOn && row.default_wholesale_price != null && <span className="block text-xs text-muted">{fmt(row.default_wholesale_price)}</span>}</>}</td>
                         {branches.map((b) => {
                           const c = cellOf(row.id, null, row.branches, b.id);
                           if (!row.has_variants) return <td key={b.id}><PriceCell cell={c} fallback={row.default_price} wholesaleFallback={row.default_wholesale_price} label={`${row.name} in ${b.name}`} locked={!b.editable}
@@ -272,7 +275,7 @@ export default function BranchPricesPage() {
                             </div>
                           </td>
                           <td className="text-xs text-muted">{Object.entries(v.attributes).filter(([, x]) => x).map(([k, x]) => `${k}: ${x}`).join(" · ") || "—"}</td>
-                          <td className="text-right tabular-nums">{fmt(v.price)}{v.wholesale_price != null && <span className="block text-xs text-muted">{fmt(v.wholesale_price)}</span>}</td>
+                          <td className="text-right tabular-nums">{fmt(v.price)}{wholesaleOn && v.wholesale_price != null && <span className="block text-xs text-muted">{fmt(v.wholesale_price)}</span>}</td>
                           {branches.map((b) => {
                             const productOff = !cellOf(row.id, null, row.branches, b.id).is_available;
                             if (productOff) return <td key={b.id}><span className="pesaa-badge pesaa-badge-neutral">Unavailable</span><span className="mt-1 block text-[11px] text-muted">Product hidden here</span></td>;

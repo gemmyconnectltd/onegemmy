@@ -10,6 +10,7 @@ import { Toggle } from "@/components/ui/Toggle";
 import { useUpdateVariantBranches, useVariantBranches } from "@/lib/api/hooks";
 import type { ApiVariantBranches, VariantBranchInput } from "@/lib/api";
 import { useCanSeeCost } from "@/lib/costVisibility";
+import { useWholesaleEnabled } from "@/lib/wholesale";
 import { askConfirm, toast } from "@/lib/feedback";
 import { cn } from "@/lib/utils";
 
@@ -27,6 +28,7 @@ export function VariantBranchMatrix({ productId, fmt }: { productId: string; fmt
   const q = useVariantBranches(productId);
   const save = useUpdateVariantBranches();
   const seeCost = useCanSeeCost();
+  const wholesaleOn = useWholesaleEnabled();
   const [edits, setEdits] = useState<Record<string, Edit>>({});
   const [only, setOnly] = useState("");
   const [problem, setProblem] = useState("");
@@ -120,7 +122,7 @@ export function VariantBranchMatrix({ productId, fmt }: { productId: string; fmt
                 <p className="font-semibold text-foreground">{v.label}{!v.is_active && <span className="ml-2 pesaa-badge pesaa-badge-neutral">Inactive</span>}</p>
                 <p className="font-mono text-xs text-muted">{v.sku ?? "No SKU"}{!data.branch_stock ? ` · ${v.stock.toLocaleString()} in stock` : ""}</p>
               </td>
-              <td className="text-right tabular-nums"><span className="font-semibold">{fmt(v.price)}</span>{v.wholesale_price != null && <span className="block text-xs text-muted">Wholesale {fmt(v.wholesale_price)}</span>}{seeCost && v.cost != null && <span className="block text-xs text-muted">Cost {fmt(v.cost)}</span>}</td>
+              <td className="text-right tabular-nums"><span className="font-semibold">{fmt(v.price)}</span>{wholesaleOn && v.wholesale_price != null && <span className="block text-xs text-muted">Wholesale {fmt(v.wholesale_price)}</span>}{seeCost && v.cost != null && <span className="block text-xs text-muted">Cost {fmt(v.cost)}</span>}</td>
               {branches.map((b) => {
                 const c = cellOf(v, b.id);
                 const e = edits[key(v.id, b.id)];
@@ -138,11 +140,11 @@ export function VariantBranchMatrix({ productId, fmt }: { productId: string; fmt
                       <Toggle checked={c.is_available && !b.product_hidden} onChange={(on) => edit(v, b.id, { is_available: on })} disabled={locked} size="sm"
                         label={`Sell ${v.label} in ${b.name}`} />
                     </div>
-                    <div className="mt-1 flex items-center gap-1.5">
+                    {wholesaleOn && <div className="mt-1 flex items-center gap-1.5">
                       <span className="w-6 text-[10px] font-semibold uppercase text-muted" title="Wholesale price">Whl</span>
                       <Input type="number" min={0} step="any" inputMode="decimal" aria-label={`${v.label} wholesale price in ${b.name}`} placeholder={v.wholesale_price != null ? String(v.wholesale_price) : "None"}
                         className="h-8 w-[5.5rem] text-right text-xs tabular-nums" value={c.wholesale} disabled={locked || !c.is_available} onChange={(ev) => edit(v, b.id, { wholesale: ev.target.value })} />
-                    </div>
+                    </div>}
                     <p className="mt-1 text-[11px] text-muted">
                       {b.product_hidden ? "Hidden with the product" : !c.is_available ? "Not sold here" : own ? <span className="font-semibold text-accent">Branch price</span> : "Own price"}
                       {stock != null && <> · <span className={cn("tabular-nums", stock <= 0 && "text-(--warning)")}>{stock.toLocaleString()} in stock</span></>}

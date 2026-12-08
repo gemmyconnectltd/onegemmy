@@ -37,6 +37,7 @@ import { useDebouncedValue } from "@/lib/useDebouncedValue";
 import { TableState } from "@/components/ui/TableState";
 import { Refreshing } from "@/components/ui/LoadState";
 import { isRefreshing } from "@/lib/loadState";
+import { useWholesaleEnabled } from "@/lib/wholesale";
 
 const CUSTOMER_CSV_HEADERS = ["name", "email", "phone", "address", "customerType"];
 
@@ -95,6 +96,7 @@ function typeBadge(type: string) {
 
 export default function CustomersPage() {
   const { hasPermission } = useAuth();
+  const wholesaleOn = useWholesaleEnabled();  // the Wholesale customer type only where Pesaa switched wholesale on
   const { currency, currencySymbol, brandColor } = useAppConfig();
   const COLOR = brandColor;
   const fmt = (v: number) => fmtMoney(v, currencySymbol);
@@ -327,7 +329,7 @@ export default function CustomersPage() {
             className="flex-1 text-[13px] outline-none bg-transparent text-foreground placeholder:text-muted" />
         </div>
         <div className="flex items-center gap-1 bg-surface border border-border rounded-xl p-1">
-          {["All", ...TYPE_OPTS].map((t) => (
+          {["All", ...TYPE_OPTS.filter((t) => wholesaleOn || t !== "wholesale")].map((t) => (
             <button key={t} onClick={() => onTypeFilterChange(t)}
               className={`px-3 py-1.5 text-[12px] font-semibold rounded-lg transition-colors capitalize ${typeFilter === t ? "text-white" : "text-foreground/50 hover:text-foreground"}`}
               style={typeFilter === t ? { backgroundColor: COLOR } : undefined}>
@@ -605,7 +607,7 @@ export default function CustomersPage() {
             </Field></FormRow>
             <Field label="Customer type">
               <Select value={form.customer_type} onChange={(e) => setForm((f) => ({ ...f, customer_type: e.target.value }))}>
-                {TYPE_OPTS.map((t) => <option key={t} value={t}>{t.charAt(0).toUpperCase() + t.slice(1)}</option>)}
+                {TYPE_OPTS.filter((t) => wholesaleOn || t !== "wholesale" || form.customer_type === t).map((t) => <option key={t} value={t}>{t.charAt(0).toUpperCase() + t.slice(1)}</option>)}
               </Select>
             </Field>
             <Field label="Status">

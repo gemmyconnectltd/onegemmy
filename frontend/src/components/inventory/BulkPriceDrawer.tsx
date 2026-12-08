@@ -8,6 +8,7 @@ import { TableScroll } from "@/components/ui/TableScroll";
 import { useBulkBranchPrices } from "@/lib/api/hooks";
 import type { BulkPriceAction, BulkPriceResult } from "@/lib/api";
 import { toast } from "@/lib/feedback";
+import { useWholesaleEnabled } from "@/lib/wholesale";
 import { cn } from "@/lib/utils";
 
 const ACTIONS: { value: BulkPriceAction; label: string; unit?: "money" | "%" }[] = [
@@ -34,6 +35,7 @@ export function BulkPriceDrawer({ open, onClose, productIds, variantIds, branche
   const editable = branches.filter((b) => b.editable);
   const [picked, setPicked] = useState<string[]>(() => editable.map((b) => b.id));
   const [action, setAction] = useState<BulkPriceAction>("set");
+  const wholesaleOn = useWholesaleEnabled();  // the wholesale price list only where Pesaa switched wholesale on
   const [channel, setChannel] = useState<"retail" | "wholesale">("retail");
   const [value, setValue] = useState("");
   const [preview, setPreview] = useState<BulkPriceResult | null>(null);
@@ -83,9 +85,9 @@ export function BulkPriceDrawer({ open, onClose, productIds, variantIds, branche
             ))}
           </div>
         </fieldset>
-        <div className="grid gap-3 sm:grid-cols-3">
-          <Field label="Price list"><Select value={channel} onChange={(e) => { reset(); setChannel(e.target.value as "retail" | "wholesale"); }}>
-            <option value="retail">Retail prices</option><option value="wholesale">Wholesale prices</option></Select></Field>
+        <div className={cn("grid gap-3", wholesaleOn ? "sm:grid-cols-3" : "sm:grid-cols-2")}>
+          {wholesaleOn && <Field label="Price list"><Select value={channel} onChange={(e) => { reset(); setChannel(e.target.value as "retail" | "wholesale"); }}>
+            <option value="retail">Retail prices</option><option value="wholesale">Wholesale prices</option></Select></Field>}
           <Field label="Change"><Select value={action} onChange={(e) => { reset(); setAction(e.target.value as BulkPriceAction); }}>{ACTIONS.map((a) => <option key={a.value} value={a.value}>{a.label}</option>)}</Select></Field>
           {unit && <Field label={unit === "%" ? "Percentage" : "Amount"}><Input type="number" min={0} step="any" inputMode="decimal" className="text-right tabular-nums" value={value}
             onChange={(e) => { reset(); setValue(e.target.value); }} placeholder={unit === "%" ? "e.g. 10" : "e.g. 2500"} /></Field>}

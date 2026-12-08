@@ -31,6 +31,7 @@ import { QuotationDetails } from "@/components/sales/QuotationDetails";
 import type { ApiProduct } from "@/lib/api";
 import { usePageTitle } from "@/lib/pageTitles";
 import { askConfirm } from "@/lib/feedback";
+import { useWholesaleEnabled } from "@/lib/wholesale";
 
 function apiToProduct(p: ApiProduct): Product {
   return {
@@ -123,6 +124,7 @@ export default function POSPage() {
   const [customerName, setCustomerName] = useState("");
   const [customerId, setCustomerId] = useState<string | null>(null);
   // Retail or wholesale: one catalogue and one stock, two price lists. The server checks the customer and minimums again.
+  const wholesaleOn = useWholesaleEnabled();  // Pesaa switches wholesale on per business; off = retail only
   const [channel, setChannel] = useState<"retail" | "wholesale">("retail");
   useEffect(() => {
     const wanted = presetCustomer.current;
@@ -190,14 +192,13 @@ export default function POSPage() {
             (p.barcode ?? "").toLowerCase().includes(search.toLowerCase()) ||
             (p.variants ?? []).some(variant => ((variant.sku ?? "").toLowerCase().includes(search.toLowerCase()) || (variant.barcode ?? "").toLowerCase().includes(search.toLowerCase()))))
       )
-      // Wholesale: the cards show wholesale prices, and only products sold at wholesale are listed.
-      .flatMap((p) => channel === "retail" ? [p] : p.wholesale_price == null && !(p.variants ?? []).some((v) => v.wholesale_price != null) ? []
-        : [{ ...p, price: Number(p.wholesale_price ?? p.price), variants: p.variants?.filter((v) => v.wholesale_price != null || p.wholesale_price != null).map((v) => ({ ...v, price: Number(v.wholesale_price ?? p.wholesale_price) })) }]),
+      // Wholesale: every product stays listed; only the price changes (its wholesale price, else its retail price).
+      .map((p) => channel === "retail" ? p
+        : { ...p, price: Number(p.wholesale_price ?? p.price), variants: p.variants?.map((v) => ({ ...v, price: Number(v.wholesale_price ?? p.wholesale_price ?? v.price) })) }),
     [products, category, search, channel]
   );
 
   // ── sales channel ────────────────────────────────────────────────────────
-  const wholesaleCustomer = (id: string | null) => ["wholesale", "distributor", "reseller"].includes(String(customers.find((c) => c.id === id)?.customer_type ?? "").toLowerCase());
   const switchChannel = async (next: "retail" | "wholesale") => {
     if (next === channel || saleInFlight.current) return;
     if (cart.length) {
@@ -205,13 +206,12 @@ export default function POSPage() {
       const repriced = cart.map((item) => {
         const p = products.find((x) => x.id === item.product_id);
         const v = item.variant_id ? p?.variants?.find((x) => x.id === item.variant_id) : undefined;
-        const price = !p ? null : next === "retail" ? Number(v ? v.price : p.price) : (v?.wholesale_price ?? p.wholesale_price ?? null);
+        // A product with no wholesale price keeps its retail price.
+        const price = !p ? item.price : next === "retail" ? Number(v ? v.price : p.price) : Number(v?.wholesale_price ?? p.wholesale_price ?? (v ? v.price : p.price));
         return { item, price };
       });
-      const missing = repriced.filter((r) => r.price == null).map((r) => r.item.name);
-      if (missing.length) { setSaleError(`Not sold at wholesale: ${missing.join(", ")}. Remove them first, or set a wholesale price.`); return; }
       const ok = await askConfirm({ title: `Switch to ${next === "retail" ? "Retail" : "Wholesale"}?`, confirmLabel: "Switch and reprice",
-        message: `Every item in the cart is repriced at ${next} prices${next === "wholesale" ? " and a wholesale customer is needed" : ""}. Check the new total before charging.` });
+        message: `Every item in the cart is repriced at ${next} prices${next === "wholesale" ? " (retail where a product has no wholesale price)" : ""}. Check the new total before charging.` });
       if (!ok) return;
       setCart(repriced.map(({ item, price }) => ({ ...item, price: Number(price), discount: 0 })));
       setCashGiven("");
@@ -221,11 +221,13 @@ export default function POSPage() {
   };
 
   // ── cart actions ─────────────────────────────────────────────────────────
-  /** The channel's unit price and starting quantity for a product or variant; null when it isn't sold in this channel. */
+  /** The channel's unit price and starting quantity for a product or variant. Wholesale only changes the price: with no
+   *  wholesale price the retail price applies. */
   const channelPrice = (p: Product, v?: Variant): { price: number; minQty: number } | null => {
-    if (channel === "retail") return { price: Number(v ? (pricesByVariant[v.id]?.original_unit_price ?? v.price) : (pricesByProduct[p.id]?.original_unit_price ?? p.price)), minQty: 1 };
+    const retail = { price: Number(v ? (pricesByVariant[v.id]?.original_unit_price ?? v.price) : (pricesByProduct[p.id]?.original_unit_price ?? p.price)), minQty: 1 };
+    if (channel === "retail") return retail;
     const price = v?.wholesale_price ?? p.wholesale_price;
-    if (price == null) return null;
+    if (price == null) return retail;
     return { price: Number(price), minQty: Number(v?.wholesale_min_qty ?? p.wholesale_min_qty ?? 1) || 1 };
   };
   const notWholesale = (name: string) => setSaleError(`${name} has no wholesale price. Set one on the product, or switch to Retail.`);
@@ -432,7 +434,7 @@ export default function POSPage() {
     setDiscountReason(held.discountContext?.discountReason ?? "");
     setApprovalId(held.discountContext?.approvalId);
     setCustomerId(held.customerId ?? null);
-    setChannel(held.channel ?? "retail");
+    setChannel(held.channel === "wholesale" && wholesaleOn ? "wholesale" : "retail");
     setPayment(held.payment ?? "cash");
     setCashGiven(held.cashGiven ?? "");
     setDueDate(held.dueDate ?? "");
@@ -462,10 +464,10 @@ export default function POSPage() {
       return;
     }
     if (channel === "wholesale") {
-      if (!wholesaleCustomer(customerId)) { setReview(null); setSaleError("A wholesale sale needs a wholesale customer (Wholesale, Distributor or Reseller)."); return; }
       const short = cart.find((item) => {
         const p = products.find((x) => x.id === item.product_id);
         const v = item.variant_id ? p?.variants?.find((x) => x.id === item.variant_id) : undefined;
+        if ((v?.wholesale_price ?? p?.wholesale_price) == null) return false;  // sold at retail: no minimum
         const min = Number(v?.wholesale_min_qty ?? p?.wholesale_min_qty ?? 0);
         return min > 0 && item.qty < min;
       });
@@ -554,7 +556,7 @@ export default function POSPage() {
   };
 
   useEffect(() => { holdRef.current = holdSale; });  // F8 always holds the sale as it is now
-  const channelBar = (
+  const channelBar = !wholesaleOn ? null : (
     <div className="flex shrink-0 items-center gap-2 border-b border-border px-3 py-2">
       <div role="radiogroup" aria-label="Sales channel" className="flex flex-1 rounded-lg border border-border bg-surface p-0.5">
         {(["retail", "wholesale"] as const).map((c) => (
@@ -562,7 +564,6 @@ export default function POSPage() {
             className={`flex-1 rounded-md px-3 py-1.5 text-xs font-semibold transition-colors ${channel === c ? "bg-accent text-white" : "text-muted hover:text-foreground"}`}>
             {c === "retail" ? "Retail sale" : "Wholesale sale"}</button>))}
       </div>
-      {channel === "wholesale" && !wholesaleCustomer(customerId) && <span className="text-[11px] font-medium text-(--warning)">Choose a wholesale customer</span>}
     </div>
   );
   const cartPanel = (

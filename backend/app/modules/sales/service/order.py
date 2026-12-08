@@ -776,20 +776,20 @@ async def _refuse_hidden_products(db: AsyncSession, tenant_id: uuid.UUID, branch
     await refuse_hidden_variants(db, tenant_id, branch_id, variant_ids)  # a variant switched off in this branch on its own
 
 
-WHOLESALE_CUSTOMERS = frozenset({"wholesale", "distributor", "reseller"})
+
+
+async def wholesale_enabled(db: AsyncSession, tenant_id: uuid.UUID) -> bool:
+    """Whether Pesaa switched wholesale on for this business (Tenant.wholesale); off by default."""
+    from app.modules.tenants.models import Tenant
+    return bool((await db.execute(select(Tenant.wholesale).where(Tenant.id == tenant_id))).scalar_one_or_none())
 
 
 async def _wholesale_prices(db: AsyncSession, tenant_id: uuid.UUID, data: OrderCreate, currency_code: str, base_ccy: str, fx_rate,
                             branch_id: uuid.UUID | None = None) -> OrderCreate:
-    """Wholesale channel, priced on the server: the customer must be a wholesale customer (wholesale, distributor or reseller),
-    every line is charged its wholesale price (the variant's, else the product's), and below the wholesale minimum quantity
-    the line is refused. A product with no wholesale price is not sold at wholesale (never silently charged at retail).
-    Same stock as retail: only the price differs. Discounts still apply on top."""
-    if not data.customer_id:
-        raise ValidationError("A wholesale sale needs a wholesale customer. Choose the customer first.")
-    customer = await CustomerRepository(db).get_by_id_for_tenant(tenant_id, data.customer_id)
-    if customer is None or (customer.customer_type or "").lower() not in WHOLESALE_CUSTOMERS:
-        raise ValidationError(f"{customer.name if customer else 'This customer'} isn't a wholesale customer. Mark them as Wholesale, Distributor or Reseller, or sell at retail.")
+    """Wholesale channel, priced on the server. Only the price changes: any customer (or none) may buy at wholesale, whatever
+    their type. Each line is charged its wholesale price (this branch's, else the variant's, else the product's); below the
+    wholesale minimum quantity the line is refused. A product with no wholesale price sells at its retail price.
+    Same stock as retail. Discounts still apply on top."""
     product_ids = {i.product_id for i in data.items if i.product_id}
     variant_ids = {i.variant_id for i in data.items if i.variant_id}
     products = {p.id: p for p in (await db.execute(select(Product).where(Product.tenant_id == tenant_id, Product.id.in_(product_ids)))).unique().scalars()} if product_ids else {}
@@ -803,6 +803,7 @@ async def _wholesale_prices(db: AsyncSession, tenant_id: uuid.UUID, data: OrderC
     branch_variant = await variant_branch_wholesale_prices(db, tenant_id, branch_id, set(variants))
     branch_product = await branch_wholesale_prices(db, tenant_id, branch_id, set(products) | {v.product_id for v in variants.values()})
     items = []
+    retail: list[int] = []
     for item in data.items:
         product = products.get(item.product_id) if item.product_id else None
         variant = variants.get(item.variant_id) if item.variant_id else None
@@ -817,7 +818,9 @@ async def _wholesale_prices(db: AsyncSession, tenant_id: uuid.UUID, data: OrderC
                       product.wholesale_price if product is not None else None]
         price = next((c for c in candidates if c is not None), None)
         if price is None:
-            raise ValidationError(f"{name} has no wholesale price. Set one on the product, or sell it at retail.")
+            retail.append(len(items))  # no wholesale price: priced at retail below
+            items.append(item)
+            continue
         minimum = (variant.wholesale_min_qty if variant is not None and variant.wholesale_min_qty is not None else None) \
             or (product.wholesale_min_qty if product is not None else None)
         if minimum is not None and Decimal(str(item.quantity)) < Decimal(str(minimum)):
@@ -826,6 +829,10 @@ async def _wholesale_prices(db: AsyncSession, tenant_id: uuid.UUID, data: OrderC
         if unit * item.quantity < item.discount:
             raise ValidationError(f"The discount on '{name}' is more than its wholesale price")
         items.append(item.model_copy(update={"unit_price": unit, "line_total": round(unit * item.quantity - item.discount, 2)}))
+    if retail:  # the retail price, exactly as a retail sale would charge it (branch prices included)
+        priced = await _server_prices(db, tenant_id, branch_id, data.model_copy(update={"items": [items[i] for i in retail]}), currency_code, base_ccy, fx_rate)
+        for i, line in zip(retail, priced.items, strict=True):
+            items[i] = line
     return data.model_copy(update={"items": items})
 
 
@@ -907,6 +914,8 @@ async def create_order(
     # Branch prices: refuse products hidden in this branch, and price each line on the server (a converted quotation keeps its quoted price).
     sale_branch = await _resolve_order_branch_id(db, tenant_id, active_branch_id, data.branch_id)
     await _refuse_hidden_products(db, tenant_id, sale_branch, data.items)
+    if data.sales_channel == "wholesale" and not await wholesale_enabled(db, tenant_id):
+        raise ValidationError("Wholesale isn't switched on for this business. Sell at retail, or contact Pesaa to switch wholesale on.")
     if not preserve_quotation_prices:
         if data.sales_channel == "wholesale":
             data = await _wholesale_prices(db, tenant_id, data, currency_code, base_ccy, fx_rate, sale_branch)

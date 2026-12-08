@@ -100,6 +100,9 @@ class Tenant(UUIDPKMixin, TimestampMixin, Base):
     # Whether the business's owner may switch branch prices on and off themselves (Business Settings). Pesaa can turn this
     # off; the platform switch above always works.
     branch_pricing_self_service: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True, server_default=true())
+    # Pesaa switches this on for a business that also sells at wholesale (wholesale prices, the POS Retail/Wholesale switch,
+    # wholesale customers and the sales split by channel). Off by default: everyone else never sees wholesale anywhere.
+    wholesale: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, server_default=false())
 
     # Per-tenant feature overrides, e.g. {"hr": false, "pos": true}.
     # Effective value = catalog default merged with these overrides.

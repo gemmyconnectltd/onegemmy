@@ -80,6 +80,7 @@ class TenantUpdate(TimezoneModel):
     # Platform administration only (the business's own PATCH refuses it): branch prices and hiding products per branch.
     branch_pricing: bool | None = None
     branch_pricing_self_service: bool | None = None  # platform administration only
+    wholesale: bool | None = None  # platform administration only: selling at wholesale
     # Needs credit:approve (GM/CEO) — enforced in the route.
     credit_daily_limit: Decimal | None = Field(default=None, ge=0)
     # Approval rules are the owner's call: enforced in the route (tenants:update plus approvals:approve).
@@ -127,6 +128,7 @@ class TenantRead(BaseModel):
     multi_branch: bool = False
     branch_pricing: bool = False
     branch_pricing_self_service: bool = True
+    wholesale: bool = False
     credit_daily_limit: Decimal | None = None
     debt_limit_per_client: Decimal | None = None
     approval_rules: dict[str, bool] = {}
