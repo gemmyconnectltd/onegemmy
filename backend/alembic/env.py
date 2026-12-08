@@ -50,8 +50,14 @@ from app.modules.inventory.models import (  # noqa: F401
 from app.modules.manufacturing.models import (  # noqa: F401
     BillOfMaterial,
     BillOfMaterialItem,
+    ManufacturingSkuProfile,
+    MeterReading,
     ProductionItem,
     ProductionOrder,
+    UsageEntry,
+    MaterialIntake,
+    Meter,
+    SupplySource,
 )
 from app.modules.procurement.models import PurchaseItem, PurchaseOrder  # noqa: F401
 from app.modules.repairs.models import RepairJob, RepairJobPart  # noqa: F401

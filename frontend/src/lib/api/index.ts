@@ -72,7 +72,10 @@ export type { RepairJob, RepairJobPart, InventoryBatch, ApiSerial, ApiStockTrans
 export { repairsApi, batchesApi, serialsApi, transfersApi, branchesApi, warrantyApi } from "./repairs";
 
 // Manufacturing
-export type { ApiProductionOrder, ApiProductionItem, ApiBom, ApiBomItem } from "./manufacturing";
+export type {
+  ApiProductionOrder, ApiProductionItem, ApiBom, ApiBomItem, ApiSkuProfile, ApiSupplySource,
+  ApiMeter, ApiMeterReading, ApiMaterialIntake, ApiUsageEntry, ApiUsageSummary, BomFilters,
+} from "./manufacturing";
 export { manufacturingApi } from "./manufacturing";
 
 // Services (appointments/walk-ins/catalog/staff commissions)

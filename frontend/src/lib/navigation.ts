@@ -1,7 +1,7 @@
 import type React from "react";
 import type { LucideIcon } from "lucide-react";
 import { tillManagementEnabled } from "./features";
-import { Activity, ArrowLeftRight, Award, Banknote, BarChart2, BookOpen, Building2, CalendarClock, CalendarDays, ChartColumnIncreasing, ClipboardCheck, ClipboardList, Clock, CreditCard, Crown, DollarSign, Factory, FileText, Hammer, HandCoins, Handshake, Landmark, Layers, LayoutDashboard, LifeBuoy, ListChecks, ListOrdered, Mail, Megaphone, Package, Receipt, ReceiptText, RotateCcw, ScanLine, Settings, ShoppingBag, ShoppingCart, Sparkles, Star, Tag, Target, TrendingUp, Truck, UserCheck, UserCog, UserPlus, Users, Wallet, Warehouse } from "lucide-react";
+import { Activity, ArrowLeftRight, Award, Banknote, BarChart2, BookOpen, Boxes, Building2, CalendarClock, CalendarDays, ChartColumnIncreasing, ClipboardCheck, ClipboardList, Clock, CreditCard, Crown, DollarSign, Factory, FileText, Gauge, Hammer, HandCoins, Handshake, Landmark, Layers, LayoutDashboard, LifeBuoy, ListChecks, ListOrdered, Mail, Megaphone, Package, PackagePlus, Receipt, ReceiptText, RotateCcw, ScanLine, Settings, ShoppingBag, ShoppingCart, Sparkles, Star, Tag, Target, TrendingUp, Truck, UserCheck, UserCog, UserPlus, Users, Wallet, Warehouse } from "lucide-react";
 
 export type ModuleKey =
   | "debts" | "expenses" | "sales" | "services" | "accounting" | "hr" | "crm" | "procurement" | "cash"
@@ -111,6 +111,13 @@ export const MODULE_NAV: Record<ModuleKey, NavConfigItem[]> = {
     { nameKey: "workOrders", href: "/manufacturing/work-orders", icon: Hammer },
     { nameKey: "materials",  href: "/manufacturing/materials",   icon: Package },
     { nameKey: "bom",        href: "/manufacturing/bom",         icon: ClipboardList },
+    { nameKey: "skuProfiles", label: "SKU Profiles", href: "/manufacturing/sku-profiles", icon: Boxes },
+    // Production resources for any manufacturer: where water, power, fuel or raw materials come from, how much was used and where it went.
+    { nameKey: "sources",    label: "Sources", href: "/manufacturing/sources", icon: Factory },
+    { nameKey: "meters",     label: "Meters", href: "/manufacturing/meters", icon: Gauge },
+    { nameKey: "readings",   label: "Readings", href: "/manufacturing/readings", icon: ClipboardCheck },
+    { nameKey: "intake",     label: "Intake", href: "/manufacturing/intake", icon: PackagePlus },
+    { nameKey: "usage",      label: "Usage", href: "/manufacturing/usage", icon: ChartColumnIncreasing },
     { nameKey: "analytics",  href: "/manufacturing/analytics",   icon: BarChart2 },
   ],
   inventory: [

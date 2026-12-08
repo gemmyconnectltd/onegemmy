@@ -2,8 +2,8 @@
 import { TableScroll } from "@/components/ui/TableScroll";
 import { useAppConfig } from "@/lib/appConfig";
 import { useState } from "react";
-import { Layers, Plus, Trash2, Edit2, Package, AlertCircle, X } from "lucide-react";
-import { useBoms, useProducts, useCreateBom, useUpdateBom, useDeleteBom } from "@/lib/api/hooks";
+import { Layers, Plus, Trash2, Edit2, Package, AlertCircle, X, CheckCircle } from "lucide-react";
+import { useBoms, useProducts, useCreateBom, useUpdateBom, useDeleteBom, useApproveBom } from "@/lib/api/hooks";
 import type { ApiBom } from "@/lib/api/manufacturing";
 import { Drawer } from "@/components/ui/Drawer";
 import { Field, Input, Select, Textarea, FormFooter } from "@/components/ui/Form";
@@ -43,8 +43,10 @@ export default function BomPage() {
 
   const createBom = useCreateBom();
   const updateBom = useUpdateBom();
+  const approveBom = useApproveBom();
   const deleteBom = useDeleteBom();
   const saving = createBom.isPending || updateBom.isPending;
+  const canEdit = (bom: ApiBom) => bom.status === "Draft";
 
   const openAdd = () => {
     setEditing(null);
@@ -128,6 +130,24 @@ export default function BomPage() {
     });
   };
 
+  const handleApprove = (bom: ApiBom) => {
+    confirm({
+      title: "Approve BOM",
+      message: `Approve "${bom.name}" v${bom.version}? An approved BOM can no longer be edited — create a new version to make changes.`,
+      confirmLabel: "Approve",
+      onConfirm: () => approveBom.mutateAsync(bom.id, {
+        onError: (err: Error) => setError((err as { detail?: string })?.detail ?? "Failed to approve BOM"),
+      }),
+    });
+  };
+
+  const statusBadge = (status: string) => {
+    const tone = status === "Approved" ? "bg-emerald-500/10 text-emerald-600 border-emerald-500/20"
+      : status === "Archived" ? "bg-surface text-muted border-border"
+      : "bg-amber-500/10 text-amber-600 border-amber-500/20";
+    return <span className={`inline-flex items-center px-2 py-0.5 rounded-full border text-[11px] font-semibold ${tone}`}>{status}</span>;
+  };
+
   function confirmBulkDelete() {
     confirm({
       title: "Delete BOMs",
@@ -185,6 +205,7 @@ export default function BomPage() {
                 <th className="px-4 py-3 text-[11px] font-semibold text-muted uppercase tracking-wide">Name</th>
                 <th className="px-4 py-3 text-[11px] font-semibold text-muted uppercase tracking-wide">Finished Product</th>
                 <th className="px-4 py-3 text-[11px] font-semibold text-muted uppercase tracking-wide">Components</th>
+                <th className="px-4 py-3 text-[11px] font-semibold text-muted uppercase tracking-wide">Status</th>
                 <th className="px-4 py-3" />
               </tr>
             </thead>
@@ -194,7 +215,12 @@ export default function BomPage() {
                   <td className="px-4 py-3">
                     <input type="checkbox" checked={bulk.selected.has(b.id)} onChange={() => bulk.toggle(b.id)} className="w-4 h-4 rounded" />
                   </td>
-                  <td className="px-4 py-3 text-sm font-bold text-foreground">{b.name}</td>
+                  <td className="px-4 py-3">
+                    <div className="flex items-center gap-2">
+                      <span className="text-sm font-bold text-foreground">{b.name}</span>
+                      <span className="text-[11px] font-semibold text-muted bg-surface border border-border rounded px-1.5 py-0.5">v{b.version}</span>
+                    </div>
+                  </td>
                   <td className="px-4 py-3">
                     <div className="flex items-center gap-2">
                       <Package size={13} className="text-muted" />
@@ -206,16 +232,27 @@ export default function BomPage() {
                       ? b.items.map((i) => `${i.component_product_name ?? "?"} ×${i.quantity_required}`).join(", ")
                       : "—"}
                   </td>
+                  <td className="px-4 py-3">{statusBadge(b.status)}</td>
                   <td className="px-4 py-3">
                     <div className="flex items-center gap-1.5 justify-end">
-                      <button onClick={() => openEdit(b)}
-                        className="flex items-center gap-1.5 px-2.5 h-7 rounded-lg bg-surface text-muted hover:text-accent hover:bg-accent/10 transition-colors text-[12px] font-semibold">
-                        <Edit2 size={13} /> Edit
-                      </button>
-                      <button onClick={() => handleDelete(b)}
-                        className="flex items-center gap-1.5 px-2.5 h-7 rounded-lg bg-surface text-muted hover:text-red-500 hover:bg-red-500/10 transition-colors text-[12px] font-semibold disabled:opacity-50">
-                        <Trash2 size={13} /> Delete
-                      </button>
+                      {b.status === "Draft" && (
+                        <button onClick={() => handleApprove(b)}
+                          className="flex items-center gap-1.5 px-2.5 h-7 rounded-lg bg-emerald-500/10 text-emerald-600 hover:bg-emerald-500/20 transition-colors text-[12px] font-semibold">
+                          <CheckCircle size={13} /> Approve
+                        </button>
+                      )}
+                      {canEdit(b) && (
+                        <button onClick={() => openEdit(b)}
+                          className="flex items-center gap-1.5 px-2.5 h-7 rounded-lg bg-surface text-muted hover:text-accent hover:bg-accent/10 transition-colors text-[12px] font-semibold">
+                          <Edit2 size={13} /> Edit
+                        </button>
+                      )}
+                      {b.status !== "Approved" && (
+                        <button onClick={() => handleDelete(b)}
+                          className="flex items-center gap-1.5 px-2.5 h-7 rounded-lg bg-surface text-muted hover:text-red-500 hover:bg-red-500/10 transition-colors text-[12px] font-semibold disabled:opacity-50">
+                          <Trash2 size={13} /> Delete
+                        </button>
+                      )}
                     </div>
                   </td>
                 </tr>
@@ -226,10 +263,10 @@ export default function BomPage() {
         </div>
       </div>
 
-      <Drawer open={showForm} onClose={closeForm}
+      <Drawer open={showForm} onClose={closeForm} side="center" size="wide"
         title={editing ? "Edit BOM" : "New BOM"}
         description="A reusable component recipe for a finished product"
-        size="md">
+       >
         <form onSubmit={handleSubmit} className="p-5 space-y-4">
           <Field label="Name" required>
             <Input value={form.name} onChange={(e) => setForm((f) => ({ ...f, name: e.target.value }))} placeholder="e.g. Standard Recipe" />

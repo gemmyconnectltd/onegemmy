@@ -31,18 +31,179 @@ export interface ApiBomItem {
   component_product_id: string | null;
   component_product_name: string | null;
   quantity_required: number;
+  unit_of_measure: string | null;
+  unit_cost: number | null;
 }
 
 export interface ApiBom {
   id: string;
   tenant_id: string;
   name: string;
+  version: number;
+  status: string;
+  effective_from: string | null;
+  effective_to: string | null;
+  approved_by: string | null;
+  approved_at: string | null;
   product_id: string | null;
   product_name: string | null;
   notes: string | null;
   items: ApiBomItem[];
   created_at: string | null;
   updated_at: string | null;
+}
+
+export interface ApiSkuProfile {
+  id: string;
+  tenant_id: string;
+  product_id: string;
+  product_name: string | null;
+  sku: string | null;
+  nominal_volume_ml: number | null;
+  packaging_type: string | null;
+  container_model: string;
+  is_returnable: boolean;
+  container_asset_type: string | null;
+  batch_tracking: boolean;
+  expiry_policy_days: number | null;
+  quality_spec_ref: string | null;
+  default_bom_id: string | null;
+  notes: string | null;
+  is_active: boolean;
+  created_at: string | null;
+  updated_at: string | null;
+}
+
+/** What a source supplies and a meter measures, and the units each can be counted in (base unit first). */
+export const RESOURCES = ["water", "electricity", "gas", "fuel", "raw_material", "other"] as const;
+export const RESOURCE_UNITS: Record<string, string[]> = {
+  water: ["L", "m3"], electricity: ["kWh"], gas: ["L", "m3", "kg"], fuel: ["L", "m3", "kg", "t"], raw_material: ["kg", "t", "L", "m3", "unit"], other: ["unit", "L", "m3", "kWh", "kg", "t"],
+};
+export const BASE_UNIT: Record<string, string> = { water: "L", fuel: "L", gas: "L", electricity: "kWh", raw_material: "kg", other: "unit" };
+
+export interface ApiSupplySource {
+  id: string;
+  tenant_id: string;
+  branch_id: string | null;
+  name: string;
+  resource: string;
+  requires_permit: boolean;
+  source_type: string;
+  source_ref: string | null;
+  supplier_owner: string | null;
+  permit_reference: string | null;
+  approved_use: string | null;
+  status: string;
+  is_verified: boolean;
+  verified_by: string | null;
+  verified_at: string | null;
+  notes: string | null;
+  created_at: string | null;
+  updated_at: string | null;
+}
+
+export interface ApiMeter {
+  id: string;
+  tenant_id: string;
+  branch_id: string | null;
+  source_id: string;
+  supply_source_name: string | null;
+  meter_ref: string;
+  serial_number: string | null;
+  unit: string;
+  opening_reading: number;
+  calibration_date: string | null;
+  calibration_due_date: string | null;
+  status: string;
+  replaces_meter_id: string | null;
+  notes: string | null;
+  created_at: string | null;
+  updated_at: string | null;
+}
+
+export interface ApiMeterReading {
+  id: string;
+  tenant_id: string;
+  meter_id: string;
+  reading_at: string;
+  reading_type: string;
+  previous_reading: number;
+  current_reading: number;
+  consumption: number;
+  consumption_base: number;
+  unit: string;
+  operator_id: string | null;
+  evidence_url: string | null;
+  reviewed_by: string | null;
+  reviewed_at: string | null;
+  status: string;
+  correction_reason: string | null;
+  notes: string | null;
+  created_at: string | null;
+}
+
+export interface ApiMaterialIntake {
+  id: string;
+  tenant_id: string;
+  branch_id: string | null;
+  source_id: string;
+  supply_source_name: string | null;
+  meter_id: string | null;
+  meter_reading_id: string | null;
+  intake_at: string;
+  product_id: string | null;
+  quantity: number;
+  unit: string;
+  quantity_base: number;
+  storage_ref: string | null;
+  storage_capacity: number | null;
+  status: string;
+  recorded_by: string | null;
+  notes: string | null;
+  created_at: string | null;
+}
+
+export interface ApiUsageEntry {
+  id: string;
+  tenant_id: string;
+  branch_id: string | null;
+  period_date: string;
+  category: string;
+  resource: string;
+  quantity_base: number;
+  source_id: string | null;
+  meter_reading_id: string | null;
+  recorded_by: string | null;
+  notes: string | null;
+  created_at: string | null;
+}
+
+export interface ApiUsageSummary {
+  resource: string;
+  unit: string;
+  branch_id: string | null;
+  period_start: string;
+  period_end: string;
+  metered_base: number;
+  intake_base: number;
+  allocated_by_category: Record<string, number>;
+  allocated_base: number;
+  unallocated_base: number;
+  exceptions: string[];
+}
+
+export interface BomFilters {
+  productId?: string;
+  status?: string;
+}
+
+function qs(params: Record<string, string | number | boolean | undefined | null>): string {
+  const search = new URLSearchParams();
+  for (const [key, value] of Object.entries(params)) {
+    if (value !== undefined && value !== null && value !== "") search.set(key, String(value));
+  }
+  const s = search.toString();
+  return s ? `?${s}` : "";
 }
 
 const BASE = "/tenants/manufacturing";
@@ -61,12 +222,76 @@ export const manufacturingApi = {
   deleteProductionOrder: (id: string) =>
     request<SingleResponse<null>>(`${BASE}/orders/${id}`, { method: "DELETE" }),
 
-  listBoms: (page = 1, pageSize = 100) =>
-    request<PaginatedResponse<ApiBom>>(`${BASE}/boms?page=${page}&page_size=${pageSize}`),
+  listBoms: (page = 1, pageSize = 100, filters: BomFilters = {}) =>
+    request<PaginatedResponse<ApiBom>>(
+      `${BASE}/boms${qs({ page, page_size: pageSize, product_id: filters.productId, status: filters.status })}`,
+    ),
   createBom: (data: object) =>
     request<SingleResponse<ApiBom>>(`${BASE}/boms`, { method: "POST", body: JSON.stringify(data) }),
   updateBom: (id: string, data: object) =>
     request<SingleResponse<ApiBom>>(`${BASE}/boms/${id}`, { method: "PATCH", body: JSON.stringify(data) }),
+  approveBom: (id: string) =>
+    request<SingleResponse<ApiBom>>(`${BASE}/boms/${id}/approve`, { method: "POST" }),
   deleteBom: (id: string) =>
     request<SingleResponse<null>>(`${BASE}/boms/${id}`, { method: "DELETE" }),
+
+  listSkuProfiles: (page = 1, pageSize = 100, isActive?: boolean) =>
+    request<PaginatedResponse<ApiSkuProfile>>(
+      `${BASE}/sku-profiles${qs({ page, page_size: pageSize, is_active: isActive })}`,
+    ),
+  createSkuProfile: (data: object) =>
+    request<SingleResponse<ApiSkuProfile>>(`${BASE}/sku-profiles`, { method: "POST", body: JSON.stringify(data) }),
+  updateSkuProfile: (id: string, data: object) =>
+    request<SingleResponse<ApiSkuProfile>>(`${BASE}/sku-profiles/${id}`, { method: "PATCH", body: JSON.stringify(data) }),
+  deleteSkuProfile: (id: string) =>
+    request<SingleResponse<null>>(`${BASE}/sku-profiles/${id}`, { method: "DELETE" }),
+
+  listSupplySources: (page = 1, pageSize = 100, status?: string) =>
+    request<PaginatedResponse<ApiSupplySource>>(
+      `${BASE}/sources${qs({ page, page_size: pageSize, status })}`,
+    ),
+  createSupplySource: (data: object) =>
+    request<SingleResponse<ApiSupplySource>>(`${BASE}/sources`, { method: "POST", body: JSON.stringify(data) }),
+  updateSupplySource: (id: string, data: object) =>
+    request<SingleResponse<ApiSupplySource>>(`${BASE}/sources/${id}`, { method: "PATCH", body: JSON.stringify(data) }),
+  deleteSupplySource: (id: string) =>
+    request<SingleResponse<null>>(`${BASE}/sources/${id}`, { method: "DELETE" }),
+
+  listMeters: (page = 1, pageSize = 100, waterSourceId?: string) =>
+    request<PaginatedResponse<ApiMeter>>(
+      `${BASE}/meters${qs({ page, page_size: pageSize, source_id: waterSourceId })}`,
+    ),
+  createMeter: (data: object) =>
+    request<SingleResponse<ApiMeter>>(`${BASE}/meters`, { method: "POST", body: JSON.stringify(data) }),
+  updateMeter: (id: string, data: object) =>
+    request<SingleResponse<ApiMeter>>(`${BASE}/meters/${id}`, { method: "PATCH", body: JSON.stringify(data) }),
+  deleteMeter: (id: string) =>
+    request<SingleResponse<null>>(`${BASE}/meters/${id}`, { method: "DELETE" }),
+
+  listMeterReadings: (page = 1, pageSize = 100, meterId?: string, status?: string) =>
+    request<PaginatedResponse<ApiMeterReading>>(
+      `${BASE}/meter-readings${qs({ page, page_size: pageSize, meter_id: meterId, status })}`,
+    ),
+  createMeterReading: (meterId: string, data: object) =>
+    request<SingleResponse<ApiMeterReading>>(`${BASE}/meters/${meterId}/readings`, { method: "POST", body: JSON.stringify(data) }),
+  reviewMeterReading: (id: string, data: object) =>
+    request<SingleResponse<ApiMeterReading>>(`${BASE}/meter-readings/${id}/review`, { method: "POST", body: JSON.stringify(data) }),
+
+  listMaterialIntakes: (page = 1, pageSize = 100, waterSourceId?: string) =>
+    request<PaginatedResponse<ApiMaterialIntake>>(
+      `${BASE}/intakes${qs({ page, page_size: pageSize, source_id: waterSourceId })}`,
+    ),
+  createMaterialIntake: (data: object) =>
+    request<SingleResponse<ApiMaterialIntake>>(`${BASE}/intakes`, { method: "POST", body: JSON.stringify(data) }),
+
+  listUsage: (page = 1, pageSize = 100, category?: string, periodStart?: string, periodEnd?: string) =>
+    request<PaginatedResponse<ApiUsageEntry>>(
+      `${BASE}/usage${qs({ page, page_size: pageSize, category, period_start: periodStart, period_end: periodEnd })}`,
+    ),
+  createUsage: (data: object) =>
+    request<SingleResponse<ApiUsageEntry>>(`${BASE}/usage`, { method: "POST", body: JSON.stringify(data) }),
+  usageSummary: (periodStart: string, periodEnd: string, resource = "water") =>
+    request<SingleResponse<ApiUsageSummary>>(
+      `${BASE}/usage/summary${qs({ period_start: periodStart, period_end: periodEnd, resource })}`,
+    ),
 };

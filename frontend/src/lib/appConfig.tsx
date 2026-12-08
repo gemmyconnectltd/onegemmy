@@ -27,6 +27,8 @@ const BASE_STRINGS: Record<string, string> = {
   contacts: "Contacts", campaigns: "Campaigns", emails: "Emails",
   suppliers: "Suppliers", requests: "Requests", workOrders: "Work Orders",
   bom: "Bill of Materials", materials: "Materials", loyalty: "Loyalty",
+  skuProfiles: "SKU Profiles", sources: "Sources", meters: "Meters", readings: "Readings",
+  meterReadings: "Meter Readings", intake: "Intake", usage: "Usage",
   segments: "Segments", products: "Products", categories: "Categories",
   brands: "Brands", units: "Units", transfers: "Transfers",
   variants: "Variants", serials: "Serials", batches: "Batches", general: "General",

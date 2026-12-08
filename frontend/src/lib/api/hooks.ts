@@ -31,7 +31,7 @@ import {
   tenantsApi, currencyApi, aiApi,
   usersApi,
   serviceCategoriesApi, servicesApi, employeeServicesApi, appointmentsApi, queueApi,
-  type ApiSerial, type ApiStockTransfer, type ApiWarrantyClaim, type ApiProductionOrder,
+  type ApiSerial, type ApiStockTransfer, type ApiWarrantyClaim, type ApiProductionOrder, type BomFilters,
   type ApiProduct, type ApiVariant, type ApiVariantListItem, type BranchSettingInput, type VariantBranchInput, type BulkPriceInput, type BranchPriceShow, type ProductMoreFilters,
   type ApiCategory, type ApiBrand, type ApiUnit, type ApiSupplier,
   type InventoryValuationReport,
@@ -820,12 +820,65 @@ export const useDeleteProductionOrder = mutation((id: string) => manufacturingAp
 
 const BOMS_KEY = ["manufacturing", "boms"] as const;
 
-export const useBoms = (page = 1, pageSize = 100, opts?: QueryOpts) =>
-  useQ([...BOMS_KEY, page, pageSize], () => manufacturingApi.listBoms(page, pageSize), (r) => r.data, opts);
+export const useBoms = (page = 1, pageSize = 100, filters?: BomFilters, opts?: QueryOpts) =>
+  useQ([...BOMS_KEY, page, pageSize, JSON.stringify(filters ?? {})], () => manufacturingApi.listBoms(page, pageSize, filters), (r) => r.data, opts);
 
 export const useCreateBom = mutation((d: object) => manufacturingApi.createBom(d), [[...BOMS_KEY]]);
 export const useUpdateBom = mutation(({ id, data }: { id: string; data: object }) => manufacturingApi.updateBom(id, data), [[...BOMS_KEY]]);
+export const useApproveBom = mutation((id: string) => manufacturingApi.approveBom(id), [[...BOMS_KEY]]);
 export const useDeleteBom = mutation((id: string) => manufacturingApi.deleteBom(id), [[...BOMS_KEY]]);
+
+const SKU_PROFILES_KEY = ["manufacturing", "sku-profiles"] as const;
+
+export const useSkuProfiles = (page = 1, pageSize = 100, isActive?: boolean, opts?: QueryOpts) =>
+  useQ([...SKU_PROFILES_KEY, page, pageSize, isActive ?? "all"], () => manufacturingApi.listSkuProfiles(page, pageSize, isActive), (r) => r.data, opts);
+
+export const useCreateSkuProfile = mutation((d: object) => manufacturingApi.createSkuProfile(d), [[...SKU_PROFILES_KEY]]);
+export const useUpdateSkuProfile = mutation(({ id, data }: { id: string; data: object }) => manufacturingApi.updateSkuProfile(id, data), [[...SKU_PROFILES_KEY]]);
+export const useDeleteSkuProfile = mutation((id: string) => manufacturingApi.deleteSkuProfile(id), [[...SKU_PROFILES_KEY]]);
+
+const SOURCES_KEY = ["manufacturing", "water-sources"] as const;
+
+export const useSupplySources = (page = 1, pageSize = 100, status?: string, opts?: QueryOpts) =>
+  useQ([...SOURCES_KEY, page, pageSize, status ?? "all"], () => manufacturingApi.listSupplySources(page, pageSize, status), (r) => r.data, opts);
+
+export const useCreateSupplySource = mutation((d: object) => manufacturingApi.createSupplySource(d), [[...SOURCES_KEY]]);
+export const useUpdateSupplySource = mutation(({ id, data }: { id: string; data: object }) => manufacturingApi.updateSupplySource(id, data), [[...SOURCES_KEY]]);
+export const useDeleteSupplySource = mutation((id: string) => manufacturingApi.deleteSupplySource(id), [[...SOURCES_KEY]]);
+
+const MFG_RESOURCE_METERS_KEY = ["manufacturing", "water-meters"] as const;
+
+export const useMeters = (page = 1, pageSize = 100, waterSourceId?: string, opts?: QueryOpts) =>
+  useQ([...MFG_RESOURCE_METERS_KEY, page, pageSize, waterSourceId ?? "all"], () => manufacturingApi.listMeters(page, pageSize, waterSourceId), (r) => r.data, opts);
+
+export const useCreateMeter = mutation((d: object) => manufacturingApi.createMeter(d), [[...MFG_RESOURCE_METERS_KEY]]);
+export const useUpdateMeter = mutation(({ id, data }: { id: string; data: object }) => manufacturingApi.updateMeter(id, data), [[...MFG_RESOURCE_METERS_KEY]]);
+export const useDeleteMeter = mutation((id: string) => manufacturingApi.deleteMeter(id), [[...MFG_RESOURCE_METERS_KEY]]);
+
+const METER_READINGS_KEY = ["manufacturing", "meter-readings"] as const;
+
+export const useMeterReadings = (page = 1, pageSize = 100, meterId?: string, status?: string, opts?: QueryOpts) =>
+  useQ([...METER_READINGS_KEY, page, pageSize, meterId ?? "all", status ?? "all"], () => manufacturingApi.listMeterReadings(page, pageSize, meterId, status), (r) => r.data, opts);
+
+export const useCreateMeterReading = mutation(({ meterId, data }: { meterId: string; data: object }) => manufacturingApi.createMeterReading(meterId, data), [[...METER_READINGS_KEY], [...MFG_RESOURCE_METERS_KEY]]);
+export const useReviewMeterReading = mutation(({ id, data }: { id: string; data: object }) => manufacturingApi.reviewMeterReading(id, data), [[...METER_READINGS_KEY]]);
+
+const MFG_RESOURCE_INTAKES_KEY = ["manufacturing", "water-intakes"] as const;
+
+export const useMaterialIntakes = (page = 1, pageSize = 100, waterSourceId?: string, opts?: QueryOpts) =>
+  useQ([...MFG_RESOURCE_INTAKES_KEY, page, pageSize, waterSourceId ?? "all"], () => manufacturingApi.listMaterialIntakes(page, pageSize, waterSourceId), (r) => r.data, opts);
+
+export const useCreateMaterialIntake = mutation((d: object) => manufacturingApi.createMaterialIntake(d), [[...MFG_RESOURCE_INTAKES_KEY]]);
+
+const USAGE_KEY = ["manufacturing", "water-balance"] as const;
+
+export const useUsageEntries = (page = 1, pageSize = 100, category?: string, periodStart?: string, periodEnd?: string, opts?: QueryOpts) =>
+  useQ([...USAGE_KEY, page, pageSize, category ?? "all", periodStart ?? "", periodEnd ?? ""], () => manufacturingApi.listUsage(page, pageSize, category, periodStart, periodEnd), (r) => r.data, opts);
+
+export const useCreateUsageEntry = mutation((d: object) => manufacturingApi.createUsage(d), [[...USAGE_KEY]]);
+
+export const useUsageSummary = (periodStart: string, periodEnd: string, resource = "water", opts?: QueryOpts) =>
+  useQ([...USAGE_KEY, "summary", periodStart, periodEnd, resource], () => manufacturingApi.usageSummary(periodStart, periodEnd, resource), (r) => r.data, { ...opts, enabled: !!periodStart && !!periodEnd && (opts?.enabled ?? true) });
 
 // ── Users & roles (tenant company access) ───────────────────────────────────
 

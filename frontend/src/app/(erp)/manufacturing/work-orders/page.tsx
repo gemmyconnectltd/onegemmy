@@ -275,10 +275,10 @@ export default function WorkOrdersPage() {
         </div>
       </div>
 
-      <Drawer open={showAdd} onClose={closeDrawer}
+      <Drawer open={showAdd} onClose={closeDrawer} side="center" size="wide"
         title="New Work Order"
         description="Assemble finished goods from stock components"
-        size="md">
+       >
         <form onSubmit={handleSubmit} className="p-5 space-y-4">
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <Field label="Finished Product" required>
