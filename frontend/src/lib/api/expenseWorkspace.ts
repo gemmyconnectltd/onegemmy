@@ -35,6 +35,8 @@ export const expenseWorkspaceApi = {
   runRecurring: () => request<SingleResponse<{ created: number }>>(`${base}/recurring/run`, {method: "POST"}),
   reverse: (id: string, reason: string) => request<SingleResponse<ExpenseRecord>>(`${base}/${id}/reverse`, {method: "POST", body: JSON.stringify({ reason })}),
   categories: (page: number, search: string) => request<SingleResponse<CategoryPage>>(`${base}/categories${qs({ page, search })}`),
+  commonCategories: () => request<SingleResponse<{ name: string; description: string; exists: boolean }[]>>(`${base}/categories/common`),
+  addCommonCategories: (names: string[]) => request<SingleResponse<{ added: string[]; skipped: string[] }>>(`${base}/categories/common`, {method: "POST", body: JSON.stringify({ names })}),
   saveCategory: (data: Omit<ExpenseCategory, "id" | "account_name">, id?: string) => request<SingleResponse<ExpenseCategory>>(`${base}/categories${id ? `/${id}` : ""}`, {method: id ? "PATCH" : "POST", body: JSON.stringify(data)}),
   attach: (id: string, file: File) => { const body = new FormData(); body.append("file", file); return request<SingleResponse<{receipt_name: string}>>(`${base}/${id}/receipt`, { method: "PUT", body }); },
   receipt: (id: string, name: string) => downloadFile(`${base}/${id}/receipt`, name),

@@ -17,7 +17,7 @@ export function ExpenseEditor({ id, onClose, onSaved }: { id: string | null; onC
   const { scope, can } = useExpenseContext();
   const detail = useExpenseDetail(id, 1, scope, can("read"));
   const [busy, setBusy] = useState(false);
-  return <Drawer open title={id ? "Edit Expense" : "Record Expense"} description={id ? "Change this expense before it is decided." : "Quickly record a business expense."} size="lg" onClose={() => { if (!busy) onClose(); }}>
+  return <Drawer open side="center" title={id ? "Edit Expense" : "Record Expense"} description={id ? "Change this expense before it is decided." : "Quickly record a business expense."} size="wide" onClose={() => { if (!busy) onClose(); }}>
     {!can(id ? "update" : "create") ? <p role="alert" className="p-5 text-sm text-muted">You don’t have permission to {id ? "edit" : "record"} expenses.</p> : id && detail.isLoading ? <div className="p-5"><PageLoader variant="compact" /></div> : detail.error ? <div className="p-5"><FinancialError error={detail.error} /></div> : id && detail.data?.record.status !== "Pending" ? <p role="alert" className="p-5 text-sm text-muted">Only pending expenses can be edited.</p> : <ExpenseForm key={`${scope}:${id || "new"}`} initial={detail.data?.record} onClose={onClose} onSaved={onSaved} onBusy={setBusy} />}
   </Drawer>;
 }
@@ -81,11 +81,9 @@ function ExpenseForm({ initial, onClose, onSaved, onBusy }: { initial?: ExpenseR
       {savedId && error != null && <p className="text-xs text-muted">The expense is saved. Save again to attach the receipt; this will not create another expense.</p>}
 
       <Field label="Description" required><Input aria-label="Expense description" required maxLength={255} autoFocus={!initial} value={form.title} onChange={e => set("title", e.target.value)} placeholder="e.g. Office rent, staff transport, electricity" disabled={frozen} /></Field>
-      <div className="grid gap-4 sm:grid-cols-2">
+      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <MoneyField aria-label="Expense amount" label={`Amount (${code})`} required currency={code} value={form.amount} onChange={value => set("amount", value)} disabled={frozen} />
         <Field label="Date" required><Input aria-label="Expense date" type="date" required value={form.expense_date} onChange={e => set("expense_date", e.target.value)} disabled={frozen} /></Field>
-      </div>
-      <div className="grid gap-4 sm:grid-cols-2">
         <Field label="Category" required><Select aria-label="Expense category" required value={form.category} onChange={e => set("category", e.target.value)} disabled={frozen}>
           <option value="">Choose a category</option>{categoryQuery.data?.items.filter(c => c.is_active || c.name === form.category).map(c => <option key={c.id} value={c.name}>{c.name}</option>)}</Select></Field>
         <Field label="Payment method" required><Select aria-label="Expense payment method" value={onCredit ? "__later" : form.payment_method} disabled={frozen}
@@ -95,10 +93,11 @@ function ExpenseForm({ initial, onClose, onSaved, onBusy }: { initial?: ExpenseR
       {pickBranch && <Field label="Branch"><Select aria-label="Expense branch" value={branchId} onChange={e => setBranchId(e.target.value)} disabled={frozen}>
         {branches.data?.items.map(b => <option key={b.id} value={b.id}>{b.name}</option>)}</Select></Field>}
 
+      <div className="grid items-start gap-4 lg:grid-cols-2">
       <FileDropzone label="Receipt or invoice (optional)" files={file ? [file] : []} existing={initial?.receipt_name ? [initial.receipt_name] : undefined} maxFiles={1}
         onChange={files => { setFile(files[0] ?? null); setError(null); }} disabled={busy || !can("update")} hint="PDF, PNG or JPEG, up to 5 MB." />
 
-      <details className="group rounded-xl border border-border" open={!!(initial?.supplier_id || initial?.reference_number || initial?.notes)}>
+      <details className="group rounded-xl border border-border" open={!!(initial?.supplier_id || initial?.reference_number || initial?.notes) || undefined}>
         <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between px-4 text-sm font-semibold text-foreground">Additional details<span className="text-xs font-normal text-muted group-open:hidden">Supplier, reference, notes{!initial ? ", repeat" : ""}</span></summary>
         <div className="space-y-4 border-t border-border p-4">
           {hasPermission("vendors:read") && <Field label="Supplier / payee"><Input aria-label="Search supplier" placeholder="Find supplier…" value={supplierSearch} onChange={e => setSupplierSearch(e.target.value)} disabled={frozen} className="mb-1.5" />
@@ -108,6 +107,7 @@ function ExpenseForm({ initial, onClose, onSaved, onBusy }: { initial?: ExpenseR
           {!initial && <Field label="Repeat"><Select aria-label="Repeat this expense" value={repeat} onChange={e => setRepeat(e.target.value as "none" | "weekly" | "monthly")} disabled={frozen}><option value="none">Does not repeat</option><option value="weekly">Every week</option><option value="monthly">Every month</option></Select></Field>}
         </div>
       </details>
+      </div>
 
       <p className={`rounded-lg px-3 py-2 text-xs ${needsApproval ? "bg-(--warning)/10 text-foreground" : "bg-accent/5 text-foreground"}`}>
         {needsApproval

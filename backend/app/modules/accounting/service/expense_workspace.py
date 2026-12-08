@@ -6,6 +6,7 @@ from decimal import Decimal
 from pathlib import Path
 from typing import Any
 
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
@@ -266,6 +267,47 @@ async def categories(db: AsyncSession, user: User, number: int, search: str) -> 
             "page_size": 25,
         }
     )
+
+
+# Categories most businesses use, offered in one click (names and short descriptions only; each posts to the default
+# expense account until an account is chosen for it).
+COMMON_CATEGORIES: list[tuple[str, str]] = [
+    ("Rent", "Shop, office or warehouse rent"), ("Electricity", "Power bills"), ("Water", "Water bills"),
+    ("Internet & Phone", "Airtime, data, internet and phone bills"), ("Salaries & Wages", "Staff pay"),
+    ("Transport", "Moving goods and staff, taxis and motos"), ("Fuel", "Fuel for vehicles and generators"),
+    ("Office Supplies", "Stationery, printing and small office items"), ("Repairs & Maintenance", "Fixing premises, equipment and vehicles"),
+    ("Cleaning", "Cleaning services and supplies"), ("Security", "Guards and security services"),
+    ("Marketing & Advertising", "Promotion, ads and printing of marketing material"), ("Bank Charges", "Bank and mobile money fees"),
+    ("Taxes & Licences", "Trading licences, permits and local taxes"), ("Insurance", "Insurance premiums"),
+    ("Professional Fees", "Accountants, lawyers and consultants"), ("Software & Subscriptions", "Apps and online services"),
+    ("Meals & Refreshments", "Staff meals, tea and client refreshments"), ("Travel", "Business travel and accommodation"),
+    ("Training", "Courses and staff training"), ("Packaging", "Bags, boxes and wrapping"), ("Other", "Anything that fits nowhere else"),
+]
+
+
+async def common_categories(db: AsyncSession, user: User) -> list[dict]:
+    """The common list, each marked when this business already has a category of that name (any letter case)."""
+    tenant = allow(user, "expenses")
+    have = {n.lower() for n in (await db.execute(select(ExpenseCategory.name).where(ExpenseCategory.tenant_id == tenant))).scalars()}
+    return [{"name": n, "description": d, "exists": n.lower() in have} for n, d in COMMON_CATEGORIES]
+
+
+async def add_common_categories(db: AsyncSession, user: User, names: list[str]) -> dict:
+    """Add the chosen common categories this business doesn't have yet; existing ones are left as they are."""
+    tenant = allow(user, "expenses", "create")
+    await ReportingRepository(db).lock_tenant(tenant)
+    known = {n: d for n, d in COMMON_CATEGORIES}
+    if any(n not in known for n in names):
+        raise ValidationError("Choose categories from the common list")
+    have = {n.lower() for n in (await db.execute(select(ExpenseCategory.name).where(ExpenseCategory.tenant_id == tenant))).scalars()}
+    added = [n for n in dict.fromkeys(names) if n.lower() not in have]
+    for n in added:
+        db.add(ExpenseCategory(tenant_id=tenant, name=n, description=known[n], is_active=True))
+    if added:
+        await record_audit(db, tenant_id=tenant, actor_user_id=user.id, actor_name=user.full_name, action="expense_category.import",
+                           entity_type="expense_category", entity_id=None, summary=f"Added {len(added)} common expense categories: {', '.join(added)}"[:240])
+    await db.commit()
+    return {"added": added, "skipped": [n for n in names if n not in added]}
 
 
 async def save_category(

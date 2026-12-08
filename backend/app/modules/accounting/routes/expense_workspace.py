@@ -2,6 +2,7 @@ import uuid
 
 from fastapi import APIRouter, File, Query, UploadFile
 from fastapi.responses import FileResponse
+from pydantic import BaseModel, Field
 
 from app.core.deps import ActiveBranchId, CurrentUser, DbSession
 from app.core.pagination import PageQuery
@@ -71,6 +72,21 @@ async def categories(
     db: DbSession, user: CurrentUser, page: PageQuery, search: str = Query("", max_length=100)
 ):
     return success_response(await service.categories(db, user, page.page, search))
+
+
+@router.get("/categories/common")
+async def common_categories(db: DbSession, user: CurrentUser):
+    """Categories most businesses use, and which this business already has."""
+    return success_response(await service.common_categories(db, user))
+
+
+class CommonCategoriesIn(BaseModel):
+    names: list[str] = Field(min_length=1, max_length=50)
+
+
+@router.post("/categories/common")
+async def add_common_categories(data: CommonCategoriesIn, db: DbSession, user: CurrentUser):
+    return success_response(await service.add_common_categories(db, user, data.names), status_code=201)
 
 
 @router.post("/categories")

@@ -32,7 +32,7 @@ export function ExpenseDetails({ id, onClose, onEdit, onAction, busy }: { id: st
   const [reversing, setReversing] = useState(false);
   const [reason, setReason] = useState("");
   const [reverseError, setReverseError] = useState<unknown>(null);
-  return <Drawer open onClose={() => { if (!busy) onClose(); }} title="Expense details" description={record?.reference} size="lg">
+  return <Drawer open side="center" onClose={() => { if (!busy) onClose(); }} title="Expense details" description={record?.reference} size="wide">
     <div className="space-y-5 p-5">{query.isLoading ? <PageLoader variant="compact" /> : query.error ? <FinancialError error={query.error} /> : record && <>
       <div className="flex items-start justify-between gap-3"><div><h2 className="text-base font-semibold">{record.title}</h2><p className="mt-2 text-2xl font-bold text-accent tabular-nums">{money(record.amount, record.currency_code || undefined)}</p></div><StatusBadge status={record.status} /></div>
       <dl className="grid grid-cols-2 gap-x-4 gap-y-4 border-y border-border py-4">{[["Date", record.expense_date], ["Category", record.category], ["Payment method", record.payment_method], ["Payment reference", record.reference_number || "—"], ["Supplier", query.data?.supplier || "—"], ["Expense account", record.account?.name || "Default expense account"]].map(([label, value]) => <div key={label}><dt className="text-[11px] text-muted">{label}</dt><dd className="mt-1 break-words text-xs font-medium">{value}</dd></div>)}</dl>
