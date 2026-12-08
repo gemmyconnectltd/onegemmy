@@ -170,6 +170,14 @@ async def update_expense(db: AsyncSession, tenant_id: uuid.UUID, id: uuid.UUID, 
     return ExpenseRead.model_validate(obj)
 
 
+async def _tell(db: AsyncSession, obj, event: str, title: str, to: set | None = None, actor=None) -> None:
+    from app.modules.notifications.engine import publish
+    await publish(db, obj.tenant_id, event, title=title, body=f"{obj.title} · {obj.amount:,.2f} {obj.currency_code or ''}".strip(),
+                  dedupe=f"expense:{obj.id}:{event}:{obj.status}", link=f"/expenses/list?expense={obj.id}", branch_ids=[obj.branch_id],
+                  reference=obj.reference, details=[("Expense", obj.title), ("Amount", f"{obj.amount:,.2f} {obj.currency_code or ''}"), ("Category", obj.category)],
+                  to=to, actor=actor)
+
+
 async def approve_expense(db: AsyncSession, tenant_id: uuid.UUID, id: uuid.UUID, user_id: uuid.UUID, user_name: str | None = None) -> ExpenseRead:
     # Lock the row to prevent duplicate approvals from concurrent requests
     await db.execute(text("SELECT 1 FROM accounting_expenses WHERE id = :id FOR UPDATE"), {"id": id})
@@ -221,6 +229,7 @@ async def approve_expense(db: AsyncSession, tenant_id: uuid.UUID, id: uuid.UUID,
         summary=f"Approved expense {obj.reference}",
         changes={"status": "Approved", "reference": obj.reference, "amount": obj.amount},
     )
+    await _tell(db, obj, "expense.decided", f"Expense {obj.reference} approved", to={obj.created_by} if obj.created_by else set(), actor=user_id)
     await db.commit()
     obj = await repo.get_by_id_for_tenant(tenant_id, id)
     return ExpenseRead.model_validate(obj)
@@ -293,6 +302,7 @@ async def reject_expense(db: AsyncSession, tenant_id: uuid.UUID, id: uuid.UUID, 
         summary=f"Rejected expense {obj.reference}",
         changes={"status": "Rejected", "reference": obj.reference},
     )
+    await _tell(db, obj, "expense.decided", f"Expense {obj.reference} rejected", to={obj.created_by} if obj.created_by else set(), actor=user_id)
     await db.commit()
     obj = await repo.get_by_id_for_tenant(tenant_id, id)
     return ExpenseRead.model_validate(obj)

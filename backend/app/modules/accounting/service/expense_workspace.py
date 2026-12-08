@@ -173,6 +173,13 @@ async def create(
             return await lifecycle.approve_expense(db, tenant, created.id, user.id, user.full_name)
         except ValidationError:
             await db.rollback()
+    # Waiting for a decision: tell the people who approve expenses.
+    from app.modules.accounting.models.expense import Expense
+    from app.modules.accounting.service.expense import _tell
+    row = await db.get(Expense, created.id)
+    if row is not None and row.status == "Pending":
+        await _tell(db, row, "expense.submitted", f"Expense {row.reference} waiting for approval", actor=user.id)
+        await db.commit()
     return created
 
 
@@ -228,12 +235,24 @@ async def act(
     return await handler(db, user.tenant_id, identity, user.id, user.full_name)
 
 
+async def _announce(db: AsyncSession, user: User, identity: uuid.UUID, event: str, word: str) -> None:
+    """Tell the people the business chose (and whoever recorded it) that an expense was paid or reversed."""
+    from app.modules.accounting.models.expense import Expense
+    from app.modules.accounting.service.expense import _tell
+    row = await db.get(Expense, identity)
+    if row is not None:
+        await _tell(db, row, event, f"Expense {row.reference} {word}", to={row.created_by} if row.created_by else set(), actor=user.id)
+        await db.commit()
+
+
 async def reverse(
     db: AsyncSession, user: User, active: uuid.UUID | None, identity: uuid.UUID, reason: str
 ):
     await ReportingRepository(db).lock_tenant(allow(user, "expenses", "approve"))
     await require_record(db, user, active, identity, "update")
-    return await lifecycle.reverse_expense(db, user.tenant_id, identity, user.id, reason, user.full_name)
+    result = await lifecycle.reverse_expense(db, user.tenant_id, identity, user.id, reason, user.full_name)
+    await _announce(db, user, identity, "expense.reversed", "reversed")
+    return result
 
 
 async def categories(db: AsyncSession, user: User, number: int, search: str) -> dict:
@@ -376,6 +395,7 @@ async def pay(db: AsyncSession, user: User, active: uuid.UUID | None, identity: 
     await ReportingRepository(db).lock_tenant(allow(user, "expenses", "approve"))
     await require_record(db, user, active, identity, "update")
     await cases.pay(db, user, identity, method, paid_on)
+    await _announce(db, user, identity, "expense.paid", "paid")
     return await _reloaded(db, user, identity)
 
 
