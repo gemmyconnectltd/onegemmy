@@ -1,14 +1,14 @@
 "use client";
 
-import { Bell, Menu, ChevronDown, Search, Loader2, Globe, Store, Moon, Sun, LogOut, Building2, UserCircle } from "lucide-react";
+import { Menu, ChevronDown, Search, Loader2, Globe, Store, Moon, Sun, LogOut, Building2, UserCircle } from "lucide-react";
 import Link from "next/link";
+import { NotificationBell } from "@/components/dashboard/NotificationBell";
 import { useAuth } from "@/lib/auth";
 import { useEffect, useState } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { useMyEntitlements } from "@/lib/api/hooks";
 import { useAppConfig } from "@/lib/appConfig";
 import { BranchSwitcher } from "./BranchSwitcher";
-import { Drawer } from "@/components/ui/Drawer";
 import { LogoMark } from "@/components/ui/LogoMark";
 import { NavigationSearch } from "./NavigationSearch";
 import { AskPesaaAI } from "@/components/ai/AskPesaaAI";
@@ -50,7 +50,6 @@ export function Topbar({ onToggleSidebar, sidebarExpanded, variant = "app" }: To
   const pathname = usePathname();
   const admin = variant === "admin";
   const [searchOpen, setSearchOpen] = useState(false);
-  const [notificationsOpen, setNotificationsOpen] = useState(false);
   const [showLang, setShowLang] = useState(false);
   const [showUser, setShowUser] = useState(false);
   useEffect(() => {
@@ -139,9 +138,7 @@ export function Topbar({ onToggleSidebar, sidebarExpanded, variant = "app" }: To
       <div className="hidden lg:block"><SupportMenu ai={!admin} /></div>
 
       {/* Notifications */}
-      {!admin && (
-        <button type="button" onClick={() => setNotificationsOpen(true)} aria-label="Notifications" className="flex h-9 w-9 sm:h-11 sm:w-11 shrink-0 items-center justify-center rounded-lg text-muted hover:bg-surface"><Bell size={18} /></button>
-      )}
+      {!admin && <NotificationBell />}
 
       {/* Theme toggle */}
       <button
@@ -241,7 +238,6 @@ export function Topbar({ onToggleSidebar, sidebarExpanded, variant = "app" }: To
       </div>
     </header>
     <NavigationSearch open={searchOpen} onClose={() => setSearchOpen(false)} />
-    <Drawer open={notificationsOpen} onClose={() => setNotificationsOpen(false)} title="Notifications" side="bottom"><div className="space-y-3 p-4"><p className="text-sm text-muted">Follow your support requests and work awaiting a decision.</p><Link href="/support" onClick={() => setNotificationsOpen(false)} className="flex min-h-11 items-center text-sm font-semibold text-accent">View support requests</Link>{hasPermission("approvals:read") && <Link href="/approvals" onClick={() => setNotificationsOpen(false)} className="flex min-h-11 items-center text-sm font-semibold text-accent">View approvals</Link>}</div></Drawer>
     </>
   );
 }

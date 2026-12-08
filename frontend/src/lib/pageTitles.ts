@@ -21,6 +21,7 @@ const ERP_PAGE_TITLES: Record<string, string> = {
   "/products": "Products",
   "/reports": "Reports",
   "/support": "Help & Support",
+  "/notifications": "Notifications",
   "/inventory": "Inventory Overview",
   "/inventory/products": "Products",
   "/inventory/products/settings": "Product Settings",

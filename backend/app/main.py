@@ -83,9 +83,15 @@ def create_app() -> FastAPI:
             from app.modules.accounting.service.cash_control import run_overdue_forever
             app.state.cash_overdue_task = asyncio.create_task(run_overdue_forever())
 
+        if settings.ENVIRONMENT != "test":
+            import asyncio
+
+            from app.modules.notifications.engine import run_forever
+            app.state.notifications_task = asyncio.create_task(run_forever())
+
     @app.on_event("shutdown")
     async def on_shutdown():
-        for name in ("marketing_task", "email_problems_task", "cash_overdue_task"):
+        for name in ("marketing_task", "email_problems_task", "cash_overdue_task", "notifications_task"):
             if t := getattr(app.state, name, None):
                 t.cancel()
         task = getattr(app.state, "support_task", None)

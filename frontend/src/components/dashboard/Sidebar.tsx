@@ -6,7 +6,8 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useAuth } from "@/lib/auth";
 import { useAppConfig } from "@/lib/appConfig";
-import { useApprovalSummary, useMyEntitlements } from "@/lib/api/hooks";
+import { useMyEntitlements } from "@/lib/api/hooks";
+import { useModuleBadges } from "@/lib/api/notifications";
 import { sidebarPrimaryNavigation } from "@/lib/sidebarNavigation";
 import { siteConfig } from "@/lib/config";
 import { LogoMark } from "@/components/ui/LogoMark";
@@ -83,9 +84,20 @@ function toggleGroup(id: string) {
   collapsedListeners.forEach(listener => listener());
 }
 
+/** A module's pending count: amber, red when something has waited over 2 days; "99+" above 99. Collapsed: a dot on the icon. */
+function NavBadge({ count, urgent, collapsed, label }: { count: number; urgent: boolean; collapsed: boolean; label: string }) {
+  const text = count > 99 ? "99+" : String(count);
+  const tone = urgent ? "bg-(--error) text-white" : "bg-(--warning) text-white";
+  const title = `${count} waiting for you in ${label}${urgent ? ", some for over 2 days" : ""}`;
+  return collapsed
+    ? <span title={title} aria-label={title} className={`absolute right-2 top-1.5 flex h-4 min-w-4 items-center justify-center rounded-full px-1 text-[9px] font-bold leading-none ${tone}`}>{text}</span>
+    : <span title={title} aria-label={title} className={`shrink-0 rounded-full px-1.5 py-px text-[11px] font-bold leading-4 ${tone}`}>{text}</span>;
+}
+
 function NavigationGroups({groups, path, collapsed = false, onNavigate, admin}: {groups: NavGroup[]; path: string; collapsed?: boolean; expandSidebar?: () => void; onNavigate?: () => void; admin: boolean}) {
   const folded = new Set<string>(JSON.parse(useSyncExternalStore(subscribeCollapsed, readCollapsed, () => "[]")));
-  const pendingApprovals = useApprovalSummary({ enabled: !admin }).data?.pending ?? 0;
+  // Pending items this person can act on, per module (from saved records; refreshed every 45 s and after each decision).
+  const badges = useModuleBadges(!admin).data ?? {};
   const mobile = !!onNavigate;  // the phone drawer: a 44px touch target with a little more air than the desktop rail
   const rowClass = `pesaa-nav-row relative flex ${mobile ? "h-11 px-5 text-[14px]" : "h-10 px-4 text-[13px]"} w-full items-center gap-3 text-left font-medium transition-colors focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent ${collapsed ? "justify-center px-0" : ""}`;
   return <>{groups.map((group, index) => {
@@ -101,8 +113,8 @@ function NavigationGroups({groups, path, collapsed = false, onNavigate, admin}: 
       <div id={listId}>{items.map(item => {
         const selected = isPrimaryActive(path, item);
         const tour = admin ? undefined : `nav-${item.tour ?? item.name.toLowerCase()}`;
-        return <Link key={item.href} href={item.href} aria-current={selected ? "page" : undefined} onClick={onNavigate} title={collapsed ? item.name : undefined} data-active={selected} data-tour={tour} className={rowClass}>
-          <item.icon size={18} strokeWidth={selected ? 2 : 1.7} className="shrink-0" aria-hidden />{!collapsed && <span className="min-w-0 flex-1 truncate">{item.name}</span>}{!collapsed && item.href === "/approvals" && pendingApprovals > 0 && <span aria-label={`${pendingApprovals} waiting`} className="rounded-full bg-red-500 px-1.5 text-[11px] font-bold text-white">{pendingApprovals}</span>}
+        return <Link key={item.href} href={item.href} aria-current={selected ? "page" : undefined} onClick={onNavigate} title={collapsed ? (badges[item.href]?.count ? `${item.name}: ${badges[item.href].count} waiting for you` : item.name) : undefined} data-active={selected} data-tour={tour} className={rowClass}>
+          <item.icon size={18} strokeWidth={selected ? 2 : 1.7} className="shrink-0" aria-hidden />{!collapsed && <span className="min-w-0 flex-1 truncate">{item.name}</span>}{badges[item.href]?.count ? <NavBadge count={badges[item.href].count} urgent={badges[item.href].urgent} collapsed={collapsed} label={item.name} /> : null}
         </Link>;
       })}</div>
     </section>;

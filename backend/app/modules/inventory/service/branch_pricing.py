@@ -17,6 +17,7 @@ Who may do what:
   branches changes only those branches.
 """
 import uuid
+from datetime import UTC, datetime
 from decimal import Decimal
 from typing import Any
 
@@ -289,6 +290,16 @@ def _describe(c: dict) -> str:
 SOURCES = {"inline": "Branch prices table", "bulk": "Bulk change", "product": "Product"}
 
 
+async def _tell(db: AsyncSession, user: Any, product_id: str, product: str, rows: list[dict], source: str) -> None:
+    """Branch price changes go to the people the business chose (in-app by default)."""
+    from app.modules.notifications.engine import publish
+    lines = "; ".join(f"{r['branch']}{' · ' + r['variant'] if r.get('variant') else ''}: {_describe(r).split(': ', 1)[-1]}" for r in rows)
+    await publish(db, user.tenant_id, "pricing.branch_changed", title=f"Prices changed for {product}", body=lines[:300],
+                  dedupe=f"price:{product_id}:{datetime.now(UTC).isoformat()}", link="/inventory/branch-prices",
+                  branch_ids=[uuid.UUID(r["branch_id"]) for r in rows], reference=SOURCES.get(source, source),
+                  details=[("Changed by", user.full_name or ""), ("Changes", lines[:300])], actor=user.id)
+
+
 async def _history(db: AsyncSession, user: Any, changed: list[dict], source: str = "inline") -> None:
     """One entry per product in its History (and the audit log): who, when, which branch, old → new."""
     from app.modules.audit.service import record_audit
@@ -301,6 +312,7 @@ async def _history(db: AsyncSession, user: Any, changed: list[dict], source: str
                            summary=f"Branch prices for {rows[0]['product']}: " + "; ".join(_describe(r) for r in rows)[:240],
                            changes={"source": source, "product": rows[0]["product"],
                                     "branches": [{k: r[k] for k in ("branch_id", "branch", "before", "after")} for r in rows]})
+        await _tell(db, user, product_id, rows[0]["product"], rows, source)
 
 
 async def _change(db: AsyncSession, user: Any, changes: list[Any], source: str = "inline", commit: bool = True) -> int:
@@ -585,6 +597,7 @@ async def _variant_change(db: AsyncSession, user: Any, product_id: uuid.UUID, ch
                            summary=(f"Variant branch prices for {product.name}: "
                                     + "; ".join(f"{c['variant']} · {_describe(c)}" for c in changed))[:240],
                            changes={"source": source, "product": product.name, "variants": changed})
+        await _tell(db, user, str(product.id), product.name, changed, source)
     return len(changed)
 
 

@@ -89,6 +89,11 @@ async def create_transfer(
             quantity=item_data.quantity,
         ))
 
+    from app.modules.notifications.engine import publish
+    await publish(db, tenant_id, "transfer.requested", title=f"Stock transfer {transfer.transfer_number} requested",
+                  body=f"{len(data.items)} {'item' if len(data.items) == 1 else 'items'} to move between branches", dedupe=f"transfer:{transfer.id}:requested",
+                  link=f"/inventory/transfers?transfer={transfer.id}", branch_ids=[transfer.from_branch_id, transfer.to_branch_id],
+                  reference=transfer.transfer_number, actor=user_id)
     await db.commit()
     return await _transfer_to_read(await repo.get_by_id_for_tenant(tenant_id, transfer.id))
 
@@ -175,8 +180,20 @@ async def update_transfer(
                 raise ValidationError("A transfer cannot go back to pending once it has moved")
         if data.status == "completed" and obj.status != "completed":
             await _apply_stock_movement(db, tenant_id, obj)
+            from app.modules.approvals.models import ApprovalRequest
+            from app.modules.approvals.service import mark_executed
+            approved = (await db.execute(select(ApprovalRequest).where(ApprovalRequest.tenant_id == tenant_id, ApprovalRequest.kind == "stock_transfer",
+                                                                       ApprovalRequest.subject_id == obj.id, ApprovalRequest.status == "approved"))).scalars().first()
+            await mark_executed(db, tenant_id, approved, obj.transfer_number)
         obj.status = data.status
         obj.completed_at = datetime.now(UTC) if data.status == "completed" else None
+        if data.status != "pending":
+            from app.modules.notifications.engine import publish
+            word = {"in_transit": "dispatched", "completed": "received", "cancelled": "cancelled"}[data.status]
+            await publish(db, tenant_id, "transfer.updated", title=f"Stock transfer {obj.transfer_number} {word}", body=f"The transfer was {word}.",
+                          dedupe=f"transfer:{obj.id}:{data.status}", link=f"/inventory/transfers?transfer={obj.id}",
+                          branch_ids=[obj.from_branch_id, obj.to_branch_id], reference=obj.transfer_number, actor=user_id,
+                          severity="warning" if data.status == "cancelled" else None)
     if data.notes is not None:
         obj.notes = data.notes
     obj = await TransferRepository(db).save(obj)
