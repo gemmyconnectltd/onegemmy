@@ -131,3 +131,25 @@ async def test_a_branch_can_sell_at_wholesale_with_no_product_wide_wholesale_pri
     # Kigali has no wholesale price for it: a wholesale sale there charges the retail price.
     there = await order_service.create_order(db, s.t.id, s.owner.id, sale(s.paper, 2, 5000, "wholesale", shop), active_branch_id=s.kigali.id)
     assert float(there.items[0].unit_price) == 5000
+
+
+async def test_the_receipt_qr_link_opens_that_receipt_without_signing_in(db):
+    from httpx import ASGITransport, AsyncClient
+
+    from app.core.database import get_db
+    from app.main import app
+    from app.modules.sales.public_receipt import receipt_token
+    s, eggs, _shop, _ = await world(db)
+    done = await order_service.create_order(db, s.t.id, s.owner.id, sale(eggs, 1, 4500), active_branch_id=s.kigali.id)
+
+    async def _db():
+        yield db
+    app.dependency_overrides[get_db] = _db
+    try:
+        async with AsyncClient(transport=ASGITransport(app=app, raise_app_exceptions=False), base_url="http://t") as client:
+            ok = await client.get(f"/api/v1/public/receipts/{done.id}.pdf", params={"t": receipt_token(s.t.id, done.id)})
+            assert ok.status_code == 200 and ok.content.startswith(b"%PDF")
+            forged = await client.get(f"/api/v1/public/receipts/{done.id}.pdf", params={"t": "0" * 24})
+            assert forged.status_code == 404
+    finally:
+        app.dependency_overrides.clear()

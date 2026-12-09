@@ -91,6 +91,8 @@ export type SaleResult = {
    *  saved order reference) — needed to download the invoice PDF.
    *  Undefined for sales saved before this field existed. */
   backendOrderId?: string;
+  /** Signs the public link to download this receipt (its QR code). */
+  receiptToken?: string;
   /** The customer on the sale, so the success screen can link to their account. */
   customerId?: string | null;
   payment: PaymentMethod;

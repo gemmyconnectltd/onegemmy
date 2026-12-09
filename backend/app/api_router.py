@@ -33,6 +33,7 @@ from app.modules.marketing.routes import router as marketing_router
 from app.modules.notifications.routes import router as notifications_router
 from app.modules.procurement.routes import procurement_router
 from app.modules.repairs.routes import router as repairs_router
+from app.modules.sales.public_receipt import router as public_receipt_router
 from app.modules.sales.routes import sales_router
 from app.modules.services.routes import services_router
 from app.modules.support.routes import router as support_router
@@ -46,6 +47,7 @@ api_router.include_router(billing_admin_router)
 api_router.include_router(approvals_router)
 api_router.include_router(notifications_router, prefix="/tenants")
 api_router.include_router(billing_public_router)
+api_router.include_router(public_receipt_router)
 api_router.include_router(billing_tenant_router)
 api_router.include_router(billing_callback_router)
 api_router.include_router(email_problems_router)

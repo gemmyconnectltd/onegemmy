@@ -145,6 +145,8 @@ export interface ApiOrder {
   /** retail | wholesale: the price list it was charged at (one shared stock). */
   sales_channel?: string;
   order_number: string;
+  /** Signs the public receipt link (the receipt's QR code). */
+  receipt_token?: string;
   customer_id: string | null;
   deal_id: string | null;
   branch_id: string | null;

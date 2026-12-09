@@ -1,7 +1,7 @@
 /* Receipt logos are cloned into an isolated print document and must remain native images. */
 /* eslint-disable @next/next/no-img-element */
 import qrcode from "qrcode-generator";
-import { resolveUploadUrl } from "@/lib/api/client";
+import { API_BASE, resolveUploadUrl } from "@/lib/api/client";
 import type { Tenant } from "@/lib/api";
 import type { SaleResult } from "./types";
 import { VAT_LABELS } from "@/lib/api/sales";
@@ -15,11 +15,22 @@ export function paymentLines(sale: Pick<SaleResult, "payment" | "tenders">, mone
   return [["Payment", paymentLabel(tenders[0]?.method ?? sale.payment)]];
 }
 
-/** A QR code (as SVG markup) that opens this sale in Pesaa; people still have to sign in to see it. None without a saved order id. */
-export function orderQrSvg(orderId: string | undefined): string | null {
-  if (!orderId || typeof window === "undefined") return null;
+/** What the receipt's QR code opens: the business's own website when it has one, otherwise a signed link where the customer
+ *  downloads this receipt (no account needed). None when neither is available. */
+export function receiptQrTarget(sale: SaleResult, tenant?: Tenant): { url: string; caption: string } | null {
+  const site = tenant?.website?.trim();
+  if (site) {
+    const url = /^https?:\/\//i.test(site) ? site : `https://${site}`;
+    return { url, caption: `Scan to visit ${url.replace(/^https?:\/\//i, "").replace(/\/$/, "")}` };
+  }
+  if (!sale.backendOrderId || !sale.receiptToken) return null;
+  return { url: `${API_BASE}/public/receipts/${sale.backendOrderId}.pdf?t=${sale.receiptToken}`, caption: "Scan to download this receipt" };
+}
+
+/** A QR code (as SVG markup) for a link. */
+export function qrSvg(url: string): string {
   const code = qrcode(0, "M");
-  code.addData(`${window.location.origin}/sales/orders/${orderId}`);
+  code.addData(url);
   code.make();
   return code.createSvgTag({ cellSize: 2, margin: 0, scalable: true });
 }
@@ -33,9 +44,10 @@ export function ReceiptDocument({ sale, tenant, currencySymbol, fmt, vatEnabled 
   sale: SaleResult; tenant?: Tenant; currencySymbol: string; fmt: (value: number) => string; vatEnabled: boolean;
 }) {
   const money = (value: number) => `${currencySymbol} ${fmt(value)}`;
-  const qr = orderQrSvg(sale.backendOrderId);
-  const row = (label: string, value: string) => <div className="receipt-row flex justify-between gap-3 py-0.5"><span>{label}</span><strong className="text-right tabular-nums">{value}</strong></div>;
-  const info = (label: string, value: string | null | undefined) => value ? <div className="receipt-info flex justify-between gap-3"><span className="text-muted">{label}</span><span className="text-right font-medium">{value}</span></div> : null;
+  const qrTarget = receiptQrTarget(sale, tenant);
+  const qr = qrTarget ? qrSvg(qrTarget.url) : null;
+  const row = (label: string, value: string) => <div className="receipt-row flex justify-between gap-3 py-0.5"><span className="font-semibold">{label}</span><strong className="text-right tabular-nums">{value}</strong></div>;
+  const info = (label: string, value: string | null | undefined) => value ? <div className="receipt-info flex justify-between gap-3"><span className="text-muted">{label}</span><span className="text-right font-bold">{value}</span></div> : null;
   const address = tenant ? [tenant.address, tenant.city, tenant.country].filter(Boolean).join(", ") : "";
   const contact = tenant ? [tenant.phone, tenant.email].filter(Boolean).join(" · ") : "";
   const tax = [tenant?.tin ? `TIN ${tenant.tin}` : "", vatEnabled && tenant?.vat_number ? `VAT ${tenant.vat_number}` : ""].filter(Boolean).join(" · ");
@@ -44,8 +56,8 @@ export function ReceiptDocument({ sale, tenant, currencySymbol, fmt, vatEnabled 
       {tenant?.logo_url && <div className="receipt-logo-frame mx-auto mb-2 flex h-16 w-16 items-center justify-center overflow-hidden rounded-xl border border-border bg-white p-1.5">
         <img className="receipt-logo max-h-full max-w-full object-contain" src={resolveUploadUrl(tenant.logo_url) ?? undefined} alt={tenant.name} /></div>}
       <h1 className="text-base font-bold">{tenant?.name ?? "Order"}</h1>
-      {address && <p className="text-muted">{address}</p>}
-      {contact && <p className="text-muted">{contact}</p>}
+      {address && <p className="font-semibold text-muted">{address}</p>}
+      {contact && <p className="font-semibold text-muted">{contact}</p>}
       {tax && <p className="font-semibold">{tax}</p>}
     </header>
     <section className="receipt-order mb-3 border-b border-dashed border-border pb-3">
@@ -56,15 +68,15 @@ export function ReceiptDocument({ sale, tenant, currencySymbol, fmt, vatEnabled 
       {info("Customer", sale.customerName)}{info("Customer TIN", sale.customerTin)}
     </section>
     <table className="receipt-items w-full table-fixed text-left">
-      <thead><tr><th className="border-b border-border pb-1.5 text-[10px] font-semibold uppercase tracking-wide text-muted">Item</th>
-        <th className="receipt-qty w-[14%] border-b border-border pb-1.5 text-center text-[10px] font-semibold uppercase tracking-wide text-muted">Qty</th>
-        <th className="w-[32%] border-b border-border pb-1.5 text-right text-[10px] font-semibold uppercase tracking-wide text-muted">Amount</th></tr></thead>
+      <thead><tr><th className="border-b border-border pb-1.5 text-[10px] font-bold uppercase tracking-wide text-muted">Item</th>
+        <th className="receipt-qty w-[14%] border-b border-border pb-1.5 text-center text-[10px] font-bold uppercase tracking-wide text-muted">Qty</th>
+        <th className="w-[32%] border-b border-border pb-1.5 text-right text-[10px] font-bold uppercase tracking-wide text-muted">Amount</th></tr></thead>
       <tbody>{sale.items.map(item => <tr key={item.id} className="border-b border-dotted border-border/70 last:border-0">
-        <td className="py-1.5 pr-2 align-top"><p className="receipt-item-name break-words font-medium">{item.name}</p>
+        <td className="py-1.5 pr-2 align-top"><p className="receipt-item-name break-words font-bold">{item.name}</p>
           {item.variant_attributes && <small className="receipt-meta block text-muted">{Object.values(item.variant_attributes).filter(Boolean).join(" · ")}</small>}
-          <small className="receipt-meta block text-muted">@ {item.discount > 0 ? <s>{money(item.price)}</s> : money(item.price)}{item.discount > 0 ? ` · −${money(item.discount)}` : ""}</small></td>
-        <td className="receipt-qty py-1.5 text-center align-top tabular-nums">{item.qty}</td>
-        <td className="py-1.5 text-right align-top font-medium tabular-nums">{money(item.price * item.qty - item.discount)}</td></tr>)}</tbody>
+          <small className="receipt-meta block font-semibold text-muted">@ {item.discount > 0 ? <s>{money(item.price)}</s> : money(item.price)}{item.discount > 0 ? ` · −${money(item.discount)}` : ""}</small></td>
+        <td className="receipt-qty py-1.5 text-center align-top font-bold tabular-nums">{item.qty}</td>
+        <td className="py-1.5 text-right align-top font-bold tabular-nums">{money(item.price * item.qty - item.discount)}</td></tr>)}</tbody>
     </table>
     {!!sale.discountDetails?.length && <p className="mt-2 break-words text-xs">Offers: {sale.discountDetails.map(item => `${item.name}${item.coupon_code ? ` (${item.coupon_code})` : ""}`).join(" · ")}</p>}
     <section className="receipt-totals mt-3 border-t border-dashed border-border pt-2">
@@ -81,7 +93,7 @@ export function ReceiptDocument({ sale, tenant, currencySymbol, fmt, vatEnabled 
     <footer className="receipt-footer mt-4 border-t border-dashed border-border pt-3 text-center">
       {qr && <figure className="receipt-qr mb-2 flex flex-col items-center gap-1">
         <div className="receipt-qr-code h-24 w-24 bg-white p-1 [&_svg]:h-full [&_svg]:w-full" role="img" aria-label={`QR code for order ${sale.orderId}`} dangerouslySetInnerHTML={{ __html: qr }} />
-        <figcaption className="text-[10px] text-muted">Scan to view order {sale.orderId}</figcaption>
+        <figcaption className="text-[10px] font-medium text-muted">{qrTarget?.caption}</figcaption>
       </figure>}
       <p className="receipt-thanks text-[13px] font-semibold text-foreground">Thank you for shopping with {tenant?.name?.trim() || "us"}!</p>
       <p className="receipt-powered mt-3 text-center text-[10px] tracking-wide text-muted">Powered by <strong className="font-semibold text-foreground">Pesaa</strong></p>

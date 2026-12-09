@@ -3,7 +3,7 @@ from datetime import date, datetime
 from decimal import Decimal
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, computed_field
 
 from app.modules.discounts.schemas import ManualDiscount
 from app.modules.sales.schemas.customer import CustomerRead
@@ -126,6 +126,12 @@ class OrderRead(BaseModel):
     id: uuid.UUID
     tenant_id: uuid.UUID
     order_number: str
+
+    @computed_field  # signs the public receipt link printed as a QR code on the receipt
+    @property
+    def receipt_token(self) -> str:
+        from app.modules.sales.public_receipt import receipt_token
+        return receipt_token(self.tenant_id, self.id)
     # The SO- number it had while it was a sales order (before it was completed), and the quotation it was converted from.
     sales_order_number: str | None = None
     quotation_number: str | None = None

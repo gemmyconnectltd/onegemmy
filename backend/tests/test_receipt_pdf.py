@@ -27,3 +27,20 @@ def test_receipt_is_thermal_width(paper, points):
     width = float(re.search(rb"/MediaBox \[\s*0 0 ([\d.]+)", pdf).group(1))
     assert abs(width - points) < 0.5
     assert b"/Count 1" in pdf  # one continuous slip, as long as the receipt
+
+
+def test_the_qr_code_opens_the_website_or_a_signed_receipt_link():
+    import uuid
+
+    from app.modules.sales.public_receipt import receipt_token
+    from app.modules.sales.service.receipt_pdf import receipt_qr_target
+    order = N(id=uuid.uuid4(), tenant_id=uuid.uuid4())
+    assert receipt_qr_target(N(website="kigalifresh.rw"), order) == ("https://kigalifresh.rw", "Scan to visit kigalifresh.rw")
+    url, caption = receipt_qr_target(N(website=None), order)
+    assert url.endswith(f"/api/v1/public/receipts/{order.id}.pdf?t={receipt_token(order.tenant_id, order.id)}")
+    assert caption == "Scan to download this receipt"
+    # The signature is for that one order: another order or business gets a different one.
+    assert receipt_token(order.tenant_id, uuid.uuid4()) != receipt_token(order.tenant_id, order.id)
+    sale = _sale()
+    sale.id, sale.tenant_id = order.id, order.tenant_id
+    assert build_receipt(sale, TENANT, "80mm", "Alice").startswith(b"%PDF")  # renders with the QR code

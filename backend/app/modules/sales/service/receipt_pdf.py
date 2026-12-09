@@ -14,6 +14,8 @@ from decimal import Decimal
 from xml.sax.saxutils import escape
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
+from reportlab.graphics.barcode.qr import QrCodeWidget
+from reportlab.graphics.shapes import Drawing
 from reportlab.lib import colors
 from reportlab.lib.enums import TA_CENTER, TA_LEFT, TA_RIGHT
 from reportlab.lib.pagesizes import A4
@@ -61,6 +63,30 @@ def _styles(width: float) -> dict[str, ParagraphStyle]:
     }
 
 
+def receipt_qr_target(tenant, order) -> tuple[str, str] | None:
+    """What the receipt's QR code opens: the business's own website when it has one, otherwise a signed link where the
+    customer downloads this receipt (no account needed). Same rule as the receipt on screen."""
+    site = (getattr(tenant, "website", None) or "").strip()
+    if site:
+        url = site if site.lower().startswith(("http://", "https://")) else f"https://{site}"
+        return url, f"Scan to visit {url.split('://', 1)[1].rstrip('/')}"
+    if getattr(order, "id", None) is None:
+        return None
+    from app.core.config import settings
+    from app.modules.sales.public_receipt import receipt_token
+    token = receipt_token(order.tenant_id, order.id)
+    return f"{settings.API_PUBLIC_URL.rstrip('/')}/api/v1/public/receipts/{order.id}.pdf?t={token}", "Scan to download this receipt"
+
+
+def _qr(url: str, size: float) -> Drawing:
+    widget = QrCodeWidget(url, barLevel="M")
+    x0, y0, x1, y1 = widget.getBounds()
+    drawing = Drawing(size, size, transform=[size / (x1 - x0), 0, 0, size / (y1 - y0), 0, 0])
+    drawing.add(widget)
+    drawing.hAlign = "CENTER"
+    return drawing
+
+
 def _rows(pairs, st, width, strong=False) -> Table:
     data = [[Paragraph(escape(k), st["bold" if strong else "body"]), Paragraph(escape(v), st["rightbold" if strong else "right"])] for k, v in pairs]
     t = Table(data, colWidths=[width * 0.55, width * 0.45])
@@ -106,14 +132,14 @@ def build_receipt(order, tenant, paper: str = "80mm", cashier: str | None = None
         meta.append(("Customer", order.customer.name))
         if getattr(order.customer, "tin", None):
             meta.append(("Customer TIN", order.customer.tin))
-    flow += [_rows(meta, st, width), Spacer(1, 2.5 * mm)]
+    flow += [_rows(meta, st, width, strong=True), Spacer(1, 2.5 * mm)]
 
     for item in order.items:
         name = item.product_name + (" (" + ", ".join(f"{v}" for v in (item.variant_attributes or {}).values()) + ")" if item.variant_attributes else "")
         qty = Decimal(str(item.quantity)).normalize()
         flow.append(Paragraph(escape(name), st["bold"]))
         gross = Decimal(str(item.unit_price)) * Decimal(str(item.quantity))
-        flow.append(_rows([(f"{qty:f} x {money(item.unit_price)}", money(gross))], st, width))
+        flow.append(_rows([(f"{qty:f} x {money(item.unit_price)}", money(gross))], st, width, strong=True))
         if item.discount:
             flow.append(_rows([("  Discount", f"-{money(item.discount)}")], st, width))
         flow.append(Spacer(1, 1.2 * mm))
@@ -130,7 +156,7 @@ def build_receipt(order, tenant, paper: str = "80mm", cashier: str | None = None
     if order.tax:
         exclusive = order.total > (Decimal(str(subtotal or 0)) - Decimal(str(discount or 0)) + Decimal("0.005"))
         totals.append(("VAT" if exclusive else "VAT included", money(order.tax)))
-    flow.append(_rows(totals, st, width))
+    flow.append(_rows(totals, st, width, strong=True))
     total = Table([[Paragraph("TOTAL", st["total"]), Paragraph(escape(money(order.total)), st["totalright"])]], colWidths=[width * 0.45, width * 0.55])
     total.setStyle(TableStyle([("LEFTPADDING", (0, 0), (-1, -1), 0), ("RIGHTPADDING", (0, 0), (-1, -1), 0), ("TOPPADDING", (0, 0), (-1, -1), 3)]))
     flow += [total, Spacer(1, 2 * mm)]
@@ -151,7 +177,12 @@ def build_receipt(order, tenant, paper: str = "80mm", cashier: str | None = None
             pay.append(("Due date", order.due_date.strftime("%d %b %Y")))
     elif order.change_due:
         pay.append(("Change", money(order.change_due)))
-    flow += [_rows(pay, st, width), Spacer(1, 3 * mm), Paragraph(escape(f"Thank you for shopping with {(tenant.name or '').strip() or 'us'}!"), st["thanks"]),
+    flow.append(_rows(pay, st, width, strong=True))
+    target = receipt_qr_target(tenant, order)
+    if target:
+        url, caption = target
+        flow += [Spacer(1, 3 * mm), _qr(url, 24 * mm), Paragraph(escape(caption), st["center"])]
+    flow += [Spacer(1, 3 * mm), Paragraph(escape(f"Thank you for shopping with {(tenant.name or '').strip() or 'us'}!"), st["thanks"]),
              Paragraph("We look forward to seeing you again.", st["center"]),
              Spacer(1, 2.5 * mm), Paragraph(POWERED_BY_MARKUP, st["powered"])]
 
