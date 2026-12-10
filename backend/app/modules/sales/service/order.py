@@ -830,6 +830,67 @@ async def _refuse_hidden_products(db: AsyncSession, tenant_id: uuid.UUID, branch
 
 
 
+async def salesperson_picker_enabled(db: AsyncSession, tenant_id: uuid.UUID) -> bool:
+    """Whether Pesaa switched on choosing the salesperson at the POS for this business (Tenant.pos_salesperson_picker)."""
+    from app.modules.tenants.models import Tenant
+    return bool((await db.execute(select(Tenant.pos_salesperson_picker).where(Tenant.id == tenant_id))).scalar_one_or_none())
+
+
+async def may_choose_salesperson(db: AsyncSession, user) -> bool:
+    """Crediting a sale to someone else: the business has the POS picker switched on, and the person is the owner (or an
+    administrator) or holds pos:assign_salesperson."""
+    if not await salesperson_picker_enabled(db, user.tenant_id):
+        return False
+    return bool(user.is_superuser or "pos:assign_salesperson" in user.permissions_names)
+
+
+def seniority(role: str | None, is_superuser: bool, role_name: str | None, permissions: set[str] | frozenset[str]) -> int:
+    """Where someone sits in the business, top first: 0 owner, 1 administrator / general manager, 2 branch manager, 3 other managers
+    (approve sales or hold a manager role: sales, accounting, HR…), 4 supervisor, 5 everyone else. People see and pick, as salesperson,
+    only people at their own level or below."""
+    title = f"{role_name or ''} {role or ''}".lower()
+    if (role or "").strip().lower() in ("owner", "owner/ceo") or (role_name or "").strip().lower() == "owner/ceo":
+        return 0
+    if is_superuser or (role or "").strip().lower() == "admin" or (role_name or "").strip().lower() in ("admin", "general manager"):
+        return 1
+    if "branch manager" in title:
+        return 2
+    if "orders:approve" in permissions or "manager" in title:
+        return 3
+    if "supervisor" in title:
+        return 4
+    return 5
+
+
+async def sales_team_for(db: AsyncSession, user) -> list:
+    """The people this user may see and credit a sale to: themselves, and everyone at their level or below (never the owner or anyone
+    above them). The owner sees everyone. Rows are users, with role and permissions loaded; inactive people with past sales included."""
+    from sqlalchemy.orm import selectinload
+
+    from app.core.permission_policy import effective_permissions
+    from app.modules.tenants.models import Role, User
+    rows = list((await db.execute(select(User).where(User.tenant_id == user.tenant_id)
+                                  .options(selectinload(User.role_rel).selectinload(Role.permissions)).order_by(User.full_name))).scalars().all())
+
+    def level(u) -> int:
+        stored = [p.name for p in u.role_rel.permissions] if u.role_rel else []
+        perms = set(effective_permissions(stored, business_user=bool(u.is_active)))
+        return seniority(u.role, bool(u.is_superuser), u.role_rel.name if u.role_rel else None, perms)
+    mine = next((level(u) for u in rows if u.id == user.id), 5)
+    return [u for u in rows if u.id == user.id or level(u) >= mine]
+
+
+async def may_credit(db: AsyncSession, user, salesperson_id: uuid.UUID) -> bool:
+    """Whether this user may credit a sale to that person: themselves, or someone at their level or below. Someone who isn't a member
+    of the business is left to the salesperson check (resolve_salesperson), which refuses them with its own message."""
+    from app.modules.tenants.models import User
+    if salesperson_id == user.id:
+        return True
+    if (await db.execute(select(User.id).where(User.id == salesperson_id, User.tenant_id == user.tenant_id))).first() is None:
+        return True
+    return any(u.id == salesperson_id for u in await sales_team_for(db, user))
+
+
 async def wholesale_enabled(db: AsyncSession, tenant_id: uuid.UUID) -> bool:
     """Whether Pesaa switched wholesale on for this business (Tenant.wholesale); off by default."""
     from app.modules.tenants.models import Tenant

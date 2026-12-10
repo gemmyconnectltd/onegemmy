@@ -75,17 +75,15 @@ async def sales_team(db: DbSession, current_user: CurrentUser):
     from sqlalchemy import func, select
 
     from app.modules.sales.models.order import Order
-    from app.modules.tenants.models import User
     own = await service.own_sales_scope(db, current_user)
     # How many sales each person is credited with, so filters can offer only people who actually sold (inactive ones too: their
     # past sales still exist). Two people with the same name are told apart by their email.
     counts = dict((await db.execute(select(Order.salesperson_id, func.count()).where(
         Order.tenant_id == current_user.tenant_id, Order.salesperson_id.isnot(None), Order.archived_at.is_(None)).group_by(Order.salesperson_id))).all())
-    stmt = select(User.id, User.full_name, User.email, User.is_active).where(
-        User.tenant_id == current_user.tenant_id, (User.is_active.is_(True)) | (User.id.in_(list(counts) or [None]))).order_by(User.full_name)
+    # Only people at this user's level or below (the owner sees everyone): a manager never sees the owner or anyone above them.
+    rows = [u for u in await service.sales_team_for(db, current_user) if u.is_active or u.id in counts]
     if own is not None:
-        stmt = stmt.where(User.id == own)
-    rows = (await db.execute(stmt)).all()
+        rows = [u for u in rows if u.id == own]
     names = [r.full_name for r in rows]
     return success_response(data=[{
         "id": r.id, "name": r.full_name if names.count(r.full_name) == 1 else f"{r.full_name} ({r.email})",
@@ -152,8 +150,11 @@ async def create_order(data: OrderCreate, db: DbSession, current_user: CurrentUs
         if "pos" in (getattr(current_user, "disabled_modules", None) or []) and not current_user.is_superuser:
             raise ForbiddenError("Point of Sale has been switched off for your account. Ask an administrator of your business.")
     can_approve = current_user.is_superuser or "credit:approve" in current_user.permissions_names
-    if data.salesperson_id and data.salesperson_id != current_user.id and not current_user.is_superuser:
-        raise ForbiddenError("Only the business owner can record a sale for another salesperson")
+    if data.salesperson_id and data.salesperson_id != current_user.id:
+        if not await service.may_choose_salesperson(db, current_user):
+            raise ForbiddenError("You can't credit this sale to another salesperson. Ask an owner for the \"Choose the salesperson\" permission.")
+        if not await service.may_credit(db, current_user, data.salesperson_id):
+            raise ForbiddenError("You can credit a sale only to yourself or someone at your level or below")
     if data.ordered_at is not None:
         await service.require_backdating_allowed(db, current_user, data.ordered_at, data.backdate_reason)
     can_sell_credit = current_user.is_superuser or "credit:create" in current_user.permissions_names
@@ -183,6 +184,8 @@ async def get_order(id: uuid.UUID, db: DbSession, current_user: CurrentUser):
 async def change_salesperson(id: uuid.UUID, data: SalespersonChange, db: DbSession, current_user: CurrentUser):
     """Re-credit a sale to another salesperson. Needs approval authority on sales; the reason is audited."""
     _require_tenant(current_user.tenant_id)
+    if not await service.may_credit(db, current_user, data.salesperson_id):
+        raise ForbiddenError("You can credit a sale only to yourself or someone at your level or below")
     obj = await service.change_salesperson(db, current_user.tenant_id, id, data.salesperson_id, data.reason, current_user.id, current_user.full_name)
     return success_response(data=obj.model_dump(), message="Salesperson updated")
 

@@ -218,6 +218,16 @@ function TenantDetailPageInner() {
     });
   };
 
+  const toggleSalespersonPicker = () => {
+    if (!tenant) return;
+    const next = !tenant.pos_salesperson_picker;
+    setNotice(null);
+    updateTenant.mutate({ id, data: { pos_salesperson_picker: next } }, {
+      onSuccess: () => setNotice({ kind: "success", text: `Choosing the salesperson ${next ? "switched on" : "switched off"} for ${tenant.name}. ${next ? "The owner, and people they give the \"Choose the salesperson\" permission, can credit a POS sale to someone else." : "Every POS sale is credited to the person who rings it up; past sales keep their salesperson."}` }),
+      onError: () => setNotice({ kind: "error", text: "Choosing the salesperson could not be changed. Try again." }),
+    });
+  };
+
   const toggleBranchPricingSelfService = () => {
     if (!tenant) return;
     const next = !(tenant.branch_pricing_self_service ?? true);
@@ -342,6 +352,10 @@ function TenantDetailPageInner() {
       <div className="flex items-center gap-2 rounded-xl border border-border bg-surface px-3 py-2" title="Selling at wholesale: wholesale prices, the POS Retail/Wholesale switch, wholesale customers and the sales split by channel">
         <Toggle checked={tenant.wholesale ?? false} onChange={toggleWholesale} disabled={updateTenant.isPending} size="sm" label={tenant.wholesale ? `Switch off wholesale for ${tenant.name}` : `Switch on wholesale for ${tenant.name}`} />
         <span className="text-sm font-medium text-foreground">Wholesale {tenant.wholesale ? "on" : "off"}</span>
+      </div>
+      <div className="flex items-center gap-2 rounded-xl border border-border bg-surface px-3 py-2" title="At the POS, the owner and people with the &quot;Choose the salesperson&quot; permission can credit a sale to another salesperson">
+        <Toggle checked={tenant.pos_salesperson_picker ?? false} onChange={toggleSalespersonPicker} disabled={updateTenant.isPending} size="sm" label={tenant.pos_salesperson_picker ? `Switch off choosing the salesperson for ${tenant.name}` : `Switch on choosing the salesperson for ${tenant.name}`} />
+        <span className="text-sm font-medium text-foreground">POS salesperson {tenant.pos_salesperson_picker ? "on" : "off"}</span>
       </div>
       <div className="flex items-center gap-2 rounded-xl border border-border bg-surface px-3 py-2" title="Whether the business owner may switch branch prices on and off themselves in Business Settings">
         <Toggle checked={tenant.branch_pricing_self_service ?? true} onChange={toggleBranchPricingSelfService} disabled={updateTenant.isPending} size="sm" label={(tenant.branch_pricing_self_service ?? true) ? `Stop ${tenant.name} managing branch prices` : `Allow ${tenant.name} to manage branch prices`} />

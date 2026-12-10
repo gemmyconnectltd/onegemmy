@@ -1,5 +1,6 @@
 "use client";
 
+import { useAuth } from "@/lib/auth";
 import { useState, type ReactNode } from "react";
 import { ArrowDownToLine, ArrowUpFromLine, Check, HelpCircle, Lock, X } from "lucide-react";
 import { Button } from "@/components/ui/Button";
@@ -89,6 +90,7 @@ export function OpenTillDrawer({ open, onClose, onDone }: { open: boolean; onClo
 }
 
 function OpenTillForm({ onClose, onDone }: { onClose: () => void; onDone?: (t: TillDetail) => void }) {
+  const myName = useAuth().user?.name || "You";  // the person signed in, by their own name
   const { currency } = useAppConfig();
   const options = useTillOptions();
   const cash = useCashOptions();
@@ -123,7 +125,7 @@ function OpenTillForm({ onClose, onDone }: { onClose: () => void; onDone?: (t: T
           <datalist id="till-labels">{options.data?.till_labels.map((l) => <option key={l} value={l} />)}</datalist>
           {branches.length > 1 && <Field label="Branch" hint="Your own branch when left empty"><Select value={branch} onChange={(e) => setBranch(e.target.value)}>
             <option value="">My branch</option>{branches.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}</Select></Field>}
-          {options.data?.can_open_for_others && <PersonPicker label="Cashier" value={cashier} onChange={setCashier} allLabel="Me" placeholder="Search people"
+          {options.data?.can_open_for_others && <PersonPicker label="Cashier" value={cashier} onChange={setCashier} allLabel={myName} placeholder="Search people"
             people={(options.data?.people ?? []).filter((p) => p.id !== options.data?.me).map((p) => ({ id: p.id, name: p.name, hint: p.email }))} />}
           <MoneyField label="Opening cash" currency={currency} value={float} onChange={setFloat} hint="The cash counted in the drawer before the first sale" />
         </FormSection>
@@ -139,6 +141,7 @@ export function MoveCashDrawer({ till, kind, onClose }: { till: TillDetail | nul
 }
 
 function MoveCashForm({ till, kind, onClose }: { till: TillDetail; kind: "float_in" | "drop"; onClose: () => void }) {
+  const myName = useAuth().user?.name || "You";  // the person signed in, by their own name
   const { currency } = useAppConfig();
   const money = useCashMoney();
   const options = useTillOptions();
@@ -172,7 +175,7 @@ function MoveCashForm({ till, kind, onClose }: { till: TillDetail; kind: "float_
           <MoneyField label="Amount" required currency={currency} value={amount} onChange={setAmount} />
           {kind === "drop"
             ? <Recipient person={person} location={location} onPerson={setPerson} onLocation={setLocation} people={options.data?.people ?? []} exclude={till.cashier_id} />
-            : <PersonPicker label="Who gives the cash" value={person} onChange={setPerson} allLabel={options.data?.me === till.cashier_id ? undefined : "Me"} placeholder="Search people"
+            : <PersonPicker label="Who gives the cash" value={person} onChange={setPerson} allLabel={options.data?.me === till.cashier_id ? undefined : myName} placeholder="Search people"
                 people={(options.data?.people ?? []).filter((p) => p.id !== till.cashier_id).map((p) => ({ id: p.id, name: p.name, hint: p.email }))} />}
           <FormRow><Field label="Reason" required><Textarea rows={2} value={reason} maxLength={1000} placeholder={kind === "drop" ? "Too much cash in the drawer" : "Change for the day"} onChange={(e) => setReason(e.target.value)} /></Field></FormRow>
         </FormSection>

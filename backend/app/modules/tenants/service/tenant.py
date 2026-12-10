@@ -62,6 +62,8 @@ async def update_tenant(db: AsyncSession, tenant_id: uuid.UUID, data: TenantUpda
         raise ValidationError("Choose an IANA timezone; it cannot be empty")
     if tenant.archived_at is not None and updates.get("is_active") is True:
         raise ValidationError("Archived businesses cannot be activated")
+    if "pos_salesperson_picker" in updates and updates["pos_salesperson_picker"] is None:
+        raise ValidationError("Choosing the salesperson must be switched on or off")
     if "wholesale" in updates and updates["wholesale"] is None:
         raise ValidationError("Wholesale must be switched on or off")
     if "branch_pricing" in updates and updates["branch_pricing"] is None:

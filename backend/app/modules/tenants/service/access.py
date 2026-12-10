@@ -17,7 +17,7 @@ from app.modules.tenants.models import Branch, FeatureFlag, Permission, Role, Us
 from app.modules.tenants.service.feature import ENABLED, NOT_INCLUDED, resolve_modules
 
 ACTION_LABELS = {"read": "View", "create": "Create", "update": "Update", "delete": "Delete", "approve": "Approve"}
-ACTION_ORDER = ("read", "create", "update", "delete", "approve", "activate", "apply", "promotions", "coupons", "analytics", "settings", "manage", "release", "backdate")
+ACTION_ORDER = ("read", "create", "update", "delete", "approve", "activate", "apply", "promotions", "coupons", "analytics", "settings", "manage", "release", "backdate", "assign_salesperson")
 WRITE_ACTIONS = ("create", "update", "delete", "approve")
 BUSINESS = "business"  # resources that belong to no ERP module (people, roles, branches, billing ...)
 
@@ -54,6 +54,7 @@ _ACTION_LABELS = {
     ("branch_prices", "manage"): "Manage branch prices",
     ("quality", "release"): "Release batches to saleable stock",
     ("orders", "backdate"): "Record sales for an earlier date",
+    ("pos", "assign_salesperson"): "Choose the salesperson on a sale",
     ("cost_prices", "read"): "See cost prices",
     ("cost_prices", "update"): "Change cost prices",
     ("cash_deposits", "create"): "Bank own till cash", ("cash_deposits", "read"): "See all till cash in their branches",

@@ -50,7 +50,7 @@ def test_receipt_words(plain_pdf):
     from tests.test_receipt_pdf import _sale
 
     t = text(build_receipt(N(**{**_sale().__dict__, "order_number": "INV-0017"}), SHOP, "80mm", "Alice"))
-    assert "RECEIPT" in t and "Receipt for invoice INV-0017" in t
+    assert "SALES RECEIPT" in t and "Receipt No. INV-0017" in t
 
 
 @pytest.mark.db

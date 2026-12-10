@@ -18,7 +18,8 @@ API = "/api/v1/tenants"
 
 async def team(db, monkeypatch):
     monkeypatch.setattr(settings, "ENFORCE_PLAN_ENTITLEMENTS", False)
-    tenant = Tenant(name="Team test", slug=uuid.uuid4().hex, currency="RWF", is_active=True, subscription_status="active", approval_rules={})
+    tenant = Tenant(name="Team test", slug=uuid.uuid4().hex, currency="RWF", is_active=True, subscription_status="active", approval_rules={},
+                    pos_salesperson_picker=True)  # Pesaa switched choosing the salesperson on for this business
     db.add(tenant)
     await db.flush()
     catalog = await ensure_permissions_seeded(db)
@@ -146,7 +147,7 @@ async def test_sales_team_lists_active_people_for_the_picker_without_user_admin_
     try:
         async with client(ann) as c:
             names = [m["name"] for m in (await c.get(f"{API}/sales/team")).json()["data"]]
-            assert names == ["Ann", "Owner"]
+            assert names == ["Ann"]  # a member never sees the owner (or anyone above them)
         tenant.approval_rules = {"own_sales_only": True}
         await db.flush()
         async with client(ann) as c:
@@ -156,12 +157,12 @@ async def test_sales_team_lists_active_people_for_the_picker_without_user_admin_
 
 
 @pytest.mark.db
-async def test_only_the_business_owner_can_record_a_sale_for_another_salesperson(db, monkeypatch):
+async def test_choosing_another_salesperson_needs_the_permission_and_the_owner_always_may(db, monkeypatch):
     _tenant, ann, ben, owner, client, sale = await team(db, monkeypatch)
     try:
         async with client(ann) as c:
             refused = await c.post(f"{API}/sales/orders", json=sale(1, salesperson_id=str(ben.id)))
-            assert refused.status_code == 403 and "business owner" in refused.text
+            assert refused.status_code == 403 and "Choose the salesperson" in refused.text  # Ann lacks pos:assign_salesperson
             mine = await c.post(f"{API}/sales/orders", json=sale(1, salesperson_id=str(ann.id)))
             assert mine.status_code in (200, 201), mine.text
             assert mine.json()["data"]["salesperson_id"] == str(ann.id)

@@ -1,5 +1,6 @@
 "use client";
 
+import { useAuth } from "@/lib/auth";
 import { VAT_LABELS, type TaxPreviewLine } from "@/lib/api/sales";
 import { Pencil } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
@@ -64,6 +65,7 @@ export function CartPanel({
   const custRef = useRef<HTMLDivElement>(null);
   // Recording a new customer without leaving the till
   const can = useCan();
+  const { user } = useAuth();
   const backdating = useBackdating();
   const createCustomer = useCreateCustomer();
   const [adding, setAdding] = useState(false);
@@ -208,11 +210,13 @@ export function CartPanel({
             </div>
           )}
         </div>
-        {team.length > 1 && onSalespersonChange && (
+        {onSalespersonChange && (
           <label className="flex h-9 items-center gap-2 rounded-xl border border-border bg-surface pl-3 pr-1.5 text-[12.5px] font-semibold">
             <span className="shrink-0 text-muted">Salesperson</span>
             <select aria-label="Salesperson" value={salespersonId} onChange={(e) => onSalespersonChange(e.target.value)} className="min-w-0 flex-1 truncate bg-transparent py-1 text-foreground focus-visible:outline-2 focus-visible:outline-accent">
-              <option value="">Me</option>{team.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
+              {/* The person ringing it up, by their own name (the default), then everyone else in the business */}
+              <option value="">{user?.name || "Choose a salesperson"}</option>
+              {team.filter((m) => m.id !== user?.id).map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
             </select>
           </label>
         )}

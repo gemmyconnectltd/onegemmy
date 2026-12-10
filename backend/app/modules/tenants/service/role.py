@@ -63,6 +63,8 @@ def _permission_actions_for(resource: str) -> tuple[str, ...]:
         return (*_PERMISSION_ACTIONS, "release")
     if resource == "orders":  # orders:backdate = record a sale for an earlier day, when the business requires the permission
         return (*_PERMISSION_ACTIONS, "backdate")
+    if resource == "pos":  # pos:assign_salesperson = credit a sale to another salesperson at the till (where Pesaa switched it on)
+        return (*_PERMISSION_ACTIONS, "assign_salesperson")
     return (*_PERMISSION_ACTIONS, *(
         ["activate", "apply", "promotions", "coupons", "analytics", "settings"]
         if resource == "discounts" else []
@@ -98,7 +100,7 @@ FOCUSED_ROLES: dict[str, tuple[str, dict[str, tuple[str, ...]]]] = {
     }),
     # ── Sales and customers ──
     "Sales Manager": ("Runs sales: orders, returns approval, pricing, customers, the pipeline and customer payments. No finance books, no HR.", {
-        "orders": (*_CRUD, "approve", "backdate"), "pos": _CRUD, "invoices": _CRUD, "returns": (*_CRUD, "approve"), "pricing": ("read", "update"),
+        "orders": (*_CRUD, "approve", "backdate"), "pos": (*_CRUD, "assign_salesperson"), "invoices": _CRUD, "returns": (*_CRUD, "approve"), "pricing": ("read", "update"),
         "items": ("read",), "stock": ("read",), "contacts": _CRUD, "accounts": _CRUD, "leads": _CRUD, "opportunities": (*_CRUD, "approve"),
         "activities": _CRUD, "campaigns": _CRUD, "tickets": ("read",),
         # End of day: bank the branches' till cash and record the deposit; finance confirms it (separation of duties).

@@ -708,7 +708,7 @@ export default function SalesOrdersPage() {
             {!editing && !!authUser?.isSuperuser && activeTeam.length > 1 && (
               <Field label="Salesperson" hint="Who is credited with this sale. Leave as Me if you made it.">
                 <Select value={form.salesperson_id} onChange={(e) => setForm({ ...form, salesperson_id: e.target.value })}>
-                  <option value="">Me</option>{activeTeam.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
+                  <option value="">{authUser?.name || "Choose a salesperson"}</option>{activeTeam.filter((m) => m.id !== authUser?.id).map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
                 </Select>
               </Field>
             )}

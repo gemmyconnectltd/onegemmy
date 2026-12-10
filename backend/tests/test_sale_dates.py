@@ -1,6 +1,6 @@
 """Sales transaction dates, who recorded and who sold, backdating, own-sales history and offline sales. Real database, rolled back."""
 import uuid
-from datetime import UTC, date, datetime, timedelta
+from datetime import UTC, datetime, timedelta
 
 import pytest
 from sqlalchemy import select, update
@@ -123,7 +123,7 @@ async def test_a_cashier_limited_to_own_sales_sees_what_they_recorded_and_what_t
 async def test_a_backdated_sale_into_a_closed_period_is_refused(db, monkeypatch):
     from app.modules.accounting.models.workspace import AccountingPreference
     s = await shop(db, monkeypatch)
-    db.add(AccountingPreference(tenant_id=s.t.id, locked_through=date.today() - timedelta(days=3)))
+    db.add(AccountingPreference(tenant_id=s.t.id, locked_through=datetime.now(UTC).date() - timedelta(days=3)))
     await db.flush()
     with pytest.raises(ValidationError, match="closed"):
         await orders.create_order(db, s.t.id, s.owner.id, sale(s, ordered_at=datetime.now(UTC) - timedelta(days=5)), active_branch_id=s.branch.id)
@@ -139,3 +139,62 @@ async def test_an_offline_sale_keeps_the_time_it_was_made_and_syncing_twice_make
     assert first.ordered_at == queued_at and first.created_at > queued_at and first.backdated is True  # sale time and sync time both kept
     assert (await db.execute(select(AuditLog.changes).where(AuditLog.action == "order.backdated", AuditLog.entity_id == str(first.id)))).scalar_one()["reason"] \
         == "Recorded offline; synchronised later"
+
+
+# ── Choosing the salesperson at the POS ──────────────────────────────────────
+
+async def test_choosing_the_salesperson_needs_the_business_switch_and_the_permission(db, monkeypatch):
+    from httpx import ASGITransport, AsyncClient
+
+    from app.core.database import get_db
+    from app.core.deps import get_current_user
+    from app.main import app
+    from app.modules.tenants.models import Role
+    s = await shop(db, monkeypatch)
+    assert s.t.pos_salesperson_picker is False  # a new business starts with it off
+    catalog = {p.name: p for p in await ensure_permissions_seeded(db)}
+    picker = Role(tenant_id=s.t.id, name=f"QA-Picker-{uuid.uuid4().hex[:4]}",
+                  permissions=[catalog[p] for p in ("orders:create", "orders:read", "pos:create", "pos:assign_salesperson")])
+    db.add(picker)
+    await db.flush()
+    s.bob.role_id = picker.id
+    await db.flush()
+    bob = await fresh(db, s.bob)
+    body = {"status": "Completed", "amount_paid": 1000, "payment_method": "cash", "salesperson_id": str(s.alice.id),
+            "items": [{"product_id": str(s.product.id), "product_name": s.product.name, "unit_price": 1000, "quantity": 1}]}
+
+    async def database():
+        yield db
+    app.dependency_overrides[get_db] = database
+    who = {"user": bob}
+    app.dependency_overrides[get_current_user] = lambda: who["user"]
+    try:
+        async with AsyncClient(transport=ASGITransport(app=app, raise_app_exceptions=False), base_url="http://t",
+                               headers={"X-Branch-Id": str(s.branch.id)}) as client:
+            off = await client.post("/api/v1/tenants/sales/orders", json=body)  # switch off: nobody picks, not even with the permission
+            s.t.pos_salesperson_picker = True
+            await db.flush()
+            allowed = await client.post("/api/v1/tenants/sales/orders", json={**body, "client_order_id": uuid.uuid4().hex})
+            who["user"] = s.alice  # no pos:assign_salesperson
+            refused = await client.post("/api/v1/tenants/sales/orders", json={**body, "salesperson_id": str(s.bob.id), "client_order_id": uuid.uuid4().hex})
+            who["user"] = s.owner
+            owner = await client.post("/api/v1/tenants/sales/orders", json={**body, "client_order_id": uuid.uuid4().hex})
+            self_tenant = await client.patch(f"/api/v1/tenants/{s.t.id}", json={"pos_salesperson_picker": False})
+    finally:
+        app.dependency_overrides.clear()
+    assert off.status_code == 403, off.text
+    assert allowed.status_code == 201, allowed.text
+    assert (allowed.json()["data"]["salesperson_name"], allowed.json()["data"]["created_by_name"]) == ("QA-Alice", "QA-Bob")
+    assert refused.status_code == 403 and owner.status_code == 201, (refused.text, owner.text)
+    assert self_tenant.status_code == 403, self_tenant.text  # only Pesaa switches it, from the admin portal
+
+
+async def test_people_see_and_credit_only_their_level_and_below(db, monkeypatch):
+    from app.modules.sales.service.order import may_credit, sales_team_for
+    s = await shop(db, monkeypatch)
+    names = lambda people: {u.full_name for u in people}
+    assert names(await sales_team_for(db, s.owner)) == {"QA-Owner", "QA-Manager", "QA-Alice", "QA-Bob"}  # the owner sees everyone
+    assert names(await sales_team_for(db, s.manager)) == {"QA-Manager", "QA-Alice", "QA-Bob"}  # never the owner
+    assert names(await sales_team_for(db, s.alice)) == {"QA-Alice", "QA-Bob"}  # a cashier: cashiers only, not the manager
+    assert await may_credit(db, s.manager, s.alice.id) and not await may_credit(db, s.manager, s.owner.id)
+    assert not await may_credit(db, s.alice, s.manager.id) and await may_credit(db, s.alice, s.alice.id)

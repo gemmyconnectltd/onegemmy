@@ -27,7 +27,7 @@ import { saleAtLabel } from "@/components/pos/SaleDate";
 import { useBackdating } from "@/lib/backdating";
 import { CalendarClock, UserRound, UserPlus } from "lucide-react";
 import { saveSale } from "@/lib/invoices";
-import { useCategories, useCatalogPrices, useDiscountSettings, useDiscountPrice, useRequestDiscountApproval, useProducts, useCustomers, useCreateOrder, useCurrentTenant, useVatRate, useTaxPreview, useCreateQuotation, useMyEntitlements, useSkuProfiles } from "@/lib/api/hooks";
+import { useCategories, useCatalogPrices, useDiscountSettings, useDiscountPrice, useRequestDiscountApproval, useProducts, useCustomers, useCreateOrder, useCurrentTenant, useVatRate, useTaxPreview, useCreateQuotation, useMyEntitlements, useSkuProfiles, useSalesTeam } from "@/lib/api/hooks";
 import { QuotationDetails } from "@/components/sales/QuotationDetails";
 import type { ApiProduct } from "@/lib/api";
 import { usePageTitle } from "@/lib/pageTitles";
@@ -314,6 +314,11 @@ export default function POSPage() {
 
   // Returnable containers (a manufacturer's returnable SKUs): empties handed back now (they wait for inspection) and the deposit taken.
   const isMaker = useMyEntitlements().data?.features?.manufacturer === true;
+  // Who is selling: Pesaa switches the picker on per business (admin portal); owners and people with "Choose the salesperson"
+  // (pos:assign_salesperson) may credit the sale to someone else. The server checks the same rule.
+  const canPickSeller = useMyEntitlements().data?.features?.pos_salesperson_picker === true && hasPermission("pos:assign_salesperson");
+  const team = useSalesTeam({ enabled: canPickSeller });
+  const [salespersonId, setSalespersonId] = useState("");
   const skuProfiles = useSkuProfiles(1, 500, true, { enabled: isMaker });
   const returnableIds = new Set((skuProfiles.data?.items ?? []).filter((p) => p.is_returnable || p.container_model === "returnable").map((p) => p.product_id));
   const [empties, setEmpties] = useState("");
@@ -326,6 +331,7 @@ export default function POSPage() {
     setCustomerId(null);
     setSaleAt(null);
     setBackdateReason("");
+    setSalespersonId("");
     setCustomerName("");
     setNotes("");
     setCashGiven("");
@@ -423,6 +429,7 @@ export default function POSPage() {
     try {
       const created = await createQuotation.mutateAsync({
         customer_id: customerId,
+        ...(canPickSeller && salespersonId ? { salesperson_id: salespersonId } : {}),
         notes: notes.trim() || null,
         items: cart.map((i, index) => ({ product_id: i.product_id ?? null, variant_id: i.variant_id ?? null, product_name: i.name, sku: i.sku ?? null,
           unit_price: i.price, quantity: i.qty, discount: pricingInput.items[index].discount })),
@@ -506,6 +513,7 @@ export default function POSPage() {
         client_order_id: checkoutReference.current,
         ...(discountSettings.data?.enabled ? { coupon_codes: pricingInput.coupon_codes, manual_discount: pricingInput.manual_discount, manual_discount_reason: discountReason || undefined, discount_approval_id: approvalId } : {}),
         customer_id: customerId,
+        ...(canPickSeller && salespersonId ? { salesperson_id: salespersonId } : {}),
         ...(saleAt ? { ordered_at: fromBusinessInput(saleAt), ...(backdateReason.trim() ? { backdate_reason: backdateReason.trim() } : {}) } : {}),  // a time on the business's clock
         notes: `POS — ${checkout.kind === "split" ? "split" : checkout.kind === "credit" ? "credit" : payment}${customerName.trim() ? ` — ${customerName.trim()}` : ""}${notes.trim() ? ` | ${notes.trim()}` : ""}`,
         discount: 0,
@@ -608,6 +616,9 @@ export default function POSPage() {
               onCustomerChange={(id, name) => { setCustomerId(id || null); setCustomerName(name); }}
               saleAt={saleAt}
               onSaleAtChange={setSaleAt}
+              team={canPickSeller ? team.data ?? [] : []}
+              salespersonId={salespersonId}
+              onSalespersonChange={canPickSeller ? setSalespersonId : undefined}
               onNotesChange={setNotes}
               onUpdateQty={updateQty}
               onUpdateDiscount={updateDiscount}
