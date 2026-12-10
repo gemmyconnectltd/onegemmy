@@ -1,5 +1,6 @@
 /* Receipt logos are cloned into an isolated print document and must remain native images. */
 /* eslint-disable @next/next/no-img-element */
+import { fmtDate, fmtTime } from "@/lib/date";
 import qrcode from "qrcode-generator";
 import { API_BASE, resolveUploadUrl } from "@/lib/api/client";
 import type { Tenant } from "@/lib/api";
@@ -30,8 +31,9 @@ export function qrSvg(url: string): string {
   return code.createSvgTag({ cellSize: 2, margin: 0, scalable: true });
 }
 
-const day = (d: Date | string) => new Date(d).toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric" });
-const clock = (d: Date | string) => new Date(d).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
+// The sale's date and time in the business's time zone, as on every other screen and the PDF receipt.
+const day = (d: Date | string) => fmtDate(d);
+const clock = (d: Date | string) => fmtTime(d);
 
 /** Single receipt rendering for viewing and isolated printing, using the persisted completed sale: the business, the order
  *  (number, date, time, branch, cashier, salesperson, customer), the products, the totals and the payment. */

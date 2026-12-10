@@ -1,5 +1,6 @@
 "use client";
 
+import { fmtDateTime } from "@/lib/date";
 import { useMemo, useState } from "react";
 import { Area, AreaChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from "@/components/charts/lazy";
 import { Button } from "@/components/ui/Button";
@@ -75,7 +76,7 @@ export function BranchSalesTab({ branchId }: { branchId: string }) {
             </Card>
           </div>
           <Card title="Recent transactions">
-            {d.recent_orders.length === 0 ? <p className="py-4 text-center text-sm text-muted">No transactions in this period.</p> : <ul className="divide-y divide-border">{d.recent_orders.map((o) => <li key={o.id} className="flex flex-wrap items-center justify-between gap-2 py-2 text-sm"><div><span className="font-medium">{o.number}</span><span className="ml-2 text-[12px] text-muted">{o.at ? new Date(o.at).toLocaleString() : ""}{o.method ? ` · ${o.method}` : ""}</span></div><span className="tabular-nums font-semibold">{money(o.total)}</span></li>)}</ul>}
+            {d.recent_orders.length === 0 ? <p className="py-4 text-center text-sm text-muted">No transactions in this period.</p> : <ul className="divide-y divide-border">{d.recent_orders.map((o) => <li key={o.id} className="flex flex-wrap items-center justify-between gap-2 py-2 text-sm"><div><span className="font-medium">{o.number}</span><span className="ml-2 text-[12px] text-muted">{o.at ? fmtDateTime(o.at) : ""}{o.method ? ` · ${o.method}` : ""}</span></div><span className="tabular-nums font-semibold">{money(o.total)}</span></li>)}</ul>}
           </Card>
           <p className="text-[12px] text-muted">{d.definitions}</p>
         </>

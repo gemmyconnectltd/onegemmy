@@ -8,7 +8,7 @@ import { ALL_TIME, periodFromQuery, periodLabel, periodRange, type PeriodValue }
 import { TableScroll } from "@/components/ui/TableScroll";
 
 import { fmtMoney } from "@/lib/config";
-import { fmtDateTime } from "@/lib/date";
+import { fmtDateTime, fromBusinessInput, toBusinessInput } from "@/lib/date";
 import { Plus, Search, AlertCircle, ChevronDown, Upload, XCircle, ShoppingCart, Wallet, Clock, TrendingUp } from "lucide-react";
 import { StatCard } from "@/components/ui/StatCard";
 import { FilterChips, MoreFilters, useWideScreen } from "@/components/ui/ListFilters";
@@ -57,7 +57,8 @@ const EMPTY_ITEM: ItemRow = { rowId: "", product_id: "", variant_id: "", product
 const newItem = (): ItemRow => ({ ...EMPTY_ITEM, rowId: crypto.randomUUID() });
 const EMPTY_FORM = { salesperson_id: "", customer_id: "", status: "Pending", discount: "0", tax: "0", notes: "", sale_at: "", reason: "" };
 /** An ISO moment as the local value a datetime-local input expects. */
-const toLocalInput = (iso: string | null) => { if (!iso) return ""; const d = new Date(iso); const p = (n: number) => String(n).padStart(2, "0"); return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`; };
+// The sale date input is on the business's clock (its time zone), as every screen shows the sale.
+const toLocalInput = (iso: string | null) => toBusinessInput(iso);
 
 function attrLabel(attrs: Record<string, string> | null | undefined) {
   if (!attrs) return "";
@@ -305,6 +306,7 @@ export default function SalesOrdersPage() {
   const [statusFilter, setStatusFilter] = useState<TabKey>("All");
   const [sellerFilter, setSellerFilter] = useState("");
   const [methodFilter, setMethodFilter] = useState("");
+  const [backdatedOnly, setBackdatedOnly] = useState(false);  // review sales recorded for an earlier date
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(20);
@@ -345,11 +347,11 @@ export default function SalesOrdersPage() {
   }, [statusFilter, sellerFilter, methodFilter, debouncedSearch]);
   const onPeriodChange = (v: PeriodValue) => { setPeriod(v); setPage(1); };
   const filtersActive = statusFilter !== "All" || sellerFilter !== "" || methodFilter !== "" || period.key !== "all" || search.trim() !== "";
-  const clearFilters = () => { setStatusFilter("All"); setSellerFilter(""); setMethodFilter(""); setPeriod(ALL_TIME); setSearch(""); setPage(1); };
+  const clearFilters = () => { setStatusFilter("All"); setSellerFilter(""); setMethodFilter(""); setBackdatedOnly(false); setPeriod(ALL_TIME); setSearch(""); setPage(1); };
 
   const showArchived = statusFilter === "Archived";
   const tab = TABS.find((t) => t.key === statusFilter) ?? TABS[0];
-  const ordersQ = useOrders(page, pageSize, tab.status, debouncedSearch || undefined, tab.payment, undefined, range, showArchived, sellerFilter || undefined, methodFilter || undefined);
+  const ordersQ = useOrders(page, pageSize, tab.status, debouncedSearch || undefined, tab.payment, undefined, range, showArchived, sellerFilter || undefined, methodFilter || undefined, backdatedOnly || undefined);
   // Customer/product pickers for the create/edit form need the full lists, not
   // the current table page — kept as their own, separately-paginated fetches.
   const customersQ = useCustomers(1, 200);
@@ -368,7 +370,7 @@ export default function SalesOrdersPage() {
   const products = productsQ.data?.items ?? [];
 
   // Cards and tab counts cover the whole filter (every page), computed by the server in the base currency.
-  const summaryQ = useOrdersSummary({ search: debouncedSearch || undefined, period: range, salespersonId: sellerFilter || undefined, paymentMethod: methodFilter || undefined });
+  const summaryQ = useOrdersSummary({ search: debouncedSearch || undefined, period: range, salespersonId: sellerFilter || undefined, paymentMethod: methodFilter || undefined, backdated: backdatedOnly || undefined });
   const summary = summaryQ.data;
   const statsLoading = summaryQ.isLoading;
 
@@ -491,7 +493,7 @@ export default function SalesOrdersPage() {
       // A posted sale is not repriced or reopened (the ledger is built on it): only its notes, and, for an owner, its date, can change.
       const posted = editing.status === "Completed";
       const dateChanged = isOwner && !!form.sale_at && form.sale_at !== toLocalInput(editing.ordered_at);
-      const dateField = dateChanged ? { ordered_at: new Date(form.sale_at).toISOString() } : {};
+      const dateField = dateChanged ? { ordered_at: fromBusinessInput(form.sale_at) } : {};
       if (posted && isOwner) {
         // An owner can correct what was sold: the old books entry is reversed and a corrected one posted (never edited in place).
         if (form.reason.trim().length < 3) { setError("Say why you are correcting this sale. It is kept in the audit trail."); return; }
@@ -540,7 +542,8 @@ export default function SalesOrdersPage() {
     ...(search.trim() ? [{ key: "q", label: "Search", value: `"${search.trim()}"`, clear: () => onSearchChange("") }] : []),
     ...(period.key !== "all" ? [{ key: "period", label: "Period", value: periodLabel(period), clear: () => onPeriodChange(ALL_TIME) }] : []),
     ...(statusFilter !== "All" ? [{ key: "status", label: "Status", value: tab.label, clear: () => onStatusFilterChange("All") }] : []),
-    ...(sellerFilter ? [{ key: "seller", label: "Salesperson", value: sellers.find((m) => m.id === sellerFilter)?.name ?? "Selected", clear: () => { setSellerFilter(""); setPage(1); } }] : []),
+    ...(backdatedOnly ? [{ key: "backdated", label: "Recorded", value: "For an earlier date", clear: () => { setBackdatedOnly(false); setPage(1); } }] : []),
+    ...(sellerFilter ? [{ key: "seller", label: "Sold by", value: sellers.find((m) => m.id === sellerFilter)?.name ?? "Selected", clear: () => { setSellerFilter(""); setPage(1); } }] : []),
     ...(methodFilter ? [{ key: "method", label: "Paid with", value: METHODS.find(([v]) => v === methodFilter)?.[1] ?? methodFilter, clear: () => { setMethodFilter(""); setPage(1); } }] : []),
   ];
   const wide = useWideScreen();
@@ -592,8 +595,9 @@ export default function SalesOrdersPage() {
               return <option key={t.key} value={t.key}>{t.key === "All" ? "Status: All" : t.label}{n != null ? ` (${n})` : ""}</option>;
             })}
           </Select>
-          <MoreFilters active={(sellerFilter ? 1 : 0) + (methodFilter ? 1 : 0)}>
-            {sellers.length > 0 && <Field label="Salesperson">
+          <MoreFilters active={(sellerFilter ? 1 : 0) + (methodFilter ? 1 : 0) + (backdatedOnly ? 1 : 0)}>
+            <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={backdatedOnly} onChange={(e) => { setBackdatedOnly(e.target.checked); setPage(1); }} className="h-4 w-4 rounded" />Only sales recorded for an earlier date (backdated)</label>
+            {sellers.length > 0 && <Field label="Sold by">
               <Select aria-label="Salesperson" value={sellerFilter} onChange={(e) => { setSellerFilter(e.target.value); setPage(1); }}>
                 <option value="">Everyone</option>{sellers.map((m) => <option key={m.id} value={m.id}>{m.name} ({m.sales})</option>)}
               </Select>
@@ -626,7 +630,7 @@ export default function SalesOrdersPage() {
                 <th className="p-4 font-semibold whitespace-nowrap">Order</th>
                 <th className="p-4 font-semibold whitespace-nowrap">Date</th>
                 <th className="p-4 font-semibold whitespace-nowrap">Customer</th>
-                <th className="p-4 font-semibold whitespace-nowrap">Salesperson</th>
+                <th className="p-4 font-semibold whitespace-nowrap">Sold by</th>
                 <th className="p-4 font-semibold whitespace-nowrap">Paid with</th>
                 <th className="p-4 text-right font-semibold">Total</th>
                 <th className="p-4 font-semibold whitespace-nowrap">Status</th>
@@ -642,9 +646,9 @@ export default function SalesOrdersPage() {
                       <input type="checkbox" aria-label={`Select ${o.order_number}`} checked={bulk.selected.has(o.id)} onChange={() => bulk.toggle(o.id)} className="h-4 w-4 rounded" />
                     </td>
                     <td className="whitespace-nowrap p-4"><button type="button" onClick={(e) => { e.stopPropagation(); setSelectedId(o.id); }} className="font-mono text-sm font-bold text-accent hover:underline focus-visible:outline-2 focus-visible:outline-accent">{o.order_number}</button>{o.sales_channel === "wholesale" && <span className="ml-1.5 pesaa-badge pesaa-badge-neutral">Wholesale</span>}</td>
-                    <td className="whitespace-nowrap p-4 text-sm text-muted">{fmtDateTime(o.ordered_at)}</td>
+                    <td className="whitespace-nowrap p-4 text-sm text-muted">{fmtDateTime(o.ordered_at)}{o.backdated && <span className="ml-1.5 pesaa-badge pesaa-badge-warning" title={`Recorded ${fmtDateTime(o.created_at)}`}>Backdated</span>}</td>
                     <td className="max-w-[14rem] truncate p-4 text-sm font-medium text-foreground">{o.customer?.name ?? <span className="font-normal text-muted">Walk-in customer</span>}</td>
-                    <td className="whitespace-nowrap p-4 text-sm">{o.salesperson_name ?? <span className="text-muted">—</span>}</td>
+                    <td className="whitespace-nowrap p-4 text-sm">{o.salesperson_name ?? <span className="text-muted">—</span>}{o.created_by_name && o.created_by_name !== o.salesperson_name && <span className="block text-xs text-muted">Recorded by {o.created_by_name}</span>}</td>
                     <td className="whitespace-nowrap p-4 text-sm text-muted">{paidWith(o)}</td>
                     <td className="whitespace-nowrap p-4 text-right text-sm font-bold tabular-nums text-foreground">{fmt(o.total)}</td>
                     <td className="whitespace-nowrap p-4"><SaleStateBadge order={o} /></td>

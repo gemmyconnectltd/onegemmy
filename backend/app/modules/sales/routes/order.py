@@ -113,25 +113,28 @@ async def list_orders(
     status: str | None = Query(None), search: str | None = Query(None),
     payment_status: str | None = Query(None), archived: bool = Query(False), salesperson_id: uuid.UUID | None = Query(None),
     payment_method: str | None = Query(None, max_length=20),
+    backdated: bool | None = Query(None, description="Only sales recorded for an earlier day (true), or only the others (false)"),
 ):
     _require_tenant(current_user.tenant_id)
-    salesperson_id = await service.own_sales_scope(db, current_user) or salesperson_id
+    own = await service.own_sales_scope(db, current_user)  # limited to their own sales: the ones they recorded or sold
     items = await service.list_orders(db, current_user.tenant_id, status, page_params.offset, page_params.limit, search, payment_status, active_branch_id, period, archived,
-                                      salesperson_id, payment_method)
-    total = await service.count_orders(db, current_user.tenant_id, status, search, payment_status, active_branch_id, period, archived, salesperson_id, payment_method)
+                                      salesperson_id, payment_method, own, backdated)
+    total = await service.count_orders(db, current_user.tenant_id, status, search, payment_status, active_branch_id, period, archived, salesperson_id, payment_method,
+                                       own, backdated)
     return paginated_response(items=[i.model_dump() for i in items], total=total, page=page_params.page, page_size=page_params.page_size, message="Orders retrieved successfully")
 
 
 @router.get("/sales/orders/summary")
 async def orders_summary(db: DbSession, current_user: CurrentUser, active_branch_id: ActiveBranchId, period: PeriodQuery,
-                         search: str | None = Query(None), salesperson_id: uuid.UUID | None = Query(None), payment_method: str | None = Query(None, max_length=20)):
+                         search: str | None = Query(None), salesperson_id: uuid.UUID | None = Query(None), payment_method: str | None = Query(None, max_length=20),
+                         backdated: bool | None = Query(None)):
     """Sales History cards and tab counts for the whole filter (not just the page): sales, collected, outstanding, overdue, average
     (with the previous period of the same length), VAT, and how many sales are in each status. Same branch and own-sales rules as the list."""
     _require_tenant(current_user.tenant_id)
     from app.modules.sales.service.order_summary import order_summary
-    salesperson_id = await service.own_sales_scope(db, current_user) or salesperson_id
+    own = await service.own_sales_scope(db, current_user)
     data = await order_summary(db, current_user.tenant_id, search=search, branch_id=active_branch_id, period=period if period.active else None,
-                               salesperson_id=salesperson_id, payment_method=payment_method)
+                               salesperson_id=salesperson_id, payment_method=payment_method, own_user_id=own, backdated=backdated)
     return success_response(data=data, message="Sales summary retrieved")
 
 
@@ -152,7 +155,7 @@ async def create_order(data: OrderCreate, db: DbSession, current_user: CurrentUs
     if data.salesperson_id and data.salesperson_id != current_user.id and not current_user.is_superuser:
         raise ForbiddenError("Only the business owner can record a sale for another salesperson")
     if data.ordered_at is not None:
-        await service.require_backdating_allowed(db, current_user, data.ordered_at)
+        await service.require_backdating_allowed(db, current_user, data.ordered_at, data.backdate_reason)
     can_sell_credit = current_user.is_superuser or "credit:create" in current_user.permissions_names
     obj = await service.create_order(db, current_user.tenant_id, current_user.id, data, active_branch_id, can_approve_credit=can_approve, can_sell_credit=can_sell_credit,
                                      can_approve_sale=current_user.is_superuser or "orders:approve" in current_user.permissions_names)

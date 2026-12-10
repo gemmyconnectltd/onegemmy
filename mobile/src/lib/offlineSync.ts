@@ -90,7 +90,11 @@ export async function syncPendingOps(): Promise<SyncResult> {
   for (const op of ops) {
     try {
       if (op.type === "create_order") {
-        await salesApi.createOrder(op.payload);
+        // The sale happened when it was queued, not now: it keeps that time (the server records the sync time separately, as when
+        // the sale was recorded, and checks it like any sale for an earlier date). The same client_order_id makes a retry a no-op.
+        const payload = op.payload.ordered_at ? op.payload
+          : { ...op.payload, ordered_at: op.queuedAt, backdate_reason: op.payload.backdate_reason ?? "Recorded offline; synchronised later" };
+        await salesApi.createOrder(payload);
         await queryClient.invalidateQueries({ queryKey: ["sales", "orders"] });
         await queryClient.invalidateQueries({ queryKey: ["inventory", "products"] });
       } else if (op.type === "create_expense") {

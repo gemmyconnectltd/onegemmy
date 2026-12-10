@@ -15,7 +15,7 @@ import { useCreateCustomer, useUpdateCustomer, useCustomerDebtSnapshot } from "@
 import { useCan } from "@/lib/can";
 import { Input } from "@/components/ui/Form";
 import { SaleDate } from "./SaleDate";
-import { SALE_DATE_FOR_EVERYONE } from "./constants";
+import { useBackdating } from "@/lib/backdating";
 
 interface CartPanelProps {
   cart: CartItem[];
@@ -64,6 +64,7 @@ export function CartPanel({
   const custRef = useRef<HTMLDivElement>(null);
   // Recording a new customer without leaving the till
   const can = useCan();
+  const backdating = useBackdating();
   const createCustomer = useCreateCustomer();
   const [adding, setAdding] = useState(false);
   const owes = Number(useCustomerDebtSnapshot(customerId, true).data?.summary.outstanding ?? 0);
@@ -216,7 +217,7 @@ export function CartPanel({
           </label>
         )}
         <div className="flex items-stretch gap-2">
-          {(SALE_DATE_FOR_EVERYONE || can("orders", "approve")) && <div className="min-w-0 flex-1"><SaleDate value={saleAt} onChange={onSaleAtChange} /></div>}
+          {backdating.allowed && <div className="min-w-0 flex-1"><SaleDate value={saleAt} onChange={onSaleAtChange} /></div>}
           <button type="button" aria-expanded={notesOpen || !!notes} onClick={() => setNotesOpen((v) => !v)} className={`flex h-9 shrink-0 items-center gap-1.5 rounded-xl border px-3 text-[12.5px] font-semibold transition-colors ${notes ? "border-accent/40 bg-accent/10 text-accent" : "border-border bg-surface text-muted hover:border-accent/50 hover:text-foreground"} ${can("orders", "approve") ? "" : "flex-1 justify-start"}`}><FileText size={13} aria-hidden />{notes ? "Note added" : "Add note"}</button>
         </div>
         {(notesOpen || !!notes) && (

@@ -1,4 +1,5 @@
 import { TableScroll } from "@/components/ui/TableScroll";
+import { fmtDate } from "@/lib/date";
 import {
   BadgeCheck, Clock, FileText, AlertCircle, CalendarClock,
 } from "lucide-react";
@@ -63,7 +64,7 @@ export function PaymentStatusBadge({ paymentStatus, isOverdue }: { paymentStatus
 const TREATMENT: Record<string, string> = { standard: "Standard", zero_rated: "Zero-rated", exempt: "Exempt", out_of_scope: "Out of scope" };
 const METHOD: Record<string, string> = { cash: "Cash", mobile: "Mobile money", momo: "Mobile money", mobile_money: "Mobile money", card: "Card", bank: "Bank transfer", bank_transfer: "Bank transfer", credit: "On credit", split: "Split" };
 const method = (v?: string | null) => (v ? METHOD[v.toLowerCase()] ?? v : "");
-const day = (v?: string | null) => (v ? new Date(v.length === 10 ? `${v}T00:00:00` : v).toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric" }) : "");
+const day = (v?: string | null) => (v ? fmtDate(v) : "");  // a timestamp reads in the business's time zone; a plain date as written
 const initials = (name?: string | null) => (name ?? "").split(/\W+/).filter(Boolean).slice(0, 2).map((w) => w[0]).join("").toUpperCase() || "•";
 
 function taxLabel(treatment?: string | null, rate?: number | null): string {

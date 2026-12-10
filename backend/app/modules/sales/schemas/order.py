@@ -53,6 +53,7 @@ class OrderCreate(BaseModel):
     payments: list[OrderPaymentEntry] | None = Field(default=None, max_length=6)
     due_date: date | None = None
     ordered_at: datetime | None = None
+    backdate_reason: str | None = Field(default=None, max_length=500)  # why the sale is recorded for an earlier day
     # Foreign-currency invoicing. Omit both (every existing client) for the tenant's base currency.
     # `exchange_rate` is units of the base currency per 1 unit of `currency_code`; omit it to use the
     # tenant/platform rate effective at the order date. It is frozen on the order when created.
@@ -151,7 +152,9 @@ class OrderRead(BaseModel):
     branch_id: uuid.UUID | None
     created_by: uuid.UUID | None
     salesperson_id: uuid.UUID | None = None
-    salesperson_name: str | None = None
+    salesperson_name: str | None = None  # Sold by: who the sale counts for
+    created_by_name: str | None = None  # Recorded by: who entered it (never changes when the salesperson does)
+    backdated: bool = False  # its sale day (business time zone) is earlier than the day it was recorded (created_at)
     status: str
     subtotal: float
     discount: float

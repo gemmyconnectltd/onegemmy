@@ -52,8 +52,10 @@ def _previous(period: DatePeriod | None) -> DatePeriod | None:
 
 
 async def order_summary(db: AsyncSession, tenant_id: uuid.UUID, *, search: str | None = None, branch_id: uuid.UUID | None = None,
-                        period: DatePeriod | None = None, salesperson_id: uuid.UUID | None = None, payment_method: str | None = None) -> dict:
-    filters = {"search": search, "branch_id": branch_id, "period": period, "salesperson_id": salesperson_id, "payment_method": payment_method}
+                        period: DatePeriod | None = None, salesperson_id: uuid.UUID | None = None, payment_method: str | None = None,
+                        own_user_id: uuid.UUID | None = None, backdated: bool | None = None) -> dict:
+    filters = {"search": search, "branch_id": branch_id, "period": period, "salesperson_id": salesperson_id, "payment_method": payment_method,
+               "own_user_id": own_user_id, "backdated": backdated}
     money = await _money_figures(db, tenant_id, **filters)
     previous = _previous(period)
     before = await _money_figures(db, tenant_id, **{**filters, "period": previous}) if previous else None

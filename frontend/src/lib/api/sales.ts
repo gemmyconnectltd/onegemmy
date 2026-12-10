@@ -132,6 +132,10 @@ export interface ApiSalesSummary {
 }
 
 export interface ApiOrder {
+  /** Recorded by: who entered the sale (unchanged when the salesperson changes). Sold by is salesperson_name. */
+  created_by_name?: string | null;
+  /** The sale's business day is earlier than the day it was recorded (created_at). */
+  backdated?: boolean;
   discount_details?: { name: string; kind: string; type: string; amount: string; coupon_code?: string | null }[];
   original_subtotal?: number;
   total_discount?: number;
@@ -289,11 +293,11 @@ export const salesApi = {
     request<SingleResponse<null>>(`${BASE}/deals/${id}`, { method: "DELETE" }),
 
   // Orders
-  listOrders: (page = 1, pageSize = 20, status?: string, search?: string, paymentStatus?: string, period?: PeriodRange, archived?: boolean, salespersonId?: string, paymentMethod?: string) =>
-    request<PaginatedResponse<ApiOrder>>(`${BASE}/orders${qs({ page, page_size: pageSize, status, search, payment_status: paymentStatus, archived: archived ? "true" : undefined, salesperson_id: salespersonId, payment_method: paymentMethod, ...periodParams(period) })}`),
+  listOrders: (page = 1, pageSize = 20, status?: string, search?: string, paymentStatus?: string, period?: PeriodRange, archived?: boolean, salespersonId?: string, paymentMethod?: string, backdated?: boolean) =>
+    request<PaginatedResponse<ApiOrder>>(`${BASE}/orders${qs({ page, page_size: pageSize, status, search, payment_status: paymentStatus, archived: archived ? "true" : undefined, salesperson_id: salespersonId, payment_method: paymentMethod, backdated: backdated ? "true" : undefined, ...periodParams(period) })}`),
   /** Sales History cards and tab counts for the whole filter (base currency, completed sales for the money). */
-  ordersSummary: (f: { search?: string; period?: PeriodRange; salespersonId?: string; paymentMethod?: string }) =>
-    request<SingleResponse<ApiSalesSummary>>(`${BASE}/orders/summary${qs({ search: f.search, salesperson_id: f.salespersonId, payment_method: f.paymentMethod, ...periodParams(f.period) })}`),
+  ordersSummary: (f: { search?: string; period?: PeriodRange; salespersonId?: string; paymentMethod?: string; backdated?: boolean }) =>
+    request<SingleResponse<ApiSalesSummary>>(`${BASE}/orders/summary${qs({ search: f.search, salesperson_id: f.salespersonId, payment_method: f.paymentMethod, backdated: f.backdated ? "true" : undefined, ...periodParams(f.period) })}`),
   voidOrder: (id: string, reason: string) =>
     request<SingleResponse<ApiOrder>>(`${BASE}/orders/${id}/void`, { method: "POST", body: JSON.stringify({ reason }) }),
   requestVoid: (id: string, reason: string) =>

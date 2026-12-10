@@ -1,3 +1,4 @@
+import { fmtTime } from "@/lib/date";
 export const PAYMENT_METHODS = [
   { id: "cash",    label: "Cash",         icon: "banknote"    },
   { id: "mobile",  label: "Mobile Money", icon: "smartphone"  },
@@ -15,8 +16,6 @@ export function generateOrderId() {
 }
 
 export function timeLabel() {
-  return new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+  return fmtTime(new Date());  // the business's clock, as the sale will be recorded
 }
 
-/** For now every till user can set the sale date. Set false to limit it to people with approval authority on sales again. */
-export const SALE_DATE_FOR_EVERYONE = true;

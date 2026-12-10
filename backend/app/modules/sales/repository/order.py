@@ -18,6 +18,7 @@ def _with_relations():
     return [
         selectinload(Order.customer),
         selectinload(Order.salesperson),
+        selectinload(Order.creator),
         selectinload(Order.items).selectinload(OrderItem.product),
         selectinload(Order.payments).selectinload(OrderPayment.receiver),
     ]
@@ -29,6 +30,7 @@ def _list_relations():
     return [
         selectinload(Order.customer),
         selectinload(Order.salesperson),
+        selectinload(Order.creator),
         selectinload(Order.items).options(lazyload(OrderItem.product), lazyload(OrderItem.variant), lazyload(OrderItem.return_items)),
         selectinload(Order.payments).selectinload(OrderPayment.receiver),
         lazyload(Order.returns),
@@ -37,13 +39,20 @@ def _list_relations():
 
 def apply_filters(stmt, tenant_id: uuid.UUID, *, status: str | None = None, search: str | None = None, payment_status: str | None = None,
                   branch_id: uuid.UUID | None = None, period: DatePeriod | None = None, archived: bool = False,
-                  salesperson_id: uuid.UUID | None = None, payment_method: str | None = None):
-    """The Sales History filters, shared by the list, its count and its summary so they always describe the same sales."""
+                  salesperson_id: uuid.UUID | None = None, payment_method: str | None = None, own_user_id: uuid.UUID | None = None,
+                  backdated: bool | None = None):
+    """The Sales History filters, shared by the list, its count and its summary so they always describe the same sales.
+    `own_user_id`: someone limited to their own sales sees the sales they recorded or are the salesperson on. `backdated`: only
+    sales recorded for an earlier day (True) or not (False)."""
     stmt = stmt.where(Order.tenant_id == tenant_id, Order.archived_at.is_not(None) if archived else Order.archived_at.is_(None))
     if branch_id is not None:
         stmt = stmt.where(Order.branch_id == branch_id)
     if salesperson_id is not None:
         stmt = stmt.where(Order.salesperson_id == salesperson_id)
+    if own_user_id is not None:
+        stmt = stmt.where(or_(Order.salesperson_id == own_user_id, Order.created_by == own_user_id))
+    if backdated is not None:
+        stmt = stmt.where(Order.backdated.is_(backdated))
     if status:
         stmt = stmt.where(Order.status == status)
     if payment_method:
@@ -103,9 +112,12 @@ class OrderRepository(BaseRepository[Order]):
         archived: bool = False,
         salesperson_id: uuid.UUID | None = None,
         payment_method: str | None = None,
+        own_user_id: uuid.UUID | None = None,
+        backdated: bool | None = None,
     ) -> list[Order]:
         stmt = apply_filters(select(Order).options(*_list_relations()), tenant_id, status=status, search=search, payment_status=payment_status,
-                             branch_id=branch_id, period=period, archived=archived, salesperson_id=salesperson_id, payment_method=payment_method)
+                             branch_id=branch_id, period=period, archived=archived, salesperson_id=salesperson_id, payment_method=payment_method,
+                             own_user_id=own_user_id, backdated=backdated)
         stmt = stmt.order_by(Order.ordered_at.desc()).offset(offset).limit(limit).execution_options(populate_existing=True)
         result = await self.db.execute(stmt)
         return list(result.scalars().all())
@@ -121,9 +133,12 @@ class OrderRepository(BaseRepository[Order]):
         archived: bool = False,
         salesperson_id: uuid.UUID | None = None,
         payment_method: str | None = None,
+        own_user_id: uuid.UUID | None = None,
+        backdated: bool | None = None,
     ) -> int:
         stmt = apply_filters(select(func.count()).select_from(Order), tenant_id, status=status, search=search, payment_status=payment_status,
-                             branch_id=branch_id, period=period, archived=archived, salesperson_id=salesperson_id, payment_method=payment_method)
+                             branch_id=branch_id, period=period, archived=archived, salesperson_id=salesperson_id, payment_method=payment_method,
+                             own_user_id=own_user_id, backdated=backdated)
         result = await self.db.execute(stmt)
         return result.scalar_one()
 

@@ -2,14 +2,15 @@
 
 import { useEffect, useRef, useState } from "react";
 import { CalendarClock, Check, X } from "lucide-react";
-import { toISODate } from "@/lib/period";
+import { fmtDate, fmtTime, fromBusinessInput, toBusinessInput } from "@/lib/date";
 
-const pad = (n: number) => String(n).padStart(2, "0");
-const local = (d: Date) => `${toISODate(d)}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
-const daysAgo = (n: number) => { const d = new Date(); d.setDate(d.getDate() - n); return d; };
+// The picked value is a time on the BUSINESS's clock (its time zone), whatever the device is set to; the POS sends it with
+// fromBusinessInput, so "yesterday 10:30" means 10:30 in the business, as the receipt and the reports will show it.
+const local = (d: Date) => toBusinessInput(d);
+const daysAgo = (n: number) => new Date(Date.now() - n * 86_400_000);
 const QUICK = [{ label: "Yesterday", days: 1 }, { label: "2 days ago", days: 2 }, { label: "Last week", days: 7 }];
 
-export const saleAtLabel = (value: string) => new Date(value).toLocaleString(undefined, { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+export const saleAtLabel = (value: string) => { const at = new Date(fromBusinessInput(value)); return `${fmtDate(at)}, ${fmtTime(at)}`; };
 
 /** For recording a sale that already happened: pick the day (and time) it was made. Empty means "now", the normal till behaviour. */
 export function SaleDate({ value, onChange }: { value: string | null; onChange: (v: string | null) => void }) {
@@ -25,7 +26,7 @@ export function SaleDate({ value, onChange }: { value: string | null; onChange: 
     document.addEventListener("keydown", key);
     return () => { document.removeEventListener("mousedown", down); document.removeEventListener("keydown", key); };
   }, [open]);
-  const pick = (d: Date) => { const at = new Date(d); at.setHours(new Date().getHours(), new Date().getMinutes(), 0, 0); onChange(local(at)); };
+  const pick = (d: Date) => onChange(local(d));  // that day, at the business's current time
   return (
     <div ref={root} className="relative">
       <div className={`flex h-9 items-center gap-1 rounded-xl border pl-3 pr-1.5 ${value ? "border-amber-500/40 bg-amber-500/10" : "border-border bg-surface"}`}>

@@ -1,5 +1,6 @@
 "use client";
 
+import { fmtDateTime } from "@/lib/date";
 import { Card } from "@/components/branches/parts";
 import { useBranchActivity } from "@/lib/api/hooks";
 import type { BranchEvent } from "@/lib/api";
@@ -10,7 +11,7 @@ export function BranchEventList({ events }: { events: BranchEvent[] }) {
   return (
     <ul className="divide-y divide-border">
       {events.map((e) => (
-        <li key={e.id} className="py-2.5"><p className="text-sm text-foreground">{e.summary}</p><p className="text-[12px] text-muted">{e.actor ? `${e.actor} · ` : ""}{e.at ? new Date(e.at).toLocaleString() : ""}</p></li>
+        <li key={e.id} className="py-2.5"><p className="text-sm text-foreground">{e.summary}</p><p className="text-[12px] text-muted">{e.actor ? `${e.actor} · ` : ""}{e.at ? fmtDateTime(e.at) : ""}</p></li>
       ))}
     </ul>
   );

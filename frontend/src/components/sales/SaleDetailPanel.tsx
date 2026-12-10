@@ -75,8 +75,10 @@ export function SaleDetailPanel({ order, branchName, fmt, onClose, onRecordPayme
         </dl>
         <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1.5 border-t border-border pt-3 text-xs">
           <dt className="text-muted">Sold by</dt><dd className="truncate text-right">{o.salesperson_name ?? "Not recorded"}</dd>
+          <dt className="text-muted">Recorded by</dt><dd className="truncate text-right">{o.created_by_name ?? "Not recorded"}</dd>
           <dt className="text-muted">Branch</dt><dd className="truncate text-right">{branchName ?? "—"}</dd>
-          <dt className="text-muted">Date</dt><dd className="text-right">{fmtDateTime(o.ordered_at)}</dd>
+          <dt className="text-muted">Sale date</dt><dd className="text-right">{fmtDateTime(o.ordered_at)}{o.backdated && <span className="ml-1.5 pesaa-badge pesaa-badge-warning" title="Recorded on a later day than the sale date">Backdated</span>}</dd>
+          <dt className="text-muted">Recorded on</dt><dd className="text-right">{fmtDateTime(o.created_at)}</dd>
           <dt className="text-muted">Paid with</dt><dd className="text-right">{paidWith(o)}</dd>
         </dl>
       </div>

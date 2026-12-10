@@ -1,5 +1,6 @@
 "use client";
 
+import { fromBusinessInput } from "@/lib/date";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useWideScreen } from "@/components/ui/ListFilters";
 import { useQueryClient } from "@tanstack/react-query";
@@ -23,7 +24,7 @@ import { orderToSale } from "@/lib/orders";
 import { useAuth } from "@/lib/auth";
 import { useCan } from "@/lib/can";
 import { saleAtLabel } from "@/components/pos/SaleDate";
-import { SALE_DATE_FOR_EVERYONE } from "@/components/pos/constants";
+import { useBackdating } from "@/lib/backdating";
 import { CalendarClock, UserRound, UserPlus } from "lucide-react";
 import { saveSale } from "@/lib/invoices";
 import { useCategories, useCatalogPrices, useDiscountSettings, useDiscountPrice, useRequestDiscountApproval, useProducts, useCustomers, useCreateOrder, useCurrentTenant, useVatRate, useTaxPreview, useCreateQuotation, useMyEntitlements, useSkuProfiles } from "@/lib/api/hooks";
@@ -106,6 +107,7 @@ export default function POSPage() {
   const [cartOpen, setCartOpen] = useState(false);
   const can = useCan();
   const { user, hasPermission, activeBranchId } = useAuth();
+  const backdating = useBackdating();
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
 
   const toggleExpanded = (id: string) =>
@@ -136,6 +138,7 @@ export default function POSPage() {
     setCustomerName(match.name);
   }, [customers]);
   const [saleAt, setSaleAt] = useState<string | null>(null);
+  const [backdateReason, setBackdateReason] = useState("");
   const [notes, setNotes] = useState("");
   const [payment, setPayment] = useState<PaymentMethod>("cash");
   const [cashGiven, setCashGiven] = useState("");
@@ -322,6 +325,7 @@ export default function POSPage() {
     setCouponCode(""); setManualValue(""); setDiscountReason(""); setApprovalId(undefined);
     setCustomerId(null);
     setSaleAt(null);
+    setBackdateReason("");
     setCustomerName("");
     setNotes("");
     setCashGiven("");
@@ -502,7 +506,7 @@ export default function POSPage() {
         client_order_id: checkoutReference.current,
         ...(discountSettings.data?.enabled ? { coupon_codes: pricingInput.coupon_codes, manual_discount: pricingInput.manual_discount, manual_discount_reason: discountReason || undefined, discount_approval_id: approvalId } : {}),
         customer_id: customerId,
-        ...(saleAt ? { ordered_at: new Date(saleAt).toISOString() } : {}),
+        ...(saleAt ? { ordered_at: fromBusinessInput(saleAt), ...(backdateReason.trim() ? { backdate_reason: backdateReason.trim() } : {}) } : {}),  // a time on the business's clock
         notes: `POS — ${checkout.kind === "split" ? "split" : checkout.kind === "credit" ? "credit" : payment}${customerName.trim() ? ` — ${customerName.trim()}` : ""}${notes.trim() ? ` | ${notes.trim()}` : ""}`,
         discount: 0,
         tax,
@@ -681,7 +685,7 @@ export default function POSPage() {
     <div className="h-dvh min-w-0 flex flex-col overflow-hidden bg-background">
       {/* Review before confirming anything other than a simple full payment */}
       {review && (
-        <ConfirmSaleDialog checkout={review} cart={cart.map((item, index) => ({ ...item, discount: Number(livePricing?.lines[index]?.discount ?? pricingInput.items[index].discount) }))} total={total} customerName={customerName} saleAt={saleAt} currencySymbol={currencySymbol} fmt={fmt} saving={saving || !!pricingBlocked}
+        <ConfirmSaleDialog checkout={review} cart={cart.map((item, index) => ({ ...item, discount: Number(livePricing?.lines[index]?.discount ?? pricingInput.items[index].discount) }))} total={total} customerName={customerName} saleAt={saleAt} reasonRequired={backdating.reasonRequired} reason={backdateReason} onReason={setBackdateReason} currencySymbol={currencySymbol} fmt={fmt} saving={saving || !!pricingBlocked}
           onCancel={() => setReview(null)} onConfirm={() => { const c = review; setReview(null); void completeSale(c); }} />
       )}
       {quoteId && <QuotationDetails id={quoteId} onClose={() => setQuoteId(null)} />}
@@ -839,7 +843,7 @@ export default function POSPage() {
           <span className="min-w-0 flex-1 truncate font-medium">{customerName || "Walk-in customer"}</span>
           <span className="flex shrink-0 items-center gap-1 text-[12px] font-semibold text-accent">{customerName ? "Change" : <><UserPlus size={13} aria-hidden />Add</>}</span>
         </button>
-        {(SALE_DATE_FOR_EVERYONE || can("orders", "approve")) && <button type="button" onClick={() => setCartOpen(true)} aria-label="Sale date: change" className={`flex h-9 shrink-0 items-center gap-1.5 rounded-xl border px-3 text-[13px] font-medium ${saleAt ? "border-amber-500/40 bg-amber-500/10 text-amber-800 dark:text-amber-300" : "border-border bg-surface"}`}>
+        {backdating.allowed && <button type="button" onClick={() => setCartOpen(true)} aria-label="Sale date: change" className={`flex h-9 shrink-0 items-center gap-1.5 rounded-xl border px-3 text-[13px] font-medium ${saleAt ? "border-amber-500/40 bg-amber-500/10 text-amber-800 dark:text-amber-300" : "border-border bg-surface"}`}>
           <CalendarClock size={14} aria-hidden /><span className="max-w-[7.5rem] truncate">{saleAt ? saleAtLabel(saleAt) : "Now"}</span>
         </button>}
       </div>

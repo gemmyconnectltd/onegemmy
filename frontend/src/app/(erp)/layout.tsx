@@ -6,6 +6,7 @@ import type { CSSProperties, ReactNode } from "react";
 import { Sidebar, sidebarWidth } from "@/components/dashboard/Sidebar";
 import { ModuleAvailabilityGuard } from "@/components/auth/ModuleAvailabilityGuard";
 import { ActivityTracker } from "@/components/dashboard/ActivityTracker";
+import { BusinessTimeZone } from "@/components/dashboard/BusinessTimeZone";
 import { SupportFab } from "@/components/dashboard/SupportFab";
 import { UnsavedChangesGuard } from "@/components/dashboard/UnsavedChangesGuard";
 import { Topbar } from "@/components/dashboard/Topbar";
@@ -134,7 +135,7 @@ export default function DashboardLayout({ children }: { children: ReactNode }) {
         <main data-app-content className="min-w-0 flex-1 px-4 sm:px-8 py-4 sm:py-6"><ModuleAvailabilityGuard>{children}</ModuleAvailabilityGuard></main>
       </div>
       <UnsavedChangesGuard />
-      <ActivityTracker />
+      <ActivityTracker /><BusinessTimeZone />
       <SupportFab />
       {/* The tour points at sidebar links, which appear once the person's access is known. */}
       {!accessPending && <ProductTour steps={TOUR_STEPS} storageKey="onegemmy_tour_seen" />}

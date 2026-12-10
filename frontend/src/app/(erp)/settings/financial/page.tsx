@@ -95,7 +95,9 @@ function ApprovalRulesCard({ tenant, canEdit, symbol }: { tenant: Tenant; canEdi
 const SALES_POLICIES = [
   { key: "sale_approval", label: "Approve every sale before it is paid", hint: "A sale made by someone without sale approval rights waits in Sales History as \"Awaiting Approval\". Nothing is paid, taken from stock or booked until an approver approves it. Off: sales complete at once, as now." },
   { key: "sale_no_self_approval", label: "Approvers cannot approve their own sales", hint: "With the rule above on, even an approver's own sale waits for a different approver." },
-  { key: "own_sales_only", label: "Salespeople see only their own sales", hint: "People without sale approval rights see only the sales and quotations they are the salesperson on. Owners and approvers still see everything." },
+  { key: "own_sales_only", label: "Salespeople see only their own sales", hint: "People without sale approval rights see only the sales and quotations they recorded or are the salesperson on. Owners and approvers still see everything." },
+  { key: "backdating_needs_permission", label: "Only authorised people record sales for an earlier date", hint: "Recording a sale for a past day needs the \"Record sales for an earlier date\" permission (owners always have it). Off: anyone at the till may, as now. Every backdated sale is marked and recorded in the audit log either way." },
+  { key: "backdating_reason_required", label: "A reason is required for a sale recorded for an earlier date", hint: "The person recording it must say why; the reason is kept in the audit log." },
 ] as const;
 
 function SalesPoliciesCard({ tenant, canEdit }: { tenant: Tenant; canEdit: boolean }) {

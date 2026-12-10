@@ -157,6 +157,10 @@ def _to_order_read(obj: Order) -> OrderRead:
     read.discount_details = [{"name": item.rule_name, "kind": item.kind, "type": item.rule_type,
         "amount": str(item.amount), "coupon_code": item.coupon_code} for item in obj.applied_discounts]
     read.salesperson_name = obj.salesperson.full_name if obj.salesperson else None
+    from sqlalchemy import inspect as _inspect
+    loaded = _inspect(obj).unloaded
+    read.created_by_name = obj.creator.full_name if "creator" not in loaded and obj.creator else None
+    read.backdated = bool(obj.backdated) if "backdated" not in loaded else False
     line_discount = sum(Decimal(str(item.discount or 0)) for item in obj.items)
     read.original_subtotal = float(Decimal(str(obj.subtotal)) + line_discount)
     read.total_discount = float(Decimal(str(obj.discount)) + line_discount)
@@ -389,18 +393,20 @@ async def list_orders(
     db: AsyncSession, tenant_id: uuid.UUID, status: str | None = None, offset: int = 0, limit: int = 50,
     search: str | None = None, payment_status: str | None = None, branch_id: uuid.UUID | None = None,
     period: DatePeriod | None = None, archived: bool = False, salesperson_id: uuid.UUID | None = None, payment_method: str | None = None,
+    own_user_id: uuid.UUID | None = None, backdated: bool | None = None,
 ) -> list[OrderRead]:
     items = await OrderRepository(db).list_for_tenant(tenant_id, status, offset, limit, search, payment_status, branch_id, period, archived, salesperson_id,
-                                                      payment_method)
+                                                      payment_method, own_user_id, backdated)
     return [_to_order_read(i) for i in items]
 
 
 async def count_orders(
     db: AsyncSession, tenant_id: uuid.UUID, status: str | None = None, search: str | None = None,
     payment_status: str | None = None, branch_id: uuid.UUID | None = None, period: DatePeriod | None = None, archived: bool = False,
-    salesperson_id: uuid.UUID | None = None, payment_method: str | None = None,
+    salesperson_id: uuid.UUID | None = None, payment_method: str | None = None, own_user_id: uuid.UUID | None = None, backdated: bool | None = None,
 ) -> int:
-    return await OrderRepository(db).count_for_tenant(tenant_id, status, search, payment_status, branch_id, period, archived, salesperson_id, payment_method)
+    return await OrderRepository(db).count_for_tenant(tenant_id, status, search, payment_status, branch_id, period, archived, salesperson_id, payment_method,
+                                                      own_user_id, backdated)
 
 
 async def _change_sale_date(db: AsyncSession, tenant_id: uuid.UUID, obj: Order, new_at: datetime, user_id: uuid.UUID | None, user_name: str | None) -> None:
@@ -719,22 +725,21 @@ async def _resolve_order_branch_id(
     return main.id if main else None
 
 
-# For now every till user may record a sale for an earlier day. Set False to require approval authority on sales again.
-BACKDATING_OPEN_TO_ALL = True
-
-
-async def require_backdating_allowed(db: AsyncSession, user, ordered_at: datetime) -> None:
-    """Recording a sale for an earlier day than today changes past figures, so it needs approval authority on sales (owners, admins and managers hold it; cashiers do not)."""
-    from zoneinfo import ZoneInfo
-
+async def require_backdating_allowed(db: AsyncSession, user, ordered_at: datetime, reason: str | None = None) -> bool:
+    """A sale recorded for an earlier business day than today (in the business's time zone) changes past figures. Business
+    Settings › Approval rules decide: `backdating_needs_permission` (off by default: every till user may, as before) limits it to
+    owners and people holding orders:backdate; `backdating_reason_required` makes them say why. Returns whether it is backdated.
+    Closed accounting periods are refused separately, whoever records the sale."""
     from app.core.exceptions import ForbiddenError
-    from app.modules.tenants.models import Tenant
-    if BACKDATING_OPEN_TO_ALL or user.is_superuser or "orders:approve" in user.permissions_names:
-        return
-    zone = ZoneInfo((await db.execute(select(Tenant.timezone).where(Tenant.id == user.tenant_id))).scalar_one() or "UTC")
     when = ordered_at if ordered_at.tzinfo else ordered_at.replace(tzinfo=UTC)
-    if when.astimezone(zone).date() < datetime.now(zone).date():
-        raise ForbiddenError("Recording a sale for an earlier date needs a manager. Ask someone with approval authority on sales.")
+    if await _business_day(db, user.tenant_id, when) >= await _business_day(db, user.tenant_id, datetime.now(UTC)):
+        return False
+    if await policy_on(db, user.tenant_id, "backdating_needs_permission") and not (
+            user.is_superuser or "orders:backdate" in user.permissions_names):
+        raise ForbiddenError("Recording a sale for an earlier date needs permission. Ask a manager or the business owner.")
+    if await policy_on(db, user.tenant_id, "backdating_reason_required") and not (reason or "").strip():
+        raise ValidationError("Say why this sale is recorded for an earlier date")
+    return True
 
 
 async def policy_on(db: AsyncSession, tenant_id: uuid.UUID, key: str) -> bool:
@@ -745,7 +750,8 @@ async def policy_on(db: AsyncSession, tenant_id: uuid.UUID, key: str) -> bool:
 
 
 async def own_sales_scope(db: AsyncSession, user) -> uuid.UUID | None:
-    """With the `own_sales_only` policy, anyone who cannot approve sales sees only the sales they are the salesperson on."""
+    """With the `own_sales_only` policy, anyone who cannot approve sales sees only their own sales: the ones they recorded or are the
+    salesperson on (callers filter with `own_user_id`, which matches either)."""
     if user.is_superuser:
         return None
     # Read the role inside the session's own context: loading the sale can expire the signed-in user, and reloading their role
@@ -1284,6 +1290,15 @@ async def create_order(
                         branch_id=resolved_branch_id, client_payment_id=f"{data.client_order_id}:p{number}" if data.client_order_id else None,
                     ), commit=False)
 
+    recorded_on = await _business_day(db, tenant_id, datetime.now(UTC))
+    sold_on = await _business_day(db, tenant_id, order.ordered_at)
+    if sold_on is not None and recorded_on is not None and sold_on < recorded_on:
+        # A sale entered for an earlier day: who, when, for which day, where and why, kept apart from the sale itself.
+        await record_audit(db, tenant_id=tenant_id, actor_user_id=user_id, actor_name=None, action="order.backdated", entity_type="order",
+                           entity_id=str(order.id), summary=f"Sale {order_number} recorded on {recorded_on} for {sold_on}",
+                           changes={"reference": order_number, "sale_date": order.ordered_at.isoformat(), "recorded_at": datetime.now(UTC).isoformat(),
+                                    "recorded_by": str(user_id) if user_id else None, "branch_id": str(order.branch_id) if order.branch_id else None,
+                                    "reason": (data.backdate_reason or "").strip() or None})
     await record_audit(
         db,
         tenant_id=tenant_id,

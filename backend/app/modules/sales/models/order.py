@@ -2,9 +2,9 @@ import uuid
 from datetime import date, datetime
 from decimal import Decimal
 
-from sqlalchemy import Date, DateTime, ForeignKey, Index, Numeric, String, Text, func
+from sqlalchemy import Date, DateTime, ForeignKey, Index, Numeric, String, Text, column, func, select, table
 from sqlalchemy.dialects.postgresql import UUID
-from sqlalchemy.orm import Mapped, mapped_column, relationship
+from sqlalchemy.orm import Mapped, column_property, mapped_column, relationship
 
 from app.core.database import Base
 from app.core.models import DocumentCurrencyMixin, TimestampMixin, UUIDPKMixin
@@ -97,6 +97,7 @@ class Order(UUIDPKMixin, TenantScopedMixin, TimestampMixin, DocumentCurrencyMixi
     deal = relationship("Deal", back_populates="orders", lazy="select")
     branch = relationship("Branch", foreign_keys=[branch_id], lazy="select")
     creator = relationship("User", foreign_keys=[created_by], lazy="select")
+
     items = relationship("OrderItem", back_populates="order", lazy="selectin", cascade="all, delete-orphan")
     returns = relationship("Return", back_populates="order", lazy="selectin")
     payments = relationship(
@@ -120,3 +121,11 @@ class Order(UUIDPKMixin, TenantScopedMixin, TimestampMixin, DocumentCurrencyMixi
         # across all tenants.
         Index("ix_sales_orders_ordered_at", "ordered_at"),
     )
+
+
+_tenants = table("tenants", column("id"), column("timezone"))
+_business_tz = func.coalesce(select(_tenants.c.timezone).where(_tenants.c.id == Order.tenant_id).correlate_except(_tenants).scalar_subquery(), "UTC")
+# Backdated: the sale's business day (ordered_at in the business's time zone) is earlier than the day it was recorded (created_at).
+# Computed in SQL, never stored, so it can't drift and needs no backfill; lists can filter on it.
+Order.backdated = column_property(func.coalesce(
+    func.date(func.timezone(_business_tz, Order.ordered_at)) < func.date(func.timezone(_business_tz, Order.created_at)), False))
