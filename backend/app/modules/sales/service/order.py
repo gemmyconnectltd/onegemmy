@@ -867,6 +867,12 @@ async def _wholesale_prices(db: AsyncSession, tenant_id: uuid.UUID, data: OrderC
             retail.append(len(items))  # no wholesale price: priced at retail below
             items.append(item)
             continue
+        pack_of = product if product is not None else await db.get(Product, variant.product_id)
+        if pack_of is not None and Decimal(str(pack_of.conversion_factor or 1)) != 1:
+            # With a package size, the wholesale price is per package. Until sales can be made by the package (next phase), a
+            # packaged product is not sold at wholesale: charging the package price per base unit would be wrong.
+            raise ValidationError(f"{name}: its wholesale price is per {pack_of.purchase_unit.name if pack_of.purchase_unit else 'package'}. "
+                                  "Selling by the package is not available yet; sell it at retail for now.")
         minimum = (variant.wholesale_min_qty if variant is not None and variant.wholesale_min_qty is not None else None) \
             or (product.wholesale_min_qty if product is not None else None)
         if minimum is not None and Decimal(str(item.quantity)) < Decimal(str(minimum)):

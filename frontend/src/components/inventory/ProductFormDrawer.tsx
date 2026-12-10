@@ -38,6 +38,12 @@ export interface ProductFormValues {
   brand_id: string;
   unit: string;
   unit_id: string;
+  /** Units & packaging: the package (e.g. Box, also the purchase unit), how many base units it holds, and the default selling unit. */
+  packUnitId?: string;
+  unitsPerPack?: number;
+  saleUnitId?: string;
+  /** Serial-numbered products are counted one by one: no package size. */
+  tracksSerials?: boolean;
   price: number;
   cost: number;
   stock: number;
@@ -117,6 +123,9 @@ function toForm(initial?: ProductFormValues | null) {
     brand_id: initial?.brand_id ?? "",
     unit: initial?.unit ?? "",
     unit_id: initial?.unit_id ?? "",
+    packUnitId: initial?.packUnitId ?? "",
+    unitsPerPack: initial?.unitsPerPack != null && initial.unitsPerPack !== 1 ? String(initial.unitsPerPack) : "",
+    saleUnitId: initial?.saleUnitId ?? "",
     price: initial?.price != null ? String(initial.price) : "",
     cost: initial?.cost != null ? String(initial.cost) : "",
     stock: initial?.stock != null ? String(initial.stock) : "",
@@ -133,7 +142,19 @@ function toForm(initial?: ProductFormValues | null) {
 function isValid(f: Record<string, string>, costAsked = true) {
   // Zero-rated, exempt and out-of-scope products need the reason (legal basis), as the server requires.
   const vatOk = !f.vatTreatment || f.vatTreatment === "standard" || !!f.vatReason?.trim();
-  return f.name.trim() && f.price.trim() && (!costAsked || f.cost.trim()) && f.stock.trim() && f.minStock.trim() && vatOk;
+  return f.name.trim() && f.price.trim() && (!costAsked || f.cost.trim()) && f.stock.trim() && f.minStock.trim() && vatOk && !packagingProblem(f);
+}
+
+/** The same rules the server applies (inventory.service.product.check_packaging), so the form can say what's wrong before saving. */
+export function packagingProblem(f: { unit_id?: string; packUnitId?: string; unitsPerPack?: string; wholesaleMinQty?: string }): string | null {
+  if (!f.packUnitId) return null;
+  const size = Number(f.unitsPerPack);
+  if (!f.unitsPerPack?.trim() || !(size > 0)) return "Enter how many base units one package holds";
+  if (size === 1) return "A package holds more than one base unit (or choose no package)";
+  if (f.packUnitId === f.unit_id) return "The package unit must differ from the base unit";
+  const min = f.wholesaleMinQty?.trim() ? Number(f.wholesaleMinQty) : null;
+  if (min != null && !Number.isInteger(min)) return "The wholesale minimum is a whole number of packages";
+  return null;
 }
 
 function parseForm(f: Record<string, string>): ProductFormValues {
@@ -148,6 +169,9 @@ function parseForm(f: Record<string, string>): ProductFormValues {
     brand_id: f.brand_id || "",
     unit: f.unit || "",
     unit_id: f.unit_id || "",
+    packUnitId: f.packUnitId || "",
+    unitsPerPack: f.packUnitId && f.unitsPerPack?.trim() ? Number(f.unitsPerPack) : 1,
+    saleUnitId: f.saleUnitId || "",
     price: Number(f.price),
     cost: Number(f.cost),
     stock: Number(f.stock),
@@ -269,6 +293,12 @@ function SingleForm({ initial, onClose, onSubmit, color, stockNote, minStockLabe
   // Only this business's own categories: never invented ones that can't be saved.
   const categoryOptions = categories;
   const unitOptions = units.length > 0 ? units : FALLBACK_UNITS.map((n, i) => ({ id: `__fb_unit_${i}`, name: n }));
+  const realUnits = units;  // a package unit must be a saved unit of this business (Inventory › Units)
+  const baseName = unitOptions.find((u) => u.id === form.unit_id)?.name ?? form.unit ?? "";
+  const packName = units.find((u) => u.id === form.packUnitId)?.name ?? "";
+  const packSize = form.packUnitId ? Number(form.unitsPerPack) || 0 : 1;
+  const packLocked = !!initial?.tracksSerials;
+  const packProblem = packagingProblem(form);
 
   return (
     <Drawer
@@ -367,31 +397,51 @@ function SingleForm({ initial, onClose, onSubmit, color, stockNote, minStockLabe
               {brands.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
             </Select>
           </Field>
-          <Field label="Unit">
-            <Select
-              value={form.unit_id}
-              onChange={(e) => {
+        </div>
+        <fieldset className="space-y-3 rounded-xl border border-border p-3">
+          <legend className="px-1 text-sm font-semibold text-foreground">Units &amp; packaging</legend>
+          <p className="text-xs text-muted">Stock is kept in the base unit. A package (e.g. a Box) holds a number of base units: purchase orders are entered in packages, and the wholesale price is per package.</p>
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <Field label="Base unit" hint="Stock, retail price and cost are per this unit">
+              <Select value={form.unit_id} onChange={(e) => {
                 const opt = unitOptions.find((u) => u.id === e.target.value);
                 setForm((f) => ({ ...f, unit_id: e.target.value, unit: opt?.name ?? e.target.value }));
-              }}
-            >
-              {unitOptions.map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}
-            </Select>
-          </Field>
-        </div>
+              }}>
+                {unitOptions.map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}
+              </Select>
+            </Field>
+            <Field label="Package / purchase unit" hint={packLocked ? "Serial-numbered items are counted one by one" : "Leave as none if it is only bought and sold loose"}>
+              <Select value={form.packUnitId} disabled={packLocked} onChange={(e) => setForm((f) => ({ ...f, packUnitId: e.target.value, ...(e.target.value ? {} : { unitsPerPack: "", saleUnitId: f.saleUnitId === f.packUnitId ? "" : f.saleUnitId }) }))}>
+                <option value="">None</option>
+                {realUnits.filter((u) => u.id !== form.unit_id).map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}
+              </Select>
+            </Field>
+            <Field label={`${packName || "Base units"} per package`} hint={form.packUnitId ? `How many ${baseName} are in one ${packName}` : "Choose a package unit first"}>
+              <Input type="number" min="0" step="any" value={form.unitsPerPack} disabled={!form.packUnitId} onChange={(e) => set("unitsPerPack", e.target.value)} placeholder="e.g. 60" className="font-mono" aria-label="Units per package" />
+            </Field>
+            <Field label="Default selling unit" hint="What the till starts with">
+              <Select value={form.saleUnitId} onChange={(e) => set("saleUnitId", e.target.value)}>
+                <option value="">{baseName ? `${baseName} (base unit)` : "Base unit"}</option>
+                {form.packUnitId && <option value={form.packUnitId}>{packName} (package)</option>}
+              </Select>
+            </Field>
+          </div>
+          {packSize > 1 && <p className="text-xs font-medium text-foreground">1 {packName} = {packSize.toLocaleString()} {baseName}. Stock stays in {baseName}; it is shown with its equivalent in {packName}.</p>}
+          {packProblem && <p role="alert" className="text-xs text-red-600">{packProblem}</p>}
+        </fieldset>
         <div className={`grid grid-cols-1 gap-3 ${askCost ? "sm:grid-cols-2" : ""}`}>
-          {askCost && <Field label="Purchase price" required>
+          {askCost && <Field label={baseName ? `Cost per ${baseName}` : "Purchase price"} required hint={packSize > 1 ? `One ${packName} costs ${packSize.toLocaleString()} × this` : undefined}>
             <Input type="number" min="0" value={form.cost} onChange={(e) => set("cost", e.target.value)} placeholder="0" className="font-mono" />
           </Field>}
-          <Field label="Selling price" required>
+          <Field label={baseName ? `Retail price per ${baseName}` : "Selling price"} required>
             <Input type="number" min="0" value={form.price} onChange={(e) => set("price", e.target.value)} placeholder="0" className="font-mono" />
           </Field>
         </div>
         {wholesaleOn && <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-          <Field label="Wholesale price" hint={byBranch ? "Default for branches without their own. Set per branch below" : "Leave empty if it isn't sold at wholesale"}>
+          <Field label={packSize > 1 ? `Wholesale price per ${packName}` : "Wholesale price"} hint={byBranch ? "Default for branches without their own. Set per branch below" : "Leave empty if it isn't sold at wholesale"}>
             <Input type="number" min="0" value={form.wholesalePrice} onChange={(e) => set("wholesalePrice", e.target.value)} placeholder="Not sold at wholesale" className="font-mono" />
           </Field>
-          <Field label="Wholesale minimum quantity" hint="The least a wholesale customer buys at that price">
+          <Field label={packSize > 1 ? `Wholesale minimum (${packName})` : "Wholesale minimum quantity"} hint={packSize > 1 ? `Whole ${packName} a wholesale customer buys at least` : "The least a wholesale customer buys at that price"}>
             <Input type="number" min="0" step="any" value={form.wholesaleMinQty} onChange={(e) => set("wholesaleMinQty", e.target.value)} placeholder="No minimum" className="font-mono" disabled={!byBranch && !form.wholesalePrice} />
           </Field>
         </div>}

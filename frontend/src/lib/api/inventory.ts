@@ -67,6 +67,11 @@ export interface ApiProduct {
   category: { id: string; name: string } | null;
   brand: { id: string; name: string } | null;
   unit: { id: string; name: string; abbreviation: string | null } | null;
+  /** Units & packaging: the package (also the purchase unit; conversion_factor base units each) and the default selling unit. */
+  purchase_unit_id?: string | null;
+  sale_unit_id?: string | null;
+  purchase_unit?: { id: string; name: string; abbreviation: string | null } | null;
+  sale_unit?: { id: string; name: string; abbreviation: string | null } | null;
   supplier: { id: string; name: string } | null;
   variants: ApiVariant[];
   /** null = not reviewed yet (priced as standard-rated, as before VAT classification existed). */

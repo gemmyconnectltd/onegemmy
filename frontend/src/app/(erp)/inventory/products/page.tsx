@@ -1,4 +1,5 @@
 "use client";
+import { formatPackStock, packagingOf } from "@/lib/packaging";
 import { Field, Input, Select } from "@/components/ui/Form";
 import { VatClassifyDrawer } from "@/components/inventory/VatClassifyDrawer";
 import { useSearchParams } from "next/navigation";
@@ -77,6 +78,10 @@ function toFormValues(p: ApiProduct): ProductFormValues {
     brand_id: p.brand_id ?? "",
     unit: p.unit?.name ?? "",
     unit_id: p.unit_id ?? "",
+    packUnitId: p.purchase_unit_id ?? "",
+    unitsPerPack: Number(p.conversion_factor ?? 1),
+    saleUnitId: p.sale_unit_id ?? "",
+    tracksSerials: !!p.tracks_serials,
     price: p.price,
     cost: p.cost,
     stock: p.stock,
@@ -258,6 +263,8 @@ function ProductsContent() {
       category_id: v.category_id && !v.category_id.startsWith("__fb") ? v.category_id : null,
       brand_id: v.brand_id && !v.brand_id.startsWith("__fb") ? v.brand_id : null,
       unit_id: v.unit_id && !v.unit_id.startsWith("__fb") ? v.unit_id : null,
+      // Units & packaging (checked again on the server): the package unit, its size in base units, the default selling unit.
+      purchase_unit_id: v.packUnitId || null, conversion_factor: v.packUnitId ? v.unitsPerPack ?? 1 : 1, sale_unit_id: v.saleUnitId || null,
       // The product update never sends stock: a changed Stock figure is saved afterwards as a stock adjustment for its warehouse.
       // Opening stock is set on create.
       price: v.price, cost: v.cost, ...(!editing && !restricted && can("stock","update") && v.stock ? {stock:v.stock} : {}),
@@ -378,7 +385,8 @@ function ProductsContent() {
     <button type="button" title={`Count ${p.name} in ${branchName}`} aria-label={`Change the count of ${p.name} in ${branchName}`}
       className="rounded px-1 hover:bg-accent/10 hover:text-accent hover:underline focus-visible:outline-2 focus-visible:outline-accent"
       onClick={(e) => { e.stopPropagation(); if (p.has_variants) { setVariantsTarget(p); return; } setStockMode("adjust"); setRestockBranch(branchId); setRestockTarget(p); }}>{label}</button>);
-  const qty = (n: number | null | undefined) => (n == null ? "—" : Number(n).toLocaleString());
+  // With a package size, stock reads "1,199 pcs (19 Box + 59 pcs)": the same balance, divided into whole packages for display.
+  const qty = (n: number | null | undefined, p?: ApiProduct) => (n == null ? "—" : p ? formatPackStock(Number(n), packagingOf(p)) : Number(n).toLocaleString());
   const stockHeads: { label: string; right: boolean; branchId?: string }[] =
     stockLayout === "columns" ? [...branchRows.map((r) => ({ label: r.name, right: true, branchId: r.branch_id })), { label: "Total", right: true }]
     : stockLayout === "compact" ? [{ label: "Total", right: true }, { label: "Branches", right: false }]
@@ -390,18 +398,18 @@ function ProductsContent() {
   const total_ = (p: ApiProduct) => (p.branch_stock ? p.branch_stock.reduce((n, c) => n + (c.quantity ?? 0), 0) : variantStock(p));
   const stockCells = (p: ApiProduct) => {
     if (stockLayout === "columns") return <>{branchRows.map((r) => { const c = cellOf(p, r.branch_id); return <td key={r.branch_id} className="px-5 py-3.5 text-right text-sm tabular-nums">
-      <span className="inline-flex items-center gap-2"><StockPill status={c?.status ?? "none"} />{countIn(p, r.branch_id, <span className={c?.quantity ? "font-semibold" : "text-muted"}>{qty(c?.quantity)}</span>, r.name)}</span></td>; })}
-      <td className="px-5 py-3.5 text-right text-sm font-bold tabular-nums">{qty(total_(p))}</td></>;
+      <span className="inline-flex items-center gap-2"><StockPill status={c?.status ?? "none"} />{countIn(p, r.branch_id, <span className={c?.quantity ? "font-semibold" : "text-muted"}>{qty(c?.quantity, p)}</span>, r.name)}</span></td>; })}
+      <td className="px-5 py-3.5 text-right text-sm font-bold tabular-nums">{qty(total_(p), p)}</td></>;
     if (stockLayout === "compact") return <>
-      <td className="px-5 py-3.5 text-right text-sm font-bold tabular-nums">{qty(total_(p))}</td>
+      <td className="px-5 py-3.5 text-right text-sm font-bold tabular-nums">{qty(total_(p), p)}</td>
       <td className="px-5 py-3.5 text-sm"><button type="button" aria-expanded={expanded === p.id} onClick={(e) => { e.stopPropagation(); setExpanded((x) => (x === p.id ? null : p.id)); }} className="text-left hover:underline">
         <span className="block font-medium">{p.held_in ?? 0} of {branchRows.length} branches</span>
         {!!p.out_in?.length && <span className="block text-xs text-red-700 dark:text-red-300">Out in {p.out_in.slice(0, 2).join(", ")}{p.out_in.length > 2 ? ` +${p.out_in.length - 2}` : ""}</span>}
       </button></td></>;
     if (stockLayout === "one") { const c = cellOf(p, oneBranch!.branch_id); const held = (c?.warehouses ?? []).filter((w) => w.quantity !== 0); const moved = c?.last_movement; return <>
       <td className="px-5 py-3.5 text-right text-sm tabular-nums">
-        <span className="inline-flex items-center gap-2"><StockPill status={c?.status ?? "none"} />{countIn(p, oneBranch!.branch_id, <span className="font-semibold">{qty(c?.quantity ?? variantStock(p))}</span>, oneBranch!.name)}</span>
-        {(c?.warehouses?.length ?? 0) > 1 && held.length > 0 && <span className="mt-0.5 block text-xs font-normal text-muted">{held.map((w) => `${w.name} ${qty(w.quantity)}`).join(" · ")}</span>}
+        <span className="inline-flex items-center gap-2"><StockPill status={c?.status ?? "none"} />{countIn(p, oneBranch!.branch_id, <span className="font-semibold">{qty(c?.quantity ?? variantStock(p), p)}</span>, oneBranch!.name)}</span>
+        {(c?.warehouses?.length ?? 0) > 1 && held.length > 0 && <span className="mt-0.5 block text-xs font-normal text-muted">{held.map((w) => `${w.name} ${qty(w.quantity, p)}`).join(" · ")}</span>}
       </td>
       <td className="px-5 py-3.5 text-right text-sm tabular-nums text-muted">{qty(c?.reorder_level ?? p.min_stock)}</td>
       {seeCost && <td className="px-5 py-3.5 text-right text-sm tabular-nums">{c?.value != null ? fmt(c.value) : "—"}</td>}
@@ -409,17 +417,17 @@ function ProductsContent() {
         <span className="block whitespace-nowrap"><span className="text-foreground">{MOVEMENT_LABEL[moved.type] ?? moved.type}</span> <span className={`tabular-nums ${moved.quantity < 0 ? "text-(--error)" : "text-accent"}`}>{moved.quantity > 0 ? "+" : ""}{qty(moved.quantity)}</span></span>
         <span className="block whitespace-nowrap text-xs text-muted">{fmtRelative(moved.at)}{moved.by ? ` · ${moved.by}` : ""}</span>
       </> : <span className="text-muted">—</span>}</td></>; }
-    return <><td className="px-5 py-3.5 text-right text-sm font-bold text-foreground tabular-nums">{variantStock(p).toLocaleString()}</td>
+    return <><td className="px-5 py-3.5 text-right text-sm font-bold text-foreground tabular-nums">{qty(variantStock(p), p)}</td>
       <td className="px-5 py-3.5"><StockStatusBadge stock={variantStock(p)} min={p.min_stock ?? 0} /></td></>;
   };
   const expandedRow = (p: ApiProduct) => stockLayout === "compact" && expanded === p.id ? <tr><td colSpan={columnCount} className="bg-surface/40 px-5 py-3">
     <ul className="grid gap-2 sm:grid-cols-3 lg:grid-cols-4">{branchRows.map((r) => { const c = cellOf(p, r.branch_id); return <li key={r.branch_id} className="flex items-center justify-between gap-2 rounded-lg border border-border bg-card px-3 py-2 text-sm">
       <button type="button" className="min-w-0 truncate text-left text-accent hover:underline" onClick={() => openBranchPage(r.branch_id)}>{r.name}</button>
-      <span className="inline-flex shrink-0 items-center gap-2"><StockPill status={c?.status ?? "none"} /><span className="font-semibold tabular-nums">{qty(c?.quantity)}</span></span></li>; })}</ul>
+      <span className="inline-flex shrink-0 items-center gap-2"><StockPill status={c?.status ?? "none"} /><span className="font-semibold tabular-nums">{qty(c?.quantity, p)}</span></span></li>; })}</ul>
   </td></tr> : null;
   const mobileStock = (p: ApiProduct) => stockLayout === "plain" || !p.branch_stock ? variantStock(p)
-    : stockLayout === "one" ? qty(cellOf(p, oneBranch!.branch_id)?.quantity ?? variantStock(p))
-    : <span className="block space-y-0.5 font-normal">{branchRows.map((r) => { const c = cellOf(p, r.branch_id); return <span key={r.branch_id} className="flex items-center justify-between gap-2"><span className="text-muted">{r.name}</span><span className="inline-flex items-center gap-1.5"><StockPill status={c?.status ?? "none"} /><span className="font-semibold tabular-nums">{qty(c?.quantity)}</span></span></span>; })}</span>;
+    : stockLayout === "one" ? qty(cellOf(p, oneBranch!.branch_id)?.quantity ?? variantStock(p), p)
+    : <span className="block space-y-0.5 font-normal">{branchRows.map((r) => { const c = cellOf(p, r.branch_id); return <span key={r.branch_id} className="flex items-center justify-between gap-2"><span className="text-muted">{r.name}</span><span className="inline-flex items-center gap-1.5"><StockPill status={c?.status ?? "none"} /><span className="font-semibold tabular-nums">{qty(c?.quantity, p)}</span></span></span>; })}</span>;
   const totals = branchSummary.data?.summary.totals;
   const nameOf = (list: { id: string; name: string }[] | undefined, id: string) => list?.find((x) => x.id === id)?.name ?? "Selected";
   const money = (v: string) => fmt(Number(v));

@@ -166,12 +166,57 @@ async def reclassify_item_type(db: AsyncSession, product: Product, old_type: str
                        lines=[(after[0], after[1], "debit", value, after[1]), (before[0], before[1], "credit", value, before[1])])
 
 
+PACKAGING_FIELDS = ("conversion_factor", "unit_id", "purchase_unit_id", "sale_unit_id", "tracks_serials", "wholesale_price", "wholesale_min_qty")
+
+
+async def check_packaging(db: AsyncSession, tenant_id: uuid.UUID, values: dict) -> None:
+    """Units & packaging, the same rules for a new product, an import and an edit (`values` is the product as it will be saved).
+
+    One stock balance, in the base unit (`unit_id`). A package (`purchase_unit_id`, e.g. Box) holds `conversion_factor` base units
+    (e.g. 60 pieces): purchase orders receive packages and add packages × factor to stock. When the factor is above 1 the wholesale
+    price and minimum are per package (the minimum is then a whole number of packages). The selling unit is the base unit or the
+    package. Serial-tracked products are counted one by one, so they keep a factor of 1."""
+    from app.modules.inventory.models.unit import Unit
+    factor = Decimal(str(values.get("conversion_factor") if values.get("conversion_factor") is not None else 1))
+    if factor <= 0:
+        raise ValidationError("Units per package must be greater than zero")
+    if factor != factor.quantize(Decimal("0.001")):
+        raise ValidationError("Units per package can have at most 3 decimal places")
+    base, pack, sale = values.get("unit_id"), values.get("purchase_unit_id"), values.get("sale_unit_id")
+    wanted = {u for u in (base, pack, sale) if u}
+    if wanted:
+        found = set((await db.execute(select(Unit.id).where(Unit.tenant_id == tenant_id, Unit.id.in_(wanted)))).scalars().all())
+        if wanted - found:
+            raise ValidationError("A unit was not found in this business")
+    if factor != 1:
+        if values.get("tracks_serials"):
+            raise ValidationError("A serial-numbered product is counted one by one: its units per package must be 1")
+        if not pack:
+            raise ValidationError("Choose the package unit (e.g. Box) that holds these units")
+        if base and pack == base:
+            raise ValidationError("The package unit must differ from the base unit")
+    if sale and sale not in {base, pack}:
+        raise ValidationError("The selling unit must be the base unit or the package unit")
+    price, minimum = values.get("wholesale_price"), values.get("wholesale_min_qty")
+    if price is not None and Decimal(str(price)) < 0:
+        raise ValidationError("The wholesale price can't be negative")
+    if price is not None and Decimal(str(price)) != Decimal(str(price)).quantize(Decimal("0.01")):
+        raise ValidationError("The wholesale price can have at most 2 decimal places")
+    if minimum is not None:
+        minimum = Decimal(str(minimum))
+        if minimum <= 0:
+            raise ValidationError("The wholesale minimum must be greater than zero")
+        if factor != 1 and minimum != minimum.to_integral_value():
+            raise ValidationError("With a package size, the wholesale minimum is a whole number of packages")
+
+
 async def create_product(db: AsyncSession, tenant_id: uuid.UUID, data: ProductCreate, actor: User | None = None) -> ProductRead:
     from app.modules.tenants import service
 
     await refuse_typed_stock(db, tenant_id, data.stock)
     await service.enforce_limit(db, tenant_id, "max_products", await count_products(db, tenant_id), noun="product")
     payload = data.model_dump()
+    await check_packaging(db, tenant_id, payload)
     if not payload.get("image_url"):
         payload["image_url"] = default_product_image(await _tenant_industry(db, tenant_id))
     obj = _product_with_sku(tenant_id, payload, await _last_sku_number(db, tenant_id) + 1)
@@ -202,6 +247,7 @@ async def bulk_create_products(db: AsyncSession, tenant_id: uuid.UUID, data: Pro
         try:
             async with db.begin_nested():
                 payload = item.model_dump(exclude={"batch_number", "expiry_date", "manufactured_date"})
+                await check_packaging(db, tenant_id, payload)
                 if not payload.get("image_url"):
                     payload["image_url"] = default_image
                 generated = not payload.get("sku")
@@ -241,6 +287,10 @@ async def update_product(db: AsyncSession, tenant_id: uuid.UUID, id: uuid.UUID, 
     if obj is None:
         raise NotFoundError("Product not found")
     updates = data.model_dump(exclude_unset=True)
+    if "conversion_factor" in updates and updates["conversion_factor"] is None:
+        updates.pop("conversion_factor")  # "not given", never "no package size"
+    if any(k in updates for k in PACKAGING_FIELDS):
+        await check_packaging(db, tenant_id, {k: updates.get(k, getattr(obj, k)) for k in PACKAGING_FIELDS})
     await _guard_branch_fields(db, tenant_id, obj, updates, actor)
     from app.modules.approvals.service import exempt_fields, guard_direct_change
     guard_direct_change({"price": obj.price, "promo_price": obj.promo_price, "stock": obj.stock}, updates, can_approve,

@@ -1,5 +1,6 @@
 "use client";
 
+import { formatPackStock, packagingOf } from "@/lib/packaging";
 import { useState, type ReactNode } from "react";
 import Link from "next/link";
 import { ArrowLeftRight, ArrowRight, X } from "lucide-react";
@@ -85,7 +86,7 @@ export function ProductQuickPanel({ product: p, fmt, canEdit, onClose, onEditAll
               ...(seeCost ? [["Margin", margin == null ? "—" : <span key="m" className={`font-semibold tabular-nums ${margin < 0 ? "text-(--error)" : "text-(--success)"}`}>{margin}%</span>]] : []),
               ["VAT", p.vat_treatment ? <span key="v" className="pesaa-badge pesaa-badge-neutral">{VAT[p.vat_treatment] ?? p.vat_treatment}</span> : <span key="v" className="pesaa-badge pesaa-badge-warning">Not reviewed</span>],
               ["Category", p.category?.name ? <span key="k" className="pesaa-badge pesaa-badge-neutral">{p.category.name}</span> : "—"],
-              ["On hand", <button key="s" type="button" onClick={() => setTab("Stock")} className="font-semibold tabular-nums text-accent hover:underline" title="See stock per branch">{total.toLocaleString()} {p.unit?.abbreviation || "units"}</button>],
+              ["On hand", <button key="s" type="button" onClick={() => setTab("Stock")} className="font-semibold tabular-nums text-accent hover:underline" title="See stock per branch">{packagingOf(p).pack ? formatPackStock(total, packagingOf(p)) : `${total.toLocaleString()} ${p.unit?.abbreviation || "units"}`}</button>],
               ["Reorder level", `${(p.min_stock ?? 0).toLocaleString()} ${p.unit?.abbreviation || "units"}`],
             ] as [string, ReactNode][]).map(([k, v]) => (
               <div key={k} className="flex items-center justify-between gap-3 px-3 py-2.5"><dt className="text-muted">{k}</dt><dd className="text-right text-foreground">{v}</dd></div>
@@ -94,6 +95,7 @@ export function ProductQuickPanel({ product: p, fmt, canEdit, onClose, onEditAll
           <dl className="divide-y divide-border rounded-lg border border-border">
             {([
               ["Unit", p.unit ? `${p.unit.name}${p.unit.abbreviation ? ` (${p.unit.abbreviation})` : ""}` : "—"],
+              ...(packagingOf(p).pack ? [["Packaging", `1 ${packagingOf(p).pack} = ${Number(p.conversion_factor).toLocaleString()} ${p.unit?.name ?? "units"}`] as [string, ReactNode]] : []),
               ["Type", p.has_variants ? `With variants (${p.variants?.length ?? 0})` : p.tracks_serials ? "Serial numbers" : "Simple product"],
               ["Brand", p.brand?.name ?? "—"],
               ["Supplier", p.supplier?.name ?? "—"],
@@ -347,7 +349,7 @@ function Branches({ product: p, fmt, total, stockLabel, mode }: { product: ApiPr
 
   return (
     <div className={mode === "prices" ? "rounded-xl border border-border p-3" : undefined}>
-      {mode === "stock" ? <div className="flex items-baseline justify-between gap-2"><h3 className="text-xs font-semibold text-muted">{stockLabel}</h3><span className="text-lg font-semibold tabular-nums">{(total ?? 0).toLocaleString()}</span></div>
+      {mode === "stock" ? <div className="flex items-baseline justify-between gap-2"><h3 className="text-xs font-semibold text-muted">{stockLabel}</h3><span className="text-lg font-semibold tabular-nums">{formatPackStock(total ?? 0, packagingOf(p))}</span></div>
         : <h3 className="text-sm font-semibold text-foreground">Branch prices</h3>}
       {rows.length > 0 && <ul className={`divide-y divide-border rounded-lg border border-border ${mode === "prices" ? "mt-1.5" : "mt-2"}`}>
         {rows.map((r) => {
@@ -366,7 +368,7 @@ function Branches({ product: p, fmt, total, stockLabel, mode }: { product: ApiPr
           return <li key={r.key} className={`space-y-2 px-3 py-2.5 ${d && !d.is_available ? "bg-surface/60" : ""}`}>
             <div className="flex items-center justify-between gap-2">
               <span className="min-w-0"><span className="block truncate font-medium">{r.name}</span>{r.sub && <span className="block truncate text-xs text-muted">{r.sub}</span>}</span>
-              {r.stock && <span className="inline-flex shrink-0 items-center gap-2"><StockPill status={r.stock.status} /><span className="font-semibold tabular-nums">{r.stock.on_hand.toLocaleString()}</span></span>}
+              {r.stock && <span className="inline-flex shrink-0 items-center gap-2"><StockPill status={r.stock.status} /><span className="font-semibold tabular-nums">{formatPackStock(r.stock.on_hand, packagingOf(p))}</span></span>}
             </div>
             {ps && d && <div className="flex items-center gap-2">
               {p.has_variants ? <span className="flex-1 text-xs text-muted">Variant prices</span>
