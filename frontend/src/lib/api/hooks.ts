@@ -17,6 +17,7 @@ import { expenseWorkspaceApi, type ExpenseFilters, type ExpenseInput, type Expen
 // Queries return the unwrapped `data` payload (via `select`), so e.g.
 // `useProducts().data?.items` is the list directly.
 
+import { deliveriesApi } from "./deliveries";
 import {
   useQuery,
   useMutation,
@@ -31,7 +32,7 @@ import {
   tenantsApi, currencyApi, aiApi,
   usersApi,
   serviceCategoriesApi, servicesApi, employeeServicesApi, appointmentsApi, queueApi,
-  type ApiSerial, type ApiStockTransfer, type ApiWarrantyClaim, type ApiProductionOrder, type BomFilters,
+  type ApiSerial, type ApiStockTransfer, type ApiWarrantyClaim, type ApiProductionOrder, type BomFilters, type ProductionCompletion, type WorkOrderAction,
   type ApiProduct, type ApiVariant, type ApiVariantListItem, type BranchSettingInput, type VariantBranchInput, type BulkPriceInput, type BranchPriceShow, type ProductMoreFilters,
   type ApiCategory, type ApiBrand, type ApiUnit, type ApiSupplier,
   type InventoryValuationReport,
@@ -716,6 +717,7 @@ export const useBatches = (productId?: string, expiringInDays?: number, page = 1
 export const useCreateBatch = mutation((d: object) => batchesApi.create(d), [[...BATCHES_KEY]]);
 export const useUpdateBatch = mutation(({ id, data }: { id: string; data: object }) => batchesApi.update(id, data), [[...BATCHES_KEY]]);
 export const useDeleteBatch = mutation((id: string) => batchesApi.delete(id), [[...BATCHES_KEY]]);
+export const useVoidBatch = mutation(({ id, reason }: { id: string; reason: string }) => batchesApi.void(id, reason), [[...BATCHES_KEY], ["manufacturing", "quality"]]);
 
 // ── Serials ───────────────────────────────────────────────────────────────────────────────────
 
@@ -815,8 +817,23 @@ export const useProductionOrders = (page = 1, pageSize = 100, opts?: QueryOpts) 
   useQ([...PRODUCTION_KEY, page, pageSize], () => manufacturingApi.listProductionOrders(page, pageSize), (r) => r.data, opts);
 
 export const useCreateProductionOrder = mutation((d: object) => manufacturingApi.createProductionOrder(d), [[...PRODUCTION_KEY], [...PRODUCTS], [...VALUATION]]);
-export const useCompleteProductionOrder = mutation((id: string) => manufacturingApi.completeProductionOrder(id), [[...PRODUCTION_KEY], [...PRODUCTS], [...VALUATION]]);
+export const useCompleteProductionOrder = mutation(({ id, data }: { id: string; data: ProductionCompletion }) => manufacturingApi.completeProductionOrder(id, data),
+  [[...PRODUCTION_KEY], [...PRODUCTS], [...VALUATION], ["manufacturing", "quality"]]);
+export const useProductionOrderAction = mutation(({ id, action, reason }: { id: string; action: WorkOrderAction; reason?: string }) =>
+  manufacturingApi.productionOrderAction(id, action, reason), [[...PRODUCTION_KEY], [...PRODUCTS]]);
+
+const QUALITY_KEY = ["manufacturing", "quality"] as const;
+export const useQualityBatches = (page = 1, pageSize = 100, status?: string, opts?: QueryOpts) =>
+  useQ([...QUALITY_KEY, "batches", page, pageSize, status ?? ""], () => manufacturingApi.listQualityBatches(page, pageSize, status), (r) => r.data, opts);
+export const useQualityBatch = (id: string | null, opts?: QueryOpts) =>
+  useQ([...QUALITY_KEY, "batch", id ?? ""], () => manufacturingApi.getQualityBatch(id as string), (r) => r.data, { ...opts, enabled: !!id && (opts?.enabled ?? true) });
+export const useRecordQualityCheck = mutation(({ id, data }: { id: string; data: object }) => manufacturingApi.recordQualityCheck(id, data), [[...QUALITY_KEY]]);
+export const useBatchAction = mutation(({ id, action, data }: { id: string; action: "release" | "hold" | "reject" | "rework"; data: object }) =>
+  manufacturingApi.batchAction(id, action, data), [[...QUALITY_KEY], [...PRODUCTS], [...VALUATION]]);
 export const useDeleteProductionOrder = mutation((id: string) => manufacturingApi.deleteProductionOrder(id), [[...PRODUCTION_KEY]]);
+const SEGREGATION_KEY = ["manufacturing", "segregation"] as const;
+export const useSegregationPolicy = (opts?: QueryOpts) => useQ([...SEGREGATION_KEY], () => manufacturingApi.getSegregation(), (r) => r.data, opts);
+export const useSetSegregationPolicy = mutation((data: Parameters<typeof manufacturingApi.setSegregation>[0]) => manufacturingApi.setSegregation(data), [[...SEGREGATION_KEY]]);
 
 const BOMS_KEY = ["manufacturing", "boms"] as const;
 
@@ -1226,3 +1243,20 @@ export const useDiscountAnalytics = (enabled: boolean, start?: string, end?: str
 export const useDiscountOverview = (enabled: boolean) => useQ(["discounts", "overview"], discountsApi.overview, r => r.data, { enabled });
 
 export const useCatalogPrices = (input: CatalogPriceInput, enabled: boolean, context?: string) => useQ(["discounts", "catalog", input, context], () => discountsApi.catalog(input), r => r.data, { enabled, placeholderData: undefined, staleTime: 0, refetchInterval: 15000, retry: false });
+
+// ── Deliveries and returnable containers ──────────────────────────────────────
+const DELIVERIES_KEY = ["sales", "deliveries"] as const;
+const CONTAINERS_KEY = ["sales", "containers"] as const;
+export const useDeliveries = (status?: string, opts?: QueryOpts) =>
+  useQ([...DELIVERIES_KEY, status ?? ""], () => deliveriesApi.list(status), (r) => r.data, opts);
+export const useCreateDelivery = mutation((d: object) => deliveriesApi.create(d), [[...DELIVERIES_KEY]]);
+export const useDeliveryAction = mutation(({ id, action, data }: { id: string; action: "load" | "dispatch" | "delivered" | "authorise" | "close" | "cancel"; data?: object }) =>
+  deliveriesApi.action(id, action, data), [[...DELIVERIES_KEY], [...CONTAINERS_KEY]]);
+export const useContainerBalances = (opts?: QueryOpts) => useQ([...CONTAINERS_KEY, "balances"], () => deliveriesApi.balances(), (r) => r.data, opts);
+export const useContainerPool = (opts?: QueryOpts) => useQ([...CONTAINERS_KEY, "pool"], () => deliveriesApi.pool(), (r) => r.data, opts);
+export const useContainerEntries = (status?: string, opts?: QueryOpts) =>
+  useQ([...CONTAINERS_KEY, "entries", status ?? ""], () => deliveriesApi.entries(status), (r) => r.data, opts);
+export const useRecordContainerEntry = mutation((d: object) => deliveriesApi.record(d), [[...CONTAINERS_KEY]]);
+export const useInspectEmpties = mutation(({ id, grades }: { id: string; grades: object }) => deliveriesApi.inspect(id, grades), [[...CONTAINERS_KEY]]);
+export const useDecideContainerEntry = mutation(({ id, approve, note }: { id: string; approve: boolean; note?: string }) =>
+  deliveriesApi.decide(id, approve, note), [[...CONTAINERS_KEY]]);

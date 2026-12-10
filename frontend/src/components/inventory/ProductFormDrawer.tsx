@@ -12,6 +12,15 @@ import { PRODUCT_VAT_OPTIONS, type ProductVatTreatment, type ApiBranchSetting, t
 import { resolveUploadUrl } from "@/lib/api/client";
 import { useCanChangeCost } from "@/lib/costVisibility";
 import { useWholesaleEnabled } from "@/lib/wholesale";
+import { useMyEntitlements } from "@/lib/api/hooks";
+
+export type ItemType = "finished_good" | "raw_material" | "packaging" | "returnable_asset" | "service";
+const ITEM_TYPES: { value: ItemType; label: string }[] = [
+  { value: "finished_good", label: "Finished good (sold)" }, { value: "raw_material", label: "Raw material" },
+  { value: "packaging", label: "Packaging" }, { value: "returnable_asset", label: "Returnable asset (container)" }, { value: "service", label: "Service" },
+];
+/** A manufacturer never types stock in: it comes from production and quality release, goods received or an approved adjustment. */
+const MANUFACTURER_STOCK_NOTE = "Stock comes from production and quality release, goods received, or an approved stock adjustment.";
 import { useStockPlaces, applyStockChange, type StockPlace } from "./RestockDrawer";
 
 /** Neighbouring branches alternate tints so each branch's warehouses read as one group. Only brand and neutral tints:
@@ -33,6 +42,8 @@ export interface ProductFormValues {
   cost: number;
   stock: number;
   minStock: number;
+  /** What the item is for: only finished goods and services are sold; raw materials, packaging and returnable assets are not. */
+  itemType?: ItemType;
   /** Wholesale channel: its price (none = not sold at wholesale) and the least quantity sold at it. */
   wholesalePrice?: number | null;
   wholesaleMinQty?: number | null;
@@ -55,7 +66,6 @@ export async function saveFormStock(run: Parameters<typeof applyStockChange>[0],
   await applyStockChange(run, { mode: "adjust", qty: v.stock, reason, notes: "" });
 }
 
-const FALLBACK_CATEGORIES = ["Accessories", "Cables", "Audio", "Chargers", "Storage", "Networking"];
 const FALLBACK_UNITS = ["Piece", "Box", "Kilogram", "Gram", "Litre", "Metre", "Pack"];
 
 export const CSV_HEADERS = ["name", "sku", "category", "brand", "unit", "cost", "price", "stock", "minStock", "batchNumber", "expiryDate", "manufacturedDate", "barcode", "subcategory", "imageUrl"];
@@ -116,6 +126,7 @@ function toForm(initial?: ProductFormValues | null) {
     vatTreatment: initial?.vatTreatment ?? "",
     taxCode: initial?.taxCode ?? "",
     vatReason: initial?.vatReason ?? "",
+    itemType: initial?.itemType ?? "finished_good",
   };
 }
 
@@ -146,6 +157,7 @@ function parseForm(f: Record<string, string>): ProductFormValues {
     vatTreatment: (f.vatTreatment || "") as ProductVatTreatment | "",
     taxCode: f.taxCode?.trim() ?? "",
     vatReason: f.vatReason?.trim() ?? "",
+    itemType: (f.itemType || "finished_good") as ItemType,
   };
 }
 
@@ -156,6 +168,7 @@ function SingleForm({ initial, onClose, onSubmit, color, stockNote, minStockLabe
   // The purchase price is entered and changed only by people allowed to ("Change cost prices"); for anyone else the box
   // isn't shown, a new product starts at zero and an edit leaves the cost as it is (the server ignores a zero).
   const askCost = useCanChangeCost();
+  const isMaker = useMyEntitlements().data?.features?.manufacturer === true;
   const canClassify = vatSummary.data?.can_classify ?? false;
   const [form, setForm] = useState(() => toForm(initial));
   const [submitting, setSubmitting] = useState(false);
@@ -163,7 +176,7 @@ function SingleForm({ initial, onClose, onSubmit, color, stockNote, minStockLabe
   const [imageFile, setImageFile] = useState<File | null>(null);
   const [imagePreview, setImagePreview] = useState<string | null>(() => resolveUploadUrl(initial?.image_url));
   const imageInputRef = useRef<HTMLInputElement>(null);
-  const validBase = Boolean(isValid(form, askCost));
+  const validBase = Boolean(isValid(isMaker && !initial ? { ...form, stock: form.stock || "0" } : form, askCost));
   const set = (k: string, v: string) => setForm((f) => ({ ...f, [k]: v }));
 
   // Editing stock in place. With warehouses every warehouse on offer gets its own count box (grouped by branch, each branch
@@ -177,10 +190,10 @@ function SingleForm({ initial, onClose, onSubmit, color, stockNote, minStockLabe
   const stockOpen = !!stockProductId && !stockQ.loading && !stockQ.uses;
   const stockBefore = initial?.stock ?? 0;
   const stockChange = stockOpen && form.stock.trim() !== "" ? Number(form.stock) - stockBefore : 0;
-  const stockHint = !stockOpen ? stockNote
+  const stockHint = isMaker ? MANUFACTURER_STOCK_NOTE : (!stockOpen ? stockNote
     : stockChange ? `${stockChange > 0 ? "+" : ""}${stockChange.toLocaleString()} units. Saved as a stock adjustment, with who and when.`
-    : "A new figure is saved as a stock adjustment.";
-  const stockLocked = !!stockNote && !stockOpen;
+    : "A new figure is saved as a stock adjustment.");
+  const stockLocked = isMaker || (!!stockNote && !stockOpen);
   const branchOrder = [...new Set(stockQ.places.map((p) => p.branchId ?? ""))];
 
   // Prices by branch: only for an existing product, with branch prices on and the right to change them.
@@ -253,7 +266,8 @@ function SingleForm({ initial, onClose, onSubmit, color, stockNote, minStockLabe
     }
   };
 
-  const categoryOptions = categories.length > 0 ? categories : FALLBACK_CATEGORIES.map((n, i) => ({ id: `__fb_cat_${i}`, name: n }));
+  // Only this business's own categories: never invented ones that can't be saved.
+  const categoryOptions = categories;
   const unitOptions = units.length > 0 ? units : FALLBACK_UNITS.map((n, i) => ({ id: `__fb_unit_${i}`, name: n }));
 
   return (
@@ -322,8 +336,13 @@ function SingleForm({ initial, onClose, onSubmit, color, stockNote, minStockLabe
                 setForm((f) => ({ ...f, category_id: e.target.value, category: opt?.name ?? e.target.value }));
               }}
             >
-              {initial && <option value="">Uncategorized</option>}
+              <option value="">{categoryOptions.length ? "Uncategorized" : "No categories yet (add them under Inventory › Categories)"}</option>
               {categoryOptions.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+            </Select>
+          </Field>
+          <Field label="Item type">
+            <Select value={form.itemType} onChange={(e) => set("itemType", e.target.value)}>
+              {ITEM_TYPES.map((t) => <option key={t.value} value={t.value}>{t.label}</option>)}
             </Select>
           </Field>
         </div>
@@ -424,7 +443,7 @@ function SingleForm({ initial, onClose, onSubmit, color, stockNote, minStockLabe
           </fieldset>
         )}
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-          {!perWarehouse && <Field label="Stock" required={!stockLocked} hint={stockHint}>
+          {!perWarehouse && !(isMaker && !initial) && <Field label="Stock" required={!stockLocked} hint={stockHint}>
             <Input type="number" min="0" value={form.stock} onChange={(e) => set("stock", e.target.value)} placeholder="0" readOnly={stockLocked} aria-readonly={stockLocked} className={stockLocked ? "bg-surface text-muted" : "font-mono"} />
           </Field>}
           <Field label={minStockLabel ?? "Min stock"} required>

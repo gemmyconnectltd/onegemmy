@@ -10,7 +10,7 @@ import { useAppConfig } from "@/lib/appConfig";
 import { useAuth } from "@/lib/auth";
 import { useMyEntitlements } from "@/lib/api/hooks";
 import { sidebarModuleLinks, sidebarPrimaryNavigation } from "@/lib/sidebarNavigation";
-import { MODULE_TITLES, isModuleLinkActive, type ModuleKey } from "@/lib/navigation";
+import { AREA_MODULES, MODULE_TITLES, isModuleLinkActive, type ModuleKey } from "@/lib/navigation";
 export type { NavConfigItem } from "@/lib/navigation";
 type Orientation = "top" | "left" | "big";
 
@@ -173,7 +173,13 @@ export function SecondSidebar({
           </button>
         );
       })
-    : (module ? sidebarModuleLinks(module, hasPermission, moduleAllowed, entitlements?.features) : []).filter((item) => linkState(item.href, entitlements?.parts, entitlements?.controls) !== "hidden").map((item, index, list) => {
+    : (module ? sidebarModuleLinks(module, hasPermission, moduleAllowed, entitlements?.features) : []).filter((item) => linkState(item.href, entitlements?.parts, entitlements?.controls) !== "hidden")
+      .filter((item, _i, all) => {  // a module run as separate areas lists only the pages of the area you are in
+        if (!module || !AREA_MODULES.has(module)) return true;
+        const area = all.find((link) => isModuleLinkActive(pathname, link))?.group;
+        return !area || item.group === area;
+      })
+      .map((item, index, list) => {
         const isActive = isModuleLinkActive(pathname, item);
         const heading = showRail && item.group && item.group !== list[index - 1]?.group
           ? <span key={`group-${item.group}`} className="hidden lg:block px-4 pb-1 pt-3 text-[10.5px] font-semibold uppercase tracking-wider text-muted">{item.group}</span>

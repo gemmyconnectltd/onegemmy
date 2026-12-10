@@ -6,7 +6,7 @@ export type ApprovalStatus = "pending" | "approved" | "rejected" | "cancelled";
 export interface ApprovalRequest {
   id: string; kind: ApprovalKind; status: ApprovalStatus; title: string; reason: string | null; payload: Record<string, unknown>;
   branch_id: string | null; subject_id: string | null; requested_by: string | null; requested_by_id: string | null; requested_at: string | null;
-  decided_by: string | null; decided_at: string | null; decision_note: string | null;
+  decided_by: string | null; decided_at: string | null; decision_note: string | null; self_approved?: boolean;
   reference?: string | null; execution_status?: "waiting" | "executed" | "failed" | null; executed_at?: string | null; execution_error?: string | null; result_ref?: string | null;
 }
 export type RequestSource = "approval" | "expense" | "requisition" | "leave";
@@ -17,7 +17,7 @@ export interface RequestRow {
   source: RequestSource; id: string; reference: string | null; type: string; kind: string; title: string;
   status: "pending" | "approved" | "rejected" | "cancelled"; execution: "waiting" | "executed" | "failed" | null;
   requested_by: string | null; requested_by_id: string | null; requested_at: string | null; decided_by: string | null; decided_at: string | null;
-  branch_id: string | null; amount: number | null; impact: string | null; can_decide: boolean; link: string;
+  branch_id: string | null; amount: number | null; impact: string | null; can_decide: boolean; link: string; self_approved?: boolean;
 }
 export interface RequestDetail {
   request: RequestRow & Partial<ApprovalRequest> & { can_retry?: boolean; execution_status?: string | null; execution_error?: string | null; executed_at?: string | null; result_ref?: string | null };

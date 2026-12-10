@@ -72,6 +72,7 @@ function toFormValues(p: ApiProduct): ProductFormValues {
     subcategory: p.subcategory ?? "",
     category: p.category?.name ?? "",
     category_id: p.category_id ?? "",
+    itemType: (p.item_type ?? "finished_good") as ProductFormValues["itemType"],
     brand: p.brand?.name ?? "",
     brand_id: p.brand_id ?? "",
     unit: p.unit?.name ?? "",
@@ -92,6 +93,8 @@ function toFormValues(p: ApiProduct): ProductFormValues {
 type StockStatus = NonNullable<ProductMoreFilters["stock"]>;
 type ProductKind = NonNullable<ProductMoreFilters["kind"]>;
 const STOCK_FILTERS: [StockStatus | "", string][] = [["", "Stock: All"], ["in", "In stock"], ["low", "Low stock"], ["out", "Out of stock"], ["negative", "Below zero"]];
+const ITEM_TYPES: [string, string][] = [["", "Any item type"], ["finished_good", "Finished good"], ["raw_material", "Raw material"], ["packaging", "Packaging"], ["returnable_asset", "Returnable asset"], ["service", "Service"]];
+const itemTypeLabel = (t: string | null | undefined) => ITEM_TYPES.find(([v]) => v === (t || "finished_good"))?.[1] ?? t ?? "Finished good";
 const KINDS: [ProductKind | "", string][] = [["", "Any type"], ["simple", "Simple"], ["variants", "With variants"], ["serials", "Serial numbers"], ["weight", "Sold by weight"]];
 const VAT_FILTERS = [["", "All VAT"], ["not_reviewed", "Not reviewed"], ["standard", "Standard-rated"], ["zero_rated", "Zero-rated"], ["exempt", "Exempt"], ["out_of_scope", "Out of scope"]] as const;
 
@@ -124,6 +127,7 @@ function ProductsContent() {
   const [stockFilter, setStockFilter] = useState<StockStatus | "">(STOCK_FILTERS.some(([v]) => v === params.get("stock")) ? params.get("stock") as StockStatus : "");
   const [brandId, setBrandId] = useState(""), [supplierId, setSupplierId] = useState(""), [unitId, setUnitId] = useState("");
   const [kind, setKind] = useState<ProductKind | "">("");
+  const [itemType, setItemType] = useState("");
   const [priceMin, setPriceMin] = useState(""), [priceMax, setPriceMax] = useState("");
   const [updated, setUpdated] = useState<PeriodValue>(ALL_TIME);
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -133,9 +137,9 @@ function ProductsContent() {
   const wide = useWideScreen();
   const categoriesQ = useCategories(), brandsQ = useBrands(), unitsQ = useUnits(), suppliersQ = useSuppliers(1, 200);
   const upd = periodRange(updated);
-  const more: ProductMoreFilters | undefined = (brandId || supplierId || unitId || kind || stockFilter || priceMin || priceMax || upd.from || upd.to) ? {
+  const more: ProductMoreFilters | undefined = (brandId || supplierId || unitId || kind || itemType || stockFilter || priceMin || priceMax || upd.from || upd.to) ? {
     stockBranch: stockFilter && viewBranch ? viewBranch : undefined,
-    brandId: brandId || undefined, supplierId: supplierId || undefined, unitId: unitId || undefined, kind: kind || undefined, stock: stockFilter || undefined,
+    brandId: brandId || undefined, supplierId: supplierId || undefined, unitId: unitId || undefined, kind: kind || undefined, itemType: itemType || undefined, stock: stockFilter || undefined,
     priceMin: priceMin === "" ? undefined : Number(priceMin), priceMax: priceMax === "" ? undefined : Number(priceMax), updated: upd.from || upd.to ? upd : undefined,
   } : undefined;
   const reset = <T,>(set: (v: T) => void) => (v: T) => { set(v); setPage(1); };
@@ -166,7 +170,9 @@ function ProductsContent() {
   const onPeriodChange = (v: PeriodValue) => { setPeriod(v); setPage(1); };
   const [stockMode, setStockMode] = useState<"restock" | "adjust">("restock");
   // Branch prices: bulk hide/show in a branch, offered while the business has them on and this person may change a branch.
-  const branchStatus = useBranchPricingStatus({ enabled: useMyEntitlements().data?.features?.branch_pricing === true });
+  const entitlements = useMyEntitlements().data;
+  const isMaker = entitlements?.features?.manufacturer === true;
+  const branchStatus = useBranchPricingStatus({ enabled: entitlements?.features?.branch_pricing === true });
   const [branchVisibility, setBranchVisibility] = useState<boolean | null>(null);
   const [showForm, setShowForm] = useState(() => params.get("create") === "1");  // ?create=1 (Overview "Add product") opens the form
   const [formMode, setFormMode] = useState<"single" | "bulk">("single");
@@ -254,7 +260,8 @@ function ProductsContent() {
       unit_id: v.unit_id && !v.unit_id.startsWith("__fb") ? v.unit_id : null,
       // The product update never sends stock: a changed Stock figure is saved afterwards as a stock adjustment for its warehouse.
       // Opening stock is set on create.
-      price: v.price, cost: v.cost, ...(!editing && !restricted && can("stock","update") ? {stock:v.stock} : {}),
+      price: v.price, cost: v.cost, ...(!editing && !restricted && can("stock","update") && v.stock ? {stock:v.stock} : {}),
+      item_type: v.itemType ?? "finished_good",
       ...(editing && ownBranch && usesWarehouses ? {} : { min_stock: v.minStock }),
       wholesale_price: v.wholesalePrice ?? null, wholesale_min_qty: v.wholesalePrice != null ? v.wholesaleMinQty ?? null : null,
       // VAT fields are only sent once a treatment is chosen; the server ignores them when nothing changed.
@@ -377,7 +384,7 @@ function ProductsContent() {
     : stockLayout === "compact" ? [{ label: "Total", right: true }, { label: "Branches", right: false }]
     : stockLayout === "one" ? [{ label: `In ${oneBranch!.name}`, right: true }, { label: "Reorder level", right: true }, ...(seeCost ? [{ label: "Stock value", right: true }] : []), { label: "Last movement", right: false }]
     : [{ label: "Total stock", right: true }, { label: "Stock status", right: false }];
-  const heads: { label: string; right: boolean; branchId?: string }[] = [...["Product", "Category", ...(seeCost ? ["Cost price"] : []), "Retail price", ...(wholesaleOn ? ["Wholesale price"] : [])].map((label) => ({ label, right: label.endsWith("price") })),
+  const heads: { label: string; right: boolean; branchId?: string }[] = [...["Product", "Category", ...(isMaker ? ["Item type"] : []), ...(seeCost ? ["Cost price"] : []), "Retail price", ...(wholesaleOn ? ["Wholesale price"] : [])].map((label) => ({ label, right: label.endsWith("price") })),
     ...stockHeads, { label: "", right: false }];
   const columnCount = heads.length + 1;
   const total_ = (p: ApiProduct) => (p.branch_stock ? p.branch_stock.reduce((n, c) => n + (c.quantity ?? 0), 0) : variantStock(p));
@@ -425,12 +432,13 @@ function ProductsContent() {
     ...(brandId ? [{ key: "brand", label: "Brand", value: nameOf(brandsQ.data?.items, brandId), clear: () => reset(setBrandId)("") }] : []),
     ...(supplierId ? [{ key: "supplier", label: "Supplier", value: nameOf(suppliersQ.data?.items, supplierId), clear: () => reset(setSupplierId)("") }] : []),
     ...(kind ? [{ key: "kind", label: "Type", value: KINDS.find(([v]) => v === kind)?.[1] ?? kind, clear: () => reset(setKind)("") }] : []),
+    ...(itemType ? [{ key: "itemType", label: "Item type", value: itemTypeLabel(itemType), clear: () => reset(setItemType)("") }] : []),
     ...(unitId ? [{ key: "unit", label: "Unit", value: nameOf(unitsQ.data?.items, unitId), clear: () => reset(setUnitId)("") }] : []),
     ...(vatFilter ? [{ key: "vat", label: "VAT", value: VAT_FILTERS.find(([v]) => v === vatFilter)?.[1] ?? vatFilter, clear: () => onVatFilterChange("") }] : []),
     ...(priceMin || priceMax ? [{ key: "price", label: "Price", value: priceMin && priceMax ? `${money(priceMin)} – ${money(priceMax)}` : priceMin ? `from ${money(priceMin)}` : `up to ${money(priceMax)}`, clear: () => { setPriceMin(""); setPriceMax(""); setPage(1); } }] : []),
     ...(updated.key !== "all" ? [{ key: "updated", label: "Changed", value: periodLabel(updated), clear: () => reset(setUpdated)(ALL_TIME) }] : []),
   ];
-  const clearAll = () => { setSearch(""); setStatusFilter("all"); setPeriod(ALL_TIME); setVatFilter(""); setCategoryId(""); setStockFilter(""); setBrandId(""); setSupplierId(""); setUnitId(""); setKind(""); setPriceMin(""); setPriceMax(""); setUpdated(ALL_TIME); setPage(1); };
+  const clearAll = () => { setSearch(""); setStatusFilter("all"); setPeriod(ALL_TIME); setVatFilter(""); setCategoryId(""); setStockFilter(""); setBrandId(""); setSupplierId(""); setUnitId(""); setKind(""); setItemType(""); setPriceMin(""); setPriceMax(""); setUpdated(ALL_TIME); setPage(1); };
   const selected = products.find((p) => p.id === selectedId) ?? null;
   const stockLabelFor = stockLayout === "one" || (openBranch && !severalBranches) ? `In ${openBranch?.name ?? "this branch"}` : severalBranches ? "In all branches" : "In stock";
   const panel = selected && <ProductQuickPanel key={selected.id} product={selected} fmt={fmt} canEdit={canEdit} stockLabel={stockLabelFor} onClose={() => setSelectedId(null)}
@@ -509,7 +517,7 @@ function ProductsContent() {
           <Select aria-label="VAT" value={vatFilter} onChange={(e) => onVatFilterChange(e.target.value)} className="min-w-0 flex-1 sm:w-auto sm:flex-none lg:shrink-0">
             {VAT_FILTERS.map(([value, label]) => <option key={value} value={value}>{value ? label : "All VAT status"}{value && vatSummary.data ? ` (${vatSummary.data.counts[value] ?? 0})` : ""}</option>)}
           </Select>
-          <MoreFilters active={[brandId, supplierId, unitId, kind, statusFilter !== "all", period.key !== "all", priceMin || priceMax, upd.from || upd.to].filter(Boolean).length} width="w-80">
+          <MoreFilters active={[brandId, supplierId, unitId, kind, itemType, statusFilter !== "all", period.key !== "all", priceMin || priceMax, upd.from || upd.to].filter(Boolean).length} width="w-80">
             <Field label="Status"><Select value={statusFilter} onChange={(e) => onStatusFilterChange(e.target.value as "all" | "active" | "inactive")}>
               <option value="all">Active and inactive</option><option value="active">Active</option><option value="inactive">Inactive</option>
             </Select></Field>
@@ -518,6 +526,7 @@ function ProductsContent() {
             <Field label="Supplier"><Select value={supplierId} onChange={(e) => reset(setSupplierId)(e.target.value)}><option value="">Any supplier</option>{(suppliersQ.data?.items ?? []).map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</Select></Field>
             <div className="grid grid-cols-2 gap-3">
               <Field label="Type"><Select value={kind} onChange={(e) => reset(setKind)(e.target.value as ProductKind | "")}>{KINDS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</Select></Field>
+              {isMaker && <Field label="Item type"><Select value={itemType} onChange={(e) => reset(setItemType)(e.target.value)}>{ITEM_TYPES.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</Select></Field>}
               <Field label="Unit"><Select value={unitId} onChange={(e) => reset(setUnitId)(e.target.value)}><option value="">Any unit</option>{(unitsQ.data?.items ?? []).map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}</Select></Field>
             </div>
             <div className="grid grid-cols-2 gap-3">
@@ -606,6 +615,7 @@ function ProductsContent() {
                     </div>
                   </td>
                   <td className="px-5 py-3.5">{p.category?.name ? <span className="pesaa-badge pesaa-badge-neutral">{p.category.name}</span> : <span className="text-sm text-muted">—</span>}</td>
+                  {isMaker && <td className="px-5 py-3.5"><span className={`pesaa-badge ${(p.item_type ?? "finished_good") === "finished_good" ? "pesaa-badge-success" : "pesaa-badge-neutral"}`}>{itemTypeLabel(p.item_type)}</span></td>}
                   {seeCost && <td className="px-5 py-3.5 text-right text-sm text-muted tabular-nums">{fmt(p.cost)}</td>}
                   <td className="px-5 py-3.5 text-right text-sm font-semibold text-foreground tabular-nums">{fmt(p.price)}</td>
                   {wholesaleOn && <td className="px-5 py-3.5 text-right text-sm tabular-nums">{p.wholesale_price != null ? <span className="font-semibold text-foreground">{fmt(p.wholesale_price)}{p.wholesale_min_qty ? <span className="block text-[11px] font-normal text-muted">min {p.wholesale_min_qty}</span> : null}</span> : <span className="text-muted">—</span>}</td>}

@@ -26,7 +26,7 @@ import { saleAtLabel } from "@/components/pos/SaleDate";
 import { SALE_DATE_FOR_EVERYONE } from "@/components/pos/constants";
 import { CalendarClock, UserRound, UserPlus } from "lucide-react";
 import { saveSale } from "@/lib/invoices";
-import { useCategories, useCatalogPrices, useDiscountSettings, useDiscountPrice, useRequestDiscountApproval, useProducts, useCustomers, useCreateOrder, useCurrentTenant, useVatRate, useTaxPreview, useCreateQuotation } from "@/lib/api/hooks";
+import { useCategories, useCatalogPrices, useDiscountSettings, useDiscountPrice, useRequestDiscountApproval, useProducts, useCustomers, useCreateOrder, useCurrentTenant, useVatRate, useTaxPreview, useCreateQuotation, useMyEntitlements, useSkuProfiles } from "@/lib/api/hooks";
 import { QuotationDetails } from "@/components/sales/QuotationDetails";
 import type { ApiProduct } from "@/lib/api";
 import { usePageTitle } from "@/lib/pageTitles";
@@ -82,7 +82,7 @@ export default function POSPage() {
   const loading = isLoading || isPlaceholderData;
   const error = isError ? "Products couldn't load. Check your internet connection and try again." : null;
   const products = useMemo(
-    () => (productData?.items ?? []).filter((p) => p.is_active).map(apiToProduct),
+    () => (productData?.items ?? []).filter((p) => p.is_active && (!p.item_type || p.item_type === "finished_good" || p.item_type === "service")).map(apiToProduct),
     [productData]
   );
 
@@ -309,8 +309,16 @@ export default function POSPage() {
     setCashGiven("");
   };
 
+  // Returnable containers (a manufacturer's returnable SKUs): empties handed back now (they wait for inspection) and the deposit taken.
+  const isMaker = useMyEntitlements().data?.features?.manufacturer === true;
+  const skuProfiles = useSkuProfiles(1, 500, true, { enabled: isMaker });
+  const returnableIds = new Set((skuProfiles.data?.items ?? []).filter((p) => p.is_returnable || p.container_model === "returnable").map((p) => p.product_id));
+  const [empties, setEmpties] = useState("");
+  const [deposit, setDeposit] = useState("");
+  const hasReturnable = cart.some((i) => i.product_id && returnableIds.has(i.product_id));
   const clearCart = () => {
     setCart([]);
+    setEmpties(""); setDeposit("");
     setCouponCode(""); setManualValue(""); setDiscountReason(""); setApprovalId(undefined);
     setCustomerId(null);
     setSaleAt(null);
@@ -498,6 +506,7 @@ export default function POSPage() {
         notes: `POS — ${checkout.kind === "split" ? "split" : checkout.kind === "credit" ? "credit" : payment}${customerName.trim() ? ` — ${customerName.trim()}` : ""}${notes.trim() ? ` | ${notes.trim()}` : ""}`,
         discount: 0,
         tax,
+        ...(hasReturnable ? { empties_received: Number(empties) || 0, container_deposit: Number(deposit) || 0 } : {}),
         // One sale. A split sends one entry per payment; everything else uses the single-payment fields exactly as before.
         ...(checkout.kind === "split"
           ? { payments: checkout.payments.map((p) => ({ method: p.method, amount: p.amount, reference: p.reference ?? null })) }
@@ -566,8 +575,18 @@ export default function POSPage() {
       </div>
     </div>
   );
+  const containerBar = hasReturnable && (
+    <div className="flex shrink-0 items-center gap-2 border-b border-border px-3 py-2">
+      <label className="flex flex-1 items-center gap-2 text-xs font-semibold text-muted">Empties back
+        <input type="number" min={0} inputMode="numeric" value={empties} onChange={(e) => setEmpties(e.target.value)}
+          className="h-8 w-16 rounded-md border border-border bg-card px-2 text-sm text-foreground" aria-label="Empty containers received" /></label>
+      <label className="flex flex-1 items-center gap-2 text-xs font-semibold text-muted">Deposit
+        <input type="number" min={0} inputMode="decimal" value={deposit} onChange={(e) => setDeposit(e.target.value)}
+          className="h-8 w-24 rounded-md border border-border bg-card px-2 text-sm text-foreground" aria-label="Container deposit taken" /></label>
+    </div>
+  );
   const cartPanel = (
-            <div className="flex h-full min-h-0 flex-col">{channelBar}<div className="min-h-0 flex-1">
+            <div className="flex h-full min-h-0 flex-col">{channelBar}{containerBar}<div className="min-h-0 flex-1">
             <CartPanel
               cart={cart.map(item => {
                 const product = products.find(product => product.id === item.product_id);

@@ -19,12 +19,13 @@ const plain = value => JSON.parse(JSON.stringify(value));
 
 test('keeps every existing module and groups them by what people do', () => {
   const expected = [
-    ['Overview'], ['Point of Sale','Sales','Discounts & Promotions','Inventory','Purchases','Manufacturing','Services'], ['Customers','CRM'],
+    ['Overview'], ['Point of Sale','Sales','Discounts & Promotions','Inventory','Purchases','Services'],
+    ['Production','Recipes & Specs','Resources','Quality','Production Analytics'], ['Customers','CRM'],
     ['Expenses','Debt Management','Undeposited Funds','Accounting'], ['HR'], ['Business Reports','Accounting Reports'],
     ['Team & Access','Approval Management','Branch Management','Subscription & Billing','Business Settings','Help & Support'],
   ];
   assert.deepEqual(plain(nav.PRIMARY_NAV_GROUPS.map(group => group.items.map(item => item.name))), expected);
-  assert.deepEqual(plain(nav.PRIMARY_NAV_GROUPS.map(group => group.label)), ['Workspace','Operations','Relationships','Finance','People','Insights & Analytics','Administration']);
+  assert.deepEqual(plain(nav.PRIMARY_NAV_GROUPS.map(group => group.label)), ['Workspace','Operations','Manufacturing','Relationships','Finance','People','Insights & Analytics','Administration']);
   const hrefs = nav.PRIMARY_NAV_GROUPS.flatMap(group => group.items.map(item => item.href));
   assert.equal(hrefs.length, new Set(hrefs).size);
   assert.equal(new Set(nav.PRIMARY_NAV_GROUPS.map(group => group.id)).size, nav.PRIMARY_NAV_GROUPS.length);
@@ -32,14 +33,14 @@ test('keeps every existing module and groups them by what people do', () => {
 const enabledFeatures = Object.fromEntries(nav.PRIMARY_NAV_GROUPS.flatMap(g => g.items).filter(i => i.feature).map(i => [i.feature,true]));
 test('reuses feature, module and permission gates and never returns an empty group', () => {
   const names = groups => groups.flatMap(group => group.items.map(item => item.name));
-  assert.equal(names(nav.visiblePrimaryNavigation(enabledFeatures, () => true, () => true)).length, 22);
+  assert.equal(names(nav.visiblePrimaryNavigation(enabledFeatures, () => true, () => true)).length, 26);
   assert.equal(names(nav.visiblePrimaryNavigation(enabledFeatures, () => true, () => true)).includes('Subscription & Billing'), false);
   const denied = nav.visiblePrimaryNavigation(undefined, () => false, () => false);
   assert.deepEqual(plain(names(denied)), ['Overview','Help & Support']);
   assert.ok(denied.every(group => group.items.length > 0));
   const disabled = names(nav.visiblePrimaryNavigation({...enabledFeatures,services:false}, () => true, () => true));
   assert.equal(disabled.includes('Services'), false);
-  assert.equal(disabled.includes('Manufacturing'), true);
+  assert.equal(disabled.includes('Production'), true);
   const salesDisabled = names(nav.visiblePrimaryNavigation({...enabledFeatures,sales:false,pos:false,discounts:false}, () => true, () => true));
   assert.equal(salesDisabled.includes('Sales'), false);
   assert.equal(salesDisabled.includes('Point of Sale'), false);
@@ -148,8 +149,9 @@ test('no page is listed twice: not across modules and not in both sidebars', () 
   // One deliberate exception: the salesperson report is a Reports tab for owners and Sales → Team performance for staff, who cannot open Business reports.
   assert.deepEqual(plain(hrefs.filter((href, index) => hrefs.indexOf(href) !== index && href !== '/reports/salespeople')), []);
   const primary = new Set(nav.PRIMARY_NAV_GROUPS.flatMap(group => group.items.map(item => item.href)));
-  // The only overlap allowed is a module's own Overview, which is the page its main-sidebar link opens.
-  const overlap = second.filter(link => primary.has(link.href) && !nav.MODULE_NAV[link.module].some(other => other.exact && other.href === link.href));
+  // The only overlap allowed is a module's own Overview, which is the page its main-sidebar link opens, and the first page
+  // of each area of a module run as separate areas (Manufacturing), which its main-sidebar row opens.
+  const overlap = second.filter(link => primary.has(link.href) && !nav.AREA_MODULES.has(link.module) && !nav.MODULE_NAV[link.module].some(other => other.exact && other.href === link.href));
   assert.deepEqual(plain(overlap), []);
 });
 test('suppliers are managed under Purchases only', () => {

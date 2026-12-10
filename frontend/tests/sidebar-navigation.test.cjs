@@ -26,6 +26,7 @@ test('all menus omit disabled modules, unavailable business features, and unauth
   const groups = sidebar.sidebarPrimaryNavigation({...enabled, manufacturing:false}, m => !['inventory','expenses','debts','accounting'].includes(m), () => false, false);
   const links=hrefs(groups);
   for(const href of ['/inventory','/expenses','/debts','/accounting','/manufacturing','/settings/users','/dashboard','/reports']) assert(!links.includes(href),href);
+  assert(!links.some(href=>href.startsWith('/manufacturing/')), 'manufacturing areas');
   assert(links.includes('/sales'));
   assert(links.includes('/pos'));
   assert(links.includes('/support'));
@@ -48,4 +49,12 @@ test('disabled service subfeatures are absent and fallback landing cannot loop t
   const links=sidebar.sidebarModuleLinks('services',()=>true,true,features);
   assert(!links.some(i=>['/services/appointments','/services/calendar','/services/walk-ins'].includes(i.href)));
   assert.equal(navigation.firstAllowedHref(features,m=>m==='services',()=>true,false),'/services/catalog');
+});
+
+test('manufacturing is its own section, one row per area', () => {
+  const group = navigation.PRIMARY_NAV_GROUPS.find(g => g.id === 'manufacturing');
+  assert.equal(JSON.stringify(group.items.map(i => i.href)), JSON.stringify(['/manufacturing/work-orders','/manufacturing/bom','/manufacturing/sources','/manufacturing/quality','/manufacturing/analytics']));
+  assert(!navigation.PRIMARY_NAV_GROUPS.find(g => g.id === 'operations').items.some(i => i.module === 'manufacturing'));
+  const areas = new Set(navigation.MODULE_NAV.manufacturing.map(i => i.group));
+  assert.equal(JSON.stringify([...areas]), JSON.stringify(['Production','Recipes & Specs','Resources','Quality','Analytics']));
 });

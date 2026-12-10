@@ -6,10 +6,20 @@ export interface ApiProductionItem {
   production_order_id: string;
   product_id: string | null;
   product_name: string | null;
+  /** Total for the whole order (not per unit). */
   quantity_required: number;
+  wastage_quantity?: number;
+  bom_qty_per_unit?: number | null;
+  is_variance?: boolean;
+  damaged_qty?: number;
+  issued_cost?: string | null;
 }
 
+export type WorkOrderStatus = "draft" | "submitted" | "approved" | "in_progress" | "completed" | "reconciled" | "closed" | "cancelled";
+
 export interface ApiProductionOrder {
+  /** Approved or reconciled by the owner who created / completed it (Business Settings › Approvals). */
+  self_approved?: boolean;
   id: string;
   tenant_id: string;
   order_number: string;
@@ -21,9 +31,59 @@ export interface ApiProductionOrder {
   completed_at: string | null;
   notes: string | null;
   items: ApiProductionItem[];
+  bom_id?: string | null;
+  bom_name?: string | null;
+  bom_version?: number | null;
+  shift?: string | null;
+  line_equipment?: string | null;
+  planned_litres?: string | null;
+  water_allocation_litres?: string | null;
+  created_by?: string | null;
+  completed_by?: string | null;
+  good_qty?: number | null;
+  rejected_qty?: number | null;
+  actual_water_litres?: string | null;
+  downtime_minutes?: number | null;
+  variance_reason?: string | null;
+  cancel_reason?: string | null;
+  material_cost?: string | null;
+  reconciliation?: Record<string, unknown> | null;
   created_at: string | null;
   updated_at: string | null;
 }
+
+export interface ProductionCompletion {
+  good_qty: number;
+  rejected_qty: number;
+  damaged: { item_id: string; quantity: number }[];
+  actual_water_litres?: number | null;
+  downtime_minutes?: number | null;
+  variance_reason?: string | null;
+}
+
+export type WorkOrderAction = "submit" | "approve" | "start" | "reconcile" | "close" | "cancel";
+
+export interface ApiBatch {
+  id: string; batch_number: string; product_id: string; product_name: string | null; status: string; source: string;
+  quantity: string; quantity_remaining: string; qty_on_hold: string; qty_rejected: string; unit_cost: string;
+  branch_id: string | null; production_order_id: string | null; parent_batch_id: string | null; shift: string | null;
+  manufactured_date: string | null; expiry_date: string | null; notes: string | null; created_at: string | null;
+  /** Released by the owner who produced it (Business Settings › Approvals). */
+  self_approved?: boolean;
+}
+
+export interface ApiQualityCheck {
+  id: string; batch_id: string; name: string; method: string | null; result_value: string | null; unit: string | null;
+  acceptable_range: string | null; sample_id: string | null; attachment_url: string | null; result: "pending" | "pass" | "fail";
+  required: boolean; due_at: string | null; notes: string | null; created_at: string | null;
+}
+
+export interface ApiBatchEvent {
+  id: string; kind: string; from_status: string | null; to_status: string | null; quantity: string; available_before: string;
+  available_after: string; hold_before: string; hold_after: string; reason: string | null; user_id: string | null; created_at: string;
+}
+
+export interface ApiBatchDetail { batch: ApiBatch; release_blocker: string | null; checks: ApiQualityCheck[]; events: ApiBatchEvent[] }
 
 export interface ApiBomItem {
   id: string;
@@ -114,6 +174,8 @@ export interface ApiMeter {
   opening_reading: number;
   calibration_date: string | null;
   calibration_due_date: string | null;
+  calibration_days_left?: number | null;
+  calibration_warning?: string | null;
   status: string;
   replaces_meter_id: string | null;
   notes: string | null;
@@ -208,7 +270,18 @@ function qs(params: Record<string, string | number | boolean | undefined | null>
 
 const BASE = "/tenants/manufacturing";
 
+/** Segregation of duties (Business Settings › Approvals). */
+export interface ApiSegregationPolicy {
+  actions: { key: string; label: string; enforced: boolean }[];
+  rules: Record<string, boolean>;
+  branches: Record<string, Record<string, boolean>>;
+  owner_self_approve: boolean;
+}
+
 export const manufacturingApi = {
+  getSegregation: () => request<SingleResponse<ApiSegregationPolicy>>(`${BASE}/controls/segregation`),
+  setSegregation: (data: { rules: Record<string, boolean>; branches: Record<string, Record<string, boolean>>; owner_self_approve: boolean }) =>
+    request<SingleResponse<ApiSegregationPolicy>>(`${BASE}/controls/segregation`, { method: "PUT", body: JSON.stringify(data) }),
   listProductionOrders: (page = 1, pageSize = 100) =>
     request<PaginatedResponse<ApiProductionOrder>>(`${BASE}/orders?page=${page}&page_size=${pageSize}`),
   createProductionOrder: (data: object) =>
@@ -217,8 +290,21 @@ export const manufacturingApi = {
     request<SingleResponse<ApiProductionOrder>>(`${BASE}/orders/${id}`),
   updateProductionOrder: (id: string, data: object) =>
     request<SingleResponse<ApiProductionOrder>>(`${BASE}/orders/${id}`, { method: "PATCH", body: JSON.stringify(data) }),
-  completeProductionOrder: (id: string) =>
-    request<SingleResponse<ApiProductionOrder>>(`${BASE}/orders/${id}/complete`, { method: "POST" }),
+  completeProductionOrder: (id: string, data: ProductionCompletion) =>
+    request<SingleResponse<ApiProductionOrder>>(`${BASE}/orders/${id}/complete`, { method: "POST", body: JSON.stringify(data) }),
+  productionOrderAction: (id: string, action: WorkOrderAction, reason?: string) =>
+    request<SingleResponse<ApiProductionOrder>>(`${BASE}/orders/${id}/${action}`, {
+      method: "POST", ...(reason !== undefined ? { body: JSON.stringify({ reason }) } : {}),
+    }),
+
+  listQualityBatches: (page = 1, pageSize = 100, status?: string) =>
+    request<PaginatedResponse<ApiBatch>>(`${BASE}/quality/batches${qs({ page, page_size: pageSize, status })}`),
+  getQualityBatch: (id: string) => request<SingleResponse<ApiBatchDetail>>(`${BASE}/quality/batches/${id}`),
+  recordQualityCheck: (id: string, data: object) =>
+    request<SingleResponse<ApiQualityCheck>>(`${BASE}/quality/batches/${id}/checks`, { method: "POST", body: JSON.stringify(data) }),
+  batchAction: (id: string, action: "release" | "hold" | "reject" | "rework", data: object) =>
+    request<SingleResponse<ApiBatch>>(`${BASE}/quality/batches/${id}/${action}`, { method: "POST", body: JSON.stringify(data) }),
+  batchGenealogy: (id: string) => request<SingleResponse<Record<string, unknown>>>(`${BASE}/quality/batches/${id}/genealogy`),
   deleteProductionOrder: (id: string) =>
     request<SingleResponse<null>>(`${BASE}/orders/${id}`, { method: "DELETE" }),
 

@@ -60,6 +60,12 @@ export interface InventoryBatch {
   supplier_name: string | null;
   days_to_expiry: number | null;
   created_at: string | null;
+  /** Quality status: released | pending_inspection | quarantined | rework | rejected | void */
+  status?: string;
+  source?: string | null;
+  qty_on_hold?: number;
+  /** Has movements, sales or quality records: it can be voided, never deleted. */
+  in_use?: boolean;
 }
 
 export interface ApiSerial {
@@ -252,4 +258,6 @@ export const batchesApi = {
     request<SingleResponse<InventoryBatch>>(`${BATCHES}/${id}`, { method: "PATCH", body: JSON.stringify(data) }),
   delete: (id: string) =>
     request<SingleResponse<null>>(`${BATCHES}/${id}`, { method: "DELETE" }),
+  void: (id: string, reason: string) =>
+    request<SingleResponse<InventoryBatch>>(`${BATCHES}/${id}/void`, { method: "POST", body: JSON.stringify({ reason }) }),
 };

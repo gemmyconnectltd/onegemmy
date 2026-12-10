@@ -1,4 +1,5 @@
 "use client";
+import { SelfApprovedBadge } from "@/components/manufacturing/BatchStatusBadge";
 import { StatCard } from "@/components/ui/StatCard";
 import { TableScroll } from "@/components/ui/TableScroll";
 import { useAppConfig } from "@/lib/appConfig";
@@ -7,7 +8,8 @@ import {
   Factory, Plus, Layers, CheckCircle2, Boxes, Trash2, AlertCircle,
   PlayCircle, Package, Calendar, X,
 } from "lucide-react";
-import { useProductionOrders, useProducts, useCreateProductionOrder, useCompleteProductionOrder, useDeleteProductionOrder } from "@/lib/api/hooks";
+import { useProductionOrders, useProducts, useCreateProductionOrder, useCompleteProductionOrder, useDeleteProductionOrder, useProductionOrderAction } from "@/lib/api/hooks";
+import type { WorkOrderAction } from "@/lib/api/manufacturing";
 import type { ApiProductionOrder } from "@/lib/api/manufacturing";
 import { Drawer } from "@/components/ui/Drawer";
 import { Field, Input, Select, Textarea, FormFooter } from "@/components/ui/Form";
@@ -17,17 +19,37 @@ import { useBulkSelection } from "@/lib/useBulkSelection";
 import { useConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { TableState } from "@/components/ui/TableState";
 
-const STATUS_OPTS = ["Draft", "Scheduled", "In Progress", "Completed", "Cancelled"];
-const statusBadge: Record<string, string> = {
-  "Draft": "bg-surface text-muted border border-border",
-  "Scheduled": "bg-blue-100 text-blue-700",
-  "In Progress": "bg-amber-100 text-amber-700",
-  "Completed": "bg-emerald-100 text-emerald-700",
-  "Cancelled": "bg-red-100 text-red-600",
+// draft → submitted → approved → in_progress → completed → reconciled → closed (or cancelled). The server enforces every step.
+const STATUS_OPTS = ["draft", "submitted", "approved", "in_progress", "completed", "reconciled", "closed", "cancelled"];
+const STATUS_LABEL: Record<string, string> = {
+  draft: "Draft", submitted: "Submitted", approved: "Approved", in_progress: "In progress", completed: "Completed",
+  reconciled: "Reconciled", closed: "Closed", cancelled: "Cancelled",
 };
+const statusBadge: Record<string, string> = {
+  draft: "bg-surface text-muted border border-border",
+  submitted: "bg-blue-100 text-blue-700",
+  approved: "bg-indigo-100 text-indigo-700",
+  in_progress: "bg-amber-100 text-amber-700",
+  completed: "bg-emerald-100 text-emerald-700",
+  reconciled: "bg-emerald-100 text-emerald-700",
+  closed: "bg-surface text-muted border border-border",
+  cancelled: "bg-red-100 text-red-600",
+};
+// The next step from each status, and who may take it (checked again by the server).
+const NEXT: Record<string, { action: WorkOrderAction; label: string } | undefined> = {
+  draft: { action: "submit", label: "Submit" },
+  submitted: { action: "approve", label: "Approve" },
+  approved: { action: "start", label: "Start" },
+  completed: { action: "reconcile", label: "Reconcile" },
+  reconciled: { action: "close", label: "Close" },
+};
+const CANCELLABLE = new Set(["draft", "submitted", "approved", "in_progress"]);
+const DONE = new Set(["completed", "reconciled", "closed"]);
 
 type ComponentRow = { id: string; product_id: string; quantity_required: number; wastage_quantity: number };
-const EMPTY_FORM = { product_id: "", quantity: 1, scheduled_date: "", notes: "", components: [] as ComponentRow[] };
+const EMPTY_FORM = { product_id: "", quantity: 1, scheduled_date: "", notes: "", shift: "", line_equipment: "", water_allocation_litres: "",
+  components: [] as ComponentRow[] };
+type CompletionForm = { good_qty: number; rejected_qty: number; damaged: Record<string, number>; actual_water_litres: string; downtime_minutes: string; variance_reason: string };
 
 export default function WorkOrdersPage() {
   const { brandColor } = useAppConfig();
@@ -56,12 +78,17 @@ export default function WorkOrdersPage() {
   const createOrder = useCreateProductionOrder();
   const completeOrder = useCompleteProductionOrder();
   const deleteOrder = useDeleteProductionOrder();
+  const orderAction = useProductionOrderAction();
   const saving = createOrder.isPending;
   const completing = completeOrder.isPending;
+  // The completion dialog: its own form and error, reset every time it opens (never another order's message).
+  const [completingOrder, setCompletingOrder] = useState<ApiProductionOrder | null>(null);
+  const [completion, setCompletion] = useState<CompletionForm>({ good_qty: 0, rejected_qty: 0, damaged: {}, actual_water_litres: "", downtime_minutes: "", variance_reason: "" });
+  const [completionError, setCompletionError] = useState<string | null>(null);
 
-  const completedOrders = orders.filter((o) => o.status === "Completed");
-  const unitsProduced = completedOrders.reduce((s, o) => s + o.quantity, 0);
-  const inProgress = orders.filter((o) => o.status === "In Progress" || o.status === "Scheduled").length;
+  const completedOrders = orders.filter((o) => DONE.has(o.status));
+  const unitsProduced = completedOrders.reduce((s, o) => s + (o.good_qty ?? o.quantity), 0);
+  const inProgress = orders.filter((o) => o.status === "in_progress" || o.status === "approved").length;
 
   const stats = [
     { label: "Work Orders", value: orders.length, icon: Factory, color: COLOR },
@@ -71,7 +98,7 @@ export default function WorkOrdersPage() {
   ];
 
   const displayed = orders.filter((o) => filter === "All" || o.status === filter);
-  const deletableIds = displayed.filter((o) => o.status !== "Completed").map((o) => o.id);
+  const deletableIds = displayed.filter((o) => o.status === "draft").map((o) => o.id);
   const bulk = useBulkSelection(deletableIds);
   const { confirm, dialog: confirmDialog } = useConfirmDialog();
   const [bulkDeleting, setBulkDeleting] = useState(false);
@@ -123,10 +150,12 @@ export default function WorkOrdersPage() {
       product_id: form.product_id,
       product_name: product.name,
       quantity: form.quantity,
-      status: "Draft",
       scheduled_date: form.scheduled_date || null,
       notes: form.notes.trim() || null,
-      items,
+      shift: form.shift.trim() || null,
+      line_equipment: form.line_equipment.trim() || null,
+      water_allocation_litres: form.water_allocation_litres ? Number(form.water_allocation_litres) : null,
+      items,  // empty: the server loads the SKU's approved default BOM
     };
     createOrder.mutate(payload, {
       onSuccess: () => { setError(null); closeDrawer(); },
@@ -134,13 +163,40 @@ export default function WorkOrdersPage() {
     });
   };
 
-  const handleComplete = (o: ApiProductionOrder) => {
+  const openComplete = (o: ApiProductionOrder) => {
+    completeOrder.reset();
+    setCompletionError(null);
+    setCompletion({ good_qty: o.quantity, rejected_qty: 0, damaged: {}, actual_water_litres: o.planned_litres ? String(Number(o.planned_litres)) : "",
+      downtime_minutes: "", variance_reason: "" });
+    setCompletingOrder(o);
+  };
+  const submitCompletion = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!completingOrder) return;
+    setCompletionError(null);
+    completeOrder.mutate({ id: completingOrder.id, data: {
+      good_qty: completion.good_qty, rejected_qty: completion.rejected_qty,
+      damaged: Object.entries(completion.damaged).filter(([, q]) => q > 0).map(([item_id, quantity]) => ({ item_id, quantity })),
+      actual_water_litres: completion.actual_water_litres ? Number(completion.actual_water_litres) : null,
+      downtime_minutes: completion.downtime_minutes ? Number(completion.downtime_minutes) : null,
+      variance_reason: completion.variance_reason.trim() || null,
+    } }, {
+      onSuccess: () => setCompletingOrder(null),
+      onError: (err: Error) => setCompletionError((err as { detail?: string })?.detail ?? "Failed to complete work order"),
+    });
+  };
+
+  const runAction = (o: ApiProductionOrder, action: WorkOrderAction, label: string) => {
+    const needsReason = action === "cancel";
     confirm({
-      title: "Complete Work Order",
-      message: `Complete work order ${o.order_number}? This consumes ${o.items.length} component(s) from stock and adds ${o.quantity} × ${o.product_name ?? "product"} to stock.`,
-      confirmLabel: "Complete",
-      onConfirm: () => completeOrder.mutateAsync(o.id, {
-        onError: (err: Error) => setError((err as { detail?: string })?.detail ?? "Failed to complete work order"),
+      title: `${label} ${o.order_number}`,
+      message: action === "approve"
+        ? "Approving checks materials, approved water and quality holds on the line, then reserves the components."
+        : action === "cancel" ? "Cancelling releases any reserved materials." : `${label} this work order?`,
+      confirmLabel: label,
+      danger: action === "cancel",
+      onConfirm: () => orderAction.mutateAsync({ id: o.id, action, reason: needsReason ? "Cancelled from work orders" : undefined }, {
+        onError: (err: Error) => setError((err as { detail?: string })?.detail ?? `Failed to ${label.toLowerCase()} work order`),
       }),
     });
   };
@@ -184,7 +240,7 @@ export default function WorkOrdersPage() {
           <button key={t} onClick={() => setFilter(t)}
             className={`px-3 py-1.5 text-[12px] font-semibold rounded-lg transition-colors ${filter === t ? "text-white" : "text-foreground/50 hover:text-foreground"}`}
             style={filter === t ? { backgroundColor: COLOR } : undefined}>
-            {t}
+            {t === "All" ? t : STATUS_LABEL[t]}
           </button>
         ))}
       </div>
@@ -213,7 +269,8 @@ export default function WorkOrdersPage() {
                 <th className="px-4 py-3 text-[11px] font-semibold text-muted uppercase tracking-wide">Order</th>
                 <th className="px-4 py-3 text-[11px] font-semibold text-muted uppercase tracking-wide">Product</th>
                 <th className="px-4 py-3 text-[11px] font-semibold text-muted uppercase tracking-wide text-right">Qty</th>
-                <th className="px-4 py-3 text-[11px] font-semibold text-muted uppercase tracking-wide">Components</th>
+                <th className="px-4 py-3 text-[11px] font-semibold text-muted uppercase tracking-wide">Components (total)</th>
+                <th className="px-4 py-3 text-[11px] font-semibold text-muted uppercase tracking-wide">BOM</th>
                 <th className="px-4 py-3 text-[11px] font-semibold text-muted uppercase tracking-wide">Scheduled</th>
                 <th className="px-4 py-3 text-[11px] font-semibold text-muted uppercase tracking-wide">Status</th>
                 <th className="px-4 py-3" />
@@ -223,7 +280,7 @@ export default function WorkOrdersPage() {
               {displayed.map((o) => (
                 <tr key={o.id} className="hover:bg-surface/50 transition-colors group">
                   <td className="px-4 py-3">
-                    {o.status !== "Completed" && (
+                    {o.status === "draft" && (
                       <input type="checkbox" checked={bulk.selected.has(o.id)} onChange={() => bulk.toggle(o.id)} className="w-4 h-4 rounded" />
                     )}
                   </td>
@@ -237,9 +294,10 @@ export default function WorkOrdersPage() {
                   <td className="px-4 py-3 text-right text-sm font-semibold text-foreground tabular-nums">{o.quantity}</td>
                   <td className="px-4 py-3 text-sm text-muted">
                     {o.items.length > 0
-                      ? o.items.map((i) => `${i.product_name ?? "?"} ×${i.quantity_required}`).join(", ")
+                      ? o.items.map((i) => `${i.product_name ?? "?"} ×${i.quantity_required}${i.is_variance ? " (changed from BOM)" : ""}`).join(", ")
                       : "—"}
                   </td>
+                  <td className="px-4 py-3 text-sm text-muted">{o.bom_name ? `${o.bom_name} v${o.bom_version}` : "—"}</td>
                   <td className="px-4 py-3">
                     <span className="inline-flex items-center gap-1.5 text-sm text-muted">
                       <Calendar size={12} /> {o.scheduled_date ?? "—"}
@@ -247,19 +305,35 @@ export default function WorkOrdersPage() {
                   </td>
                   <td className="px-4 py-3">
                     <span className={`inline-block text-[11px] font-semibold px-2.5 py-1 rounded-full ${statusBadge[o.status] ?? "bg-surface text-muted"}`}>
-                      {o.status}
+                      {STATUS_LABEL[o.status] ?? o.status}
                     </span>
+                    {o.self_approved && <span className="ml-1"><SelfApprovedBadge show /></span>}
+                    {o.good_qty != null && (
+                      <p className="text-[11px] text-muted mt-1">{o.good_qty} good · {o.rejected_qty ?? 0} rejected</p>
+                    )}
                   </td>
                   <td className="px-4 py-3">
                     <div className="flex items-center gap-1.5 justify-end">
-                      {o.status !== "Completed" && o.status !== "Cancelled" && (
-                        <button onClick={() => handleComplete(o)}
+                      {NEXT[o.status] && (
+                        <Button size="sm" variant="secondary" disabled={orderAction.isPending}
+                          onClick={() => runAction(o, NEXT[o.status]!.action, NEXT[o.status]!.label)}>
+                          {NEXT[o.status]!.label}
+                        </Button>
+                      )}
+                      {(o.status === "in_progress" || o.status === "approved") && (
+                        <button onClick={() => openComplete(o)}
                           disabled={completing}
                           className="flex items-center gap-1.5 px-2.5 h-7 rounded-lg bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 hover:bg-emerald-500/20 transition-colors text-[12px] font-semibold disabled:opacity-40">
                           <PlayCircle size={14} /> Complete
                         </button>
                       )}
-                      {o.status !== "Completed" && (
+                      {CANCELLABLE.has(o.status) && o.status !== "draft" && (
+                        <button onClick={() => runAction(o, "cancel", "Cancel")}
+                          className="flex items-center gap-1.5 px-2.5 h-7 rounded-lg bg-surface text-muted hover:text-red-500 hover:bg-red-500/10 transition-colors text-[12px] font-semibold">
+                          <X size={13} /> Cancel
+                        </button>
+                      )}
+                      {o.status === "draft" && (
                         <button onClick={() => handleDelete(o)}
                           className="flex items-center gap-1.5 px-2.5 h-7 rounded-lg bg-surface text-muted hover:text-red-500 hover:bg-red-500/10 transition-colors text-[12px] font-semibold disabled:opacity-50">
                           <Trash2 size={13} /> Delete
@@ -292,14 +366,28 @@ export default function WorkOrdersPage() {
                 onChange={(e) => setForm((f) => ({ ...f, quantity: Number(e.target.value) || 1 }))} />
             </Field>
           </div>
-          <Field label="Scheduled Date">
-            <Input type="date" value={form.scheduled_date}
-              onChange={(e) => setForm((f) => ({ ...f, scheduled_date: e.target.value }))} />
-          </Field>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <Field label="Scheduled Date">
+              <Input type="date" value={form.scheduled_date}
+                onChange={(e) => setForm((f) => ({ ...f, scheduled_date: e.target.value }))} />
+            </Field>
+            <Field label="Shift">
+              <Input value={form.shift} maxLength={30} placeholder="e.g. A, Morning"
+                onChange={(e) => setForm((f) => ({ ...f, shift: e.target.value }))} />
+            </Field>
+            <Field label="Line / equipment">
+              <Input value={form.line_equipment} maxLength={120} placeholder="e.g. Filling line 1"
+                onChange={(e) => setForm((f) => ({ ...f, line_equipment: e.target.value }))} />
+            </Field>
+            <Field label="Water allocation (litres)">
+              <Input type="number" min={0} value={form.water_allocation_litres}
+                onChange={(e) => setForm((f) => ({ ...f, water_allocation_litres: e.target.value }))} />
+            </Field>
+          </div>
 
           <div>
             <div className="flex items-center justify-between mb-2">
-              <p className="text-[12px] font-semibold text-muted">Components (consumed from stock)</p>
+              <p className="text-[12px] font-semibold text-muted">Components: total quantity for the whole order</p>
               <button type="button" onClick={addComponent}
                 className="text-[12px] font-semibold flex items-center gap-1 hover:opacity-80 transition-opacity"
                 style={{ color: COLOR }}>
@@ -308,7 +396,7 @@ export default function WorkOrdersPage() {
             </div>
             {form.components.length === 0 ? (
               <p className="text-[12px] text-muted bg-surface border border-dashed border-border rounded-lg px-3 py-2.5">
-                Add the raw materials consumed before completing production.
+                Leave empty to load the product&apos;s approved default BOM (quantity per unit × units to produce). Rows you add or change are recorded as a variance from the BOM.
               </p>
             ) : (
               <div className="space-y-2">
@@ -321,7 +409,7 @@ export default function WorkOrdersPage() {
                     </Select>
                     <Input type="number" min={1} value={c.quantity_required}
                       onChange={(e) => setComponent(i, { quantity_required: Number(e.target.value) || 1 })}
-                      aria-label="Material quantity" className="w-24 text-center" />
+                      aria-label="Total quantity for the order" title="Total for the whole order (not per unit)" className="w-24 text-center" />
                     <Input type="number" min={0} value={c.wastage_quantity} aria-label="Additional wastage quantity" title="Additional raw material wasted"
                       onChange={(e) => setComponent(i, { wastage_quantity: Number(e.target.value) || 0 })} className="w-24 text-center" />
                     <button type="button" onClick={() => removeComponent(i)}
@@ -351,6 +439,56 @@ export default function WorkOrdersPage() {
             color={COLOR}
           />
         </form>
+      </Drawer>
+
+      <Drawer open={!!completingOrder} onClose={() => setCompletingOrder(null)} side="center" size="wide"
+        title={completingOrder ? `Complete ${completingOrder.order_number}` : "Complete work order"}
+        description="Record what the line actually produced. Good units go to a batch waiting for quality release, never straight to saleable stock.">
+        {completingOrder && (
+          <form onSubmit={submitCompletion} className="p-5 space-y-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <Field label="Good units" required>
+                <Input type="number" min={0} value={completion.good_qty}
+                  onChange={(e) => setCompletion((c) => ({ ...c, good_qty: Number(e.target.value) || 0 }))} />
+              </Field>
+              <Field label="Rejected units">
+                <Input type="number" min={0} value={completion.rejected_qty}
+                  onChange={(e) => setCompletion((c) => ({ ...c, rejected_qty: Number(e.target.value) || 0 }))} />
+              </Field>
+              <Field label="Actual water used (litres)">
+                <Input type="number" min={0} value={completion.actual_water_litres}
+                  onChange={(e) => setCompletion((c) => ({ ...c, actual_water_litres: e.target.value }))} />
+              </Field>
+              <Field label="Downtime (minutes)">
+                <Input type="number" min={0} value={completion.downtime_minutes}
+                  onChange={(e) => setCompletion((c) => ({ ...c, downtime_minutes: e.target.value }))} />
+              </Field>
+            </div>
+            <div>
+              <p className="text-[12px] font-semibold text-muted mb-2">Materials damaged on top of the plan</p>
+              <div className="space-y-2">
+                {completingOrder.items.map((i) => (
+                  <div key={i.id} className="flex items-center gap-2">
+                    <span className="flex-1 text-sm text-foreground">{i.product_name} <span className="text-muted">(planned {i.quantity_required})</span></span>
+                    <Input type="number" min={0} className="w-24 text-center" aria-label={`Damaged ${i.product_name ?? "material"}`}
+                      value={completion.damaged[i.id] ?? 0}
+                      onChange={(e) => setCompletion((c) => ({ ...c, damaged: { ...c.damaged, [i.id]: Number(e.target.value) || 0 } }))} />
+                  </div>
+                ))}
+              </div>
+            </div>
+            <Field label="Variance reason">
+              <Textarea rows={2} value={completion.variance_reason}
+                onChange={(e) => setCompletion((c) => ({ ...c, variance_reason: e.target.value }))}
+                placeholder="Why actual differs from plan (rejects, damage, downtime)…" />
+            </Field>
+            {completionError && (
+              <p className="text-xs text-red-600 bg-red-50 border border-red-200 rounded-lg px-3 py-2">{completionError}</p>
+            )}
+            <FormFooter submitLabel="Complete" busy={completing} busyLabel="Completing…" onCancel={() => setCompletingOrder(null)}
+              disabled={completing || completion.good_qty + completion.rejected_qty <= 0} color={COLOR} />
+          </form>
+        )}
       </Drawer>
     </div>
   );

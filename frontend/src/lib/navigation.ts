@@ -1,7 +1,7 @@
 import type React from "react";
 import type { LucideIcon } from "lucide-react";
 import { tillManagementEnabled } from "./features";
-import { Activity, ArrowLeftRight, Award, Banknote, BarChart2, BookOpen, Boxes, Building2, CalendarClock, CalendarDays, ChartColumnIncreasing, ClipboardCheck, ClipboardList, Clock, CreditCard, Crown, DollarSign, Factory, FileText, Gauge, Hammer, HandCoins, Handshake, Landmark, Layers, LayoutDashboard, LifeBuoy, ListChecks, ListOrdered, Mail, Megaphone, Package, PackagePlus, Receipt, ReceiptText, RotateCcw, ScanLine, Settings, ShoppingBag, ShoppingCart, Sparkles, Star, Tag, Target, TrendingUp, Truck, UserCheck, UserCog, UserPlus, Users, Wallet, Warehouse } from "lucide-react";
+import { Activity, ArrowLeftRight, Award, Banknote, BarChart2, BookOpen, Boxes, Building2, CalendarClock, CalendarDays, ChartColumnIncreasing, ClipboardCheck, ClipboardList, Clock, CreditCard, Crown, DollarSign, Factory, FileText, Gauge, Hammer, HandCoins, Handshake, Landmark, Layers, LayoutDashboard, LifeBuoy, ListChecks, ListOrdered, Mail, Megaphone, Package, PackagePlus, Receipt, ReceiptText, RotateCcw, ScanLine, Settings, ShieldCheck, ShoppingBag, ShoppingCart, Sparkles, Star, Tag, Target, TrendingUp, Truck, UserCheck, UserCog, UserPlus, Users, Wallet, Warehouse } from "lucide-react";
 
 export type ModuleKey =
   | "debts" | "expenses" | "sales" | "services" | "accounting" | "hr" | "crm" | "procurement" | "cash"
@@ -71,6 +71,8 @@ export const MODULE_NAV: Record<ModuleKey, NavConfigItem[]> = {
     { nameKey: "deals", label: "Deals", href: "/sales/deals", icon: ClipboardList },
     { nameKey: "quotations", label: "Quotations", href: "/sales/quotations", icon: ClipboardList },
     { nameKey: "returns",   href: "/sales/returns",   icon: RotateCcw },
+    { nameKey: "deliveries", label: "Deliveries", href: "/sales/deliveries", icon: Truck, requires: "deliveries:read", feature: "manufacturer" },
+    { nameKey: "containers", label: "Containers", href: "/sales/containers", icon: Package, requires: "orders:read", feature: "manufacturer" },
     { nameKey: "targets",   href: "/sales/targets",   icon: Target },
     { nameKey: "teamPerformance", label: "Team performance", href: "/sales/team-performance", icon: Users, requires: "orders:read" },
   ],
@@ -108,17 +110,19 @@ export const MODULE_NAV: Record<ModuleKey, NavConfigItem[]> = {
     { nameKey: "suppliers", href: "/procurement/suppliers", icon: Truck },
   ],
   manufacturing: [
-    { nameKey: "workOrders", href: "/manufacturing/work-orders", icon: Hammer },
-    { nameKey: "materials",  href: "/manufacturing/materials",   icon: Package },
-    { nameKey: "bom",        href: "/manufacturing/bom",         icon: ClipboardList },
-    { nameKey: "skuProfiles", label: "SKU Profiles", href: "/manufacturing/sku-profiles", icon: Boxes },
+    // Its own system: each group is a separate area in the main sidebar, and the second sidebar shows only that area's pages.
+    { nameKey: "workOrders", href: "/manufacturing/work-orders", icon: Hammer, group: "Production" },
+    { nameKey: "materials",  href: "/manufacturing/materials",   icon: Package, group: "Production" },
+    { nameKey: "bom",        href: "/manufacturing/bom",         icon: ClipboardList, group: "Recipes & Specs" },
+    { nameKey: "skuProfiles", label: "SKU Profiles", href: "/manufacturing/sku-profiles", icon: Boxes, group: "Recipes & Specs" },
     // Production resources for any manufacturer: where water, power, fuel or raw materials come from, how much was used and where it went.
-    { nameKey: "sources",    label: "Sources", href: "/manufacturing/sources", icon: Factory },
-    { nameKey: "meters",     label: "Meters", href: "/manufacturing/meters", icon: Gauge },
-    { nameKey: "readings",   label: "Readings", href: "/manufacturing/readings", icon: ClipboardCheck },
-    { nameKey: "intake",     label: "Intake", href: "/manufacturing/intake", icon: PackagePlus },
-    { nameKey: "usage",      label: "Usage", href: "/manufacturing/usage", icon: ChartColumnIncreasing },
-    { nameKey: "analytics",  href: "/manufacturing/analytics",   icon: BarChart2 },
+    { nameKey: "sources",    label: "Sources", href: "/manufacturing/sources", icon: Factory, group: "Resources" },
+    { nameKey: "meters",     label: "Meters", href: "/manufacturing/meters", icon: Gauge, group: "Resources" },
+    { nameKey: "readings",   label: "Readings", href: "/manufacturing/readings", icon: ClipboardCheck, group: "Resources" },
+    { nameKey: "intake",     label: "Intake", href: "/manufacturing/intake", icon: PackagePlus, group: "Resources" },
+    { nameKey: "usage",      label: "Usage", href: "/manufacturing/usage", icon: ChartColumnIncreasing, group: "Resources" },
+    { nameKey: "quality",    label: "Quality", href: "/manufacturing/quality", icon: ShieldCheck, group: "Quality" },
+    { nameKey: "analytics",  href: "/manufacturing/analytics",   icon: BarChart2, group: "Analytics" },
   ],
   inventory: [
     { nameKey: "overview",  href: "/inventory",           icon: LayoutDashboard, exact: true },
@@ -167,6 +171,9 @@ export const MODULE_NAV: Record<ModuleKey, NavConfigItem[]> = {
   ],
 };
 
+/** Modules run as separate systems: the second sidebar shows only the pages of the area (group) you are in. */
+export const AREA_MODULES: ReadonlySet<ModuleKey> = new Set<ModuleKey>(["manufacturing"]);
+
 export function isModuleLinkActive(path: string, item: NavConfigItem) {
   if (item.except?.some((prefix) => path === prefix || path.startsWith(prefix + "/"))) return false;
   return (item.exact ? path === item.href : path === item.href || path.startsWith(item.href + "/")) || !!item.activeFor?.some(prefix => path === prefix || path.startsWith(prefix + "/"));
@@ -196,8 +203,16 @@ export const PRIMARY_NAV_GROUPS: PrimaryNavGroup[] = [
     { name: "Discounts & Promotions", href: "/sales/discounts", icon: Tag, feature: "discounts", access: "discounts", permission: "discounts:read" },
     { name: "Inventory", href: "/inventory", icon: Warehouse, feature: "inventory", module: "inventory" },
     { name: "Purchases", href: "/procurement", icon: ShoppingBag, feature: "procurement", module: "procurement" },
-    { name: "Manufacturing", href: "/manufacturing", icon: Factory, feature: "manufacturing", module: "manufacturing" },
     { name: "Services", href: "/services", icon: CalendarClock, feature: "services", module: "services" },
+  ] },
+  // Manufacturing as its own system: one row per area; inside, the second sidebar lists only that area's pages.
+  { id: "manufacturing", label: "Manufacturing", items: [
+    { name: "Production", href: "/manufacturing/work-orders", icon: Factory, feature: "manufacturing", module: "manufacturing", activeFor: ["/manufacturing/materials"], tour: "manufacturing" },
+    { name: "Recipes & Specs", href: "/manufacturing/bom", icon: ClipboardList, feature: "manufacturing", module: "manufacturing", activeFor: ["/manufacturing/sku-profiles"] },
+    { name: "Resources", href: "/manufacturing/sources", icon: Gauge, feature: "manufacturing", module: "manufacturing",
+      activeFor: ["/manufacturing/meters", "/manufacturing/readings", "/manufacturing/intake", "/manufacturing/usage"] },
+    { name: "Quality", href: "/manufacturing/quality", icon: ShieldCheck, feature: "manufacturing", module: "manufacturing" },
+    { name: "Production Analytics", href: "/manufacturing/analytics", icon: BarChart2, feature: "manufacturing", module: "manufacturing" },
   ] },
   { id: "relationships", label: "Relationships", items: [
     { name: "Customers", href: "/customers", icon: Users, feature: "sales", module: "customers" },
@@ -243,7 +258,7 @@ export const MODULE_TITLES: Record<ModuleKey, { title: string; icon: LucideIcon;
   sales: { title: "Sales", icon: ShoppingCart, blurb: "Orders, returns and targets" },
   inventory: { title: "Inventory", icon: Warehouse, blurb: "Overview, products, stock and transfers" },
   procurement: { title: "Purchases", icon: ShoppingBag, blurb: "Suppliers and purchase orders" },
-  manufacturing: { title: "Manufacturing", icon: Factory, blurb: "Production and materials" },
+  manufacturing: { title: "Manufacturing", icon: Factory, blurb: "Production, recipes, resources, quality and analytics" },
   services: { title: "Services", icon: CalendarClock, blurb: "Bookings and staff" },
   customers: { title: "Customers", icon: Users, blurb: "Directory and loyalty" },
   expenses: { title: "Expenses", icon: Receipt, blurb: "Spending and categories" },

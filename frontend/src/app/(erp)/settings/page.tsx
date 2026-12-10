@@ -3,10 +3,11 @@
 import Link from "next/link";
 import { useAuth } from "@/lib/auth";
 import { Button } from "@/components/ui/Button";
-import { Building2, Store } from "lucide-react";
+import { Building2, ShieldCheck, Store } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Field, Input, Select } from "@/components/ui/Form";
-import { useCurrentTenant, useUpdateMyTenant } from "@/lib/api/hooks";
+import { useCurrentTenant, useMyEntitlements, useSegregationPolicy, useSetSegregationPolicy, useUpdateMyTenant } from "@/lib/api/hooks";
+import { Toggle } from "@/components/ui/Toggle";
 import type { Tenant } from "@/lib/api";
 import { PageLoader } from "@/components/ui/PageLoader";
 import { NotAvailable, SaveBar, SettingsCard } from "@/components/settings/parts";
@@ -79,11 +80,41 @@ function BusinessInfoForm({ tenant }: { tenant: Tenant }) {
   );
 }
 
+/** Business Settings › Approvals: whether the owner may approve their own manufacturing and quality steps. Owner only; off by default.
+ *  The backend enforces it (work-order approval, batch release, return approval, stock adjustments) and audits every self-approval. */
+function ApprovalsCard() {
+  const policy = useSegregationPolicy();
+  const save = useSetSegregationPolicy();
+  const [error, setError] = useState<string | null>(null);
+  const data = policy.data;
+  const change = async (on: boolean) => {
+    if (!data) return;
+    setError(null);
+    try { await save.mutateAsync({ rules: data.rules, branches: data.branches, owner_self_approve: on }); }
+    catch (err: unknown) { setError((err as { detail?: string })?.detail ?? "Couldn't save the approval setting. Try again."); }
+  };
+  return (
+    <SettingsCard title="Approvals" description="Who may approve whose work." icon={ShieldCheck}>
+      <div className="flex items-start justify-between gap-4 py-3">
+        <div className="min-w-0">
+          <p className="text-sm font-semibold text-foreground">Allow the owner to approve their own manufacturing and quality steps</p>
+          <p className="mt-0.5 text-xs text-muted">Work-order approval, batch release, return approval and stock adjustments. Only the Owner role, every time recorded in the audit log and marked &ldquo;Self-approved&rdquo;. Everyone else always needs a second person.</p>
+          {error && <p role="alert" className="mt-1 text-[12px] font-medium text-red-600 dark:text-red-400">{error}</p>}
+        </div>
+        <Toggle checked={!!data?.owner_self_approve} onChange={(on) => void change(on)} disabled={!data || save.isPending} label="Allow owner self-approval" />
+      </div>
+    </SettingsCard>
+  );
+}
+
 export default function GeneralSettingsPage() {
   const { data: tenant } = useCurrentTenant();
-  const { hasPermission } = useAuth();
+  const { hasPermission, user } = useAuth();
+  const isMaker = useMyEntitlements().data?.features?.manufacturer === true;
+  const isOwner = (user?.role ?? "").toLowerCase() === "owner";
   return (
     <div className="space-y-4">
+      {isOwner && isMaker && <ApprovalsCard />}
       {hasPermission("discounts:settings") && <SettingsCard title="Sales Settings" description="Optional pricing and promotion features." icon={Store}><Link href="/sales/discounts?tab=Settings"><Button variant="secondary">Discounts &amp; Promotions</Button></Link></SettingsCard>}
       {tenant ? <BusinessInfoForm tenant={tenant} /> : <PageLoader variant="compact" />}
     </div>

@@ -144,5 +144,5 @@ export interface OverviewData {
     top: { id: string; name: string; purchases: number; orders: number; owed: number | null; overdue: number | null; last_purchase: string | null }[] };
   suppliers: null | { total: number; purchases: number; payables: number | null; overdue: number | null;
     top: { id: string; name: string; purchases: number; orders: number; owed: number | null; paid: number | null; overdue: number | null; last_purchase: string | null }[] };
-  profit: null | { revenue: number; cogs: number; gross_profit: number; operating_expenses: number; other_income: number; other_expenses: number; net_profit: number; net_margin: number | null };
+  profit: null | { revenue: number; cogs: number; gross_profit: number; inventory_adjustments?: number; operating_expenses: number; other_income: number; other_expenses: number; net_profit: number; net_margin: number | null };
 }

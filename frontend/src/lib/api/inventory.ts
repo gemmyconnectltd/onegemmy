@@ -55,6 +55,7 @@ export interface ApiProduct {
   wholesale_min_qty?: number | null;
   stock: number;
   min_stock: number;
+  item_type?: string;
   is_active: boolean;
   has_variants: boolean;
   tracks_serials?: boolean;
@@ -147,6 +148,8 @@ export interface VariantBranchInput { variant_id: string; branch_id: string; is_
 export interface ProductMoreFilters {
   brandId?: string; supplierId?: string; unitId?: string; kind?: "simple" | "variants" | "serials" | "weight"; stock?: "in" | "low" | "out" | "negative";
   priceMin?: number; priceMax?: number; updated?: PeriodRange;
+  /** finished_good | raw_material | packaging | returnable_asset | service */
+  itemType?: string;
   /** Read the stock filter in this branch rather than the one in the top bar (the page's own "View stock in"). */
   stockBranch?: string;
 }
@@ -226,7 +229,7 @@ export const inventoryApi = {
   /** `perBranch`: also each product's quantity and status in every branch the person may see (summary.branches lists the columns). */
   listProducts: (page = 1, pageSize = 100, search?: string, isActive?: boolean, period?: PeriodRange, categoryId?: string, vat?: string, forSale?: boolean, perBranch?: boolean, more?: ProductMoreFilters) =>
     request<PaginatedResponse<ApiProduct>>(`${BASE}/products${qs({ page, page_size: pageSize, search, category_id: categoryId, vat, is_active: isActive === undefined ? undefined : String(isActive), for_sale: forSale ? "true" : undefined, per_branch: perBranch ? "true" : undefined, ...periodParams(period),
-      brand_id: more?.brandId, supplier_id: more?.supplierId, unit_id: more?.unitId, kind: more?.kind, stock: more?.stock,
+      brand_id: more?.brandId, supplier_id: more?.supplierId, unit_id: more?.unitId, kind: more?.kind, stock: more?.stock, item_type: more?.itemType,
       price_min: more?.priceMin, price_max: more?.priceMax, updated_from: more?.updated?.from, updated_to: more?.updated?.to, stock_branch: more?.stockBranch })}`),
   /** Products per VAT treatment ("not_reviewed" for those nobody has classified) and whether this person may classify. */
   vatSummary: () => request<SingleResponse<{ counts: Record<string, number>; can_classify: boolean }>>(`${BASE}/products/vat-summary`),

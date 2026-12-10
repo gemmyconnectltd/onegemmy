@@ -1,5 +1,6 @@
 "use client";
 
+import { SelfApprovedBadge } from "@/components/manufacturing/BatchStatusBadge";
 import Link from "next/link";
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -80,6 +81,7 @@ export function RequestDrawer({ row, branchName, onClose }: { row: RequestRow | 
           </section>
           {(row.decided_by || row.status !== "pending") && <section className="space-y-2" aria-label="Decision">
             <h3 className="text-xs font-semibold uppercase tracking-wider text-muted">Decision</h3>
+            {row.self_approved && <SelfApprovedBadge show />}
             {dl([["Decided by", row.decided_by ?? (row.status === "cancelled" ? "Withdrawn by the requester" : "—")], ["When", row.decided_at ? fmtDateTime(row.decided_at) : null],
               ["Comment", d.decision_note ?? null]])}
           </section>}

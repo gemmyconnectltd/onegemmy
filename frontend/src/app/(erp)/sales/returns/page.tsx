@@ -1,4 +1,5 @@
 "use client";
+import { SelfApprovedBadge } from "@/components/manufacturing/BatchStatusBadge";
 import { StatCard } from "@/components/ui/StatCard";
 import { TableScroll } from "@/components/ui/TableScroll";
 
@@ -238,6 +239,7 @@ export default function SalesReturnsPage() {
                       <span className={`inline-flex items-center gap-1 text-[11px] font-semibold px-2.5 py-1 rounded-full ${STATUS_STYLE[r.status] ?? "bg-slate-100 text-slate-600"}`}>
                         <Icon size={11} /> {r.status}
                       </span>
+                      {r.self_approved && <span className="ml-1"><SelfApprovedBadge show /></span>}
                     </td>
                     <td className="p-4 text-right text-sm font-bold text-foreground tabular-nums">{fmt(r.refund_amount)}</td>
                     <td className="p-4">
@@ -304,11 +306,17 @@ export default function SalesReturnsPage() {
                 <option value="mobile">Refund to mobile money</option>
               </Select>
             </Field>
-            <Field label="Status">
-              <Select value={form.status} onChange={(e) => setForm({ ...form, status: e.target.value })}>
-                <option>Pending</option><option>Approved</option><option>Rejected</option>
-              </Select>
-            </Field>
+            {/* A new return is always recorded as Pending: someone with return approval rights (not its creator) approves it.
+                An approved return is posted history and can't be changed. */}
+            {editing && editing.status !== "Approved" ? (
+              <Field label="Status" hint="Approving needs return approval rights and can't be done by the person who recorded it.">
+                <Select value={form.status} onChange={(e) => setForm({ ...form, status: e.target.value })}>
+                  <option>Pending</option><option>Approved</option><option>Rejected</option>
+                </Select>
+              </Field>
+            ) : (
+              <Field label="Status"><p className="text-sm text-muted py-2">{editing ? editing.status : "Pending (approved by someone else)"}</p></Field>
+            )}
           </div>
           <FormFooter submitLabel={editing ? "Save Changes" : "Add Return"} busy={saving} busyLabel="Saving…" onCancel={closeDrawer} disabled={!form.return_date || saving || overReturn || (!editing && picked.length === 0)} color={SAL} />
         </form>

@@ -280,7 +280,10 @@ function MetersTab() {
                   <td className="px-4 py-3 text-sm text-muted">{m.supply_source_name ?? "—"}</td>
                   <td className="px-4 py-3 text-sm text-muted">{m.unit}</td>
                   <td className="px-4 py-3 text-sm text-muted">{m.opening_reading}</td>
-                  <td className="px-4 py-3 text-sm text-muted">{m.calibration_due_date ?? "—"}</td>
+                  <td className="px-4 py-3 text-sm text-muted">
+                    {m.calibration_due_date ?? "—"}
+                    {m.calibration_warning && <span className={`block text-[11px] font-semibold ${(m.calibration_days_left ?? 0) < 0 ? "text-red-600" : "text-amber-700"}`}>{m.calibration_warning}</span>}
+                  </td>
                   <td className="px-4 py-3"><StatusPill ok={m.status === "active"}>{m.status}</StatusPill></td>
                   <td className="px-4 py-3"><div className="flex justify-end gap-1.5">
                     <button onClick={() => openEdit(m)} className="flex items-center gap-1.5 px-2.5 h-7 rounded-lg bg-surface text-muted hover:text-accent hover:bg-accent/10 text-[12px] font-semibold"><Edit2 size={13} /> Edit</button>
@@ -304,7 +307,7 @@ function MetersTab() {
             <Field label="Opening reading"><Input type="number" min={0} value={form.opening_reading} onChange={(e) => setForm((f) => ({ ...f, opening_reading: e.target.value }))} /></Field>
           </div>
           <div className="grid gap-3 sm:grid-cols-2">
-            <Field label="Calibration date"><Input type="date" value={form.calibration_date} onChange={(e) => setForm((f) => ({ ...f, calibration_date: e.target.value }))} /></Field>
+            <Field label="Calibration / verification date" required={form.status === "active"}><Input type="date" value={form.calibration_date} onChange={(e) => setForm((f) => ({ ...f, calibration_date: e.target.value }))} /></Field>
             <Field label="Calibration due"><Input type="date" value={form.calibration_due_date} onChange={(e) => setForm((f) => ({ ...f, calibration_due_date: e.target.value }))} /></Field>
           </div>
           <Field label="Status"><Select value={form.status} onChange={(e) => setForm((f) => ({ ...f, status: e.target.value }))}><option value="inactive">Inactive</option><option value="active">Active</option><option value="replaced">Replaced</option></Select></Field>
@@ -388,7 +391,10 @@ function ReadingsTab() {
                   <td className="px-4 py-3 text-sm text-muted">{r.reading_type}</td>
                   <td className="px-4 py-3 text-sm text-muted">{r.previous_reading} {r.unit}</td>
                   <td className="px-4 py-3 text-sm text-muted">{r.current_reading} {r.unit}</td>
-                  <td className="px-4 py-3 text-sm text-foreground">{Number(r.consumption).toLocaleString()} {r.unit}</td>
+                  <td className="px-4 py-3 text-sm text-foreground">
+                    {Number(r.consumption).toLocaleString()} {r.unit === "m3" ? "m³" : r.unit}
+                    {r.unit === "m3" && <span className="block text-[11px] text-muted">{Number(r.consumption_base).toLocaleString()} L</span>}
+                  </td>
                   <td className="px-4 py-3"><StatusPill ok={r.status === "approved"}>{r.status}</StatusPill></td>
                   <td className="px-4 py-3"><div className="flex justify-end gap-1.5">
                     {r.status === "pending" && <>

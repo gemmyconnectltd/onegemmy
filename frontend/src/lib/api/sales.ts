@@ -213,6 +213,8 @@ export interface ApiReturn {
   currency_code?: string | null;
   exchange_rate?: number | null;
   base_refund_amount?: number | null;
+  /** Approved by the owner who recorded it (Business Settings › Approvals). */
+  self_approved?: boolean;
   status: string;
   processed_by: string | null;
   return_date: string;

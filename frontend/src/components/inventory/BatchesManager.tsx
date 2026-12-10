@@ -7,7 +7,11 @@ import { TableScroll } from "@/components/ui/TableScroll";
 import { useState } from "react";
 import { Plus, AlertTriangle, X } from "lucide-react";
 import { type InventoryBatch } from "@/lib/api";
-import { useBatches, useCreateBatch, useDeleteBatch } from "@/lib/api/hooks";
+import { useBatches, useCreateBatch, useDeleteBatch, useProducts, useVoidBatch } from "@/lib/api/hooks";
+import { SearchSelect } from "@/components/ui/SearchSelect";
+import { useDebouncedValue } from "@/lib/useDebouncedValue";
+import { BatchStatusBadge } from "@/components/manufacturing/BatchStatusBadge";
+import { ReasonDialog } from "@/components/ui/ReasonDialog";
 import { BulkActionBar } from "@/components/ui/BulkActionBar";
 import { useBulkSelection } from "@/lib/useBulkSelection";
 import { useCanChangeCost } from "@/lib/costVisibility";
@@ -50,6 +54,11 @@ export function BatchesManager({ embedded = false }: { embedded?: boolean }) {
   const listFailed = batchesQ.isError && !data;
   const createBatch = useCreateBatch();
   const deleteBatch = useDeleteBatch();
+  const voidBatch = useVoidBatch();
+  const [productSearch, setProductSearch] = useState("");
+  const [productName, setProductName] = useState("");
+  const productsQ = useProducts(1, 25, useDebouncedValue(productSearch), true, { enabled: showForm });
+  const [voiding, setVoiding] = useState<InventoryBatch | null>(null);
   const batches: InventoryBatch[] = data?.items ?? [];
 
   function patch(k: keyof typeof EMPTY_FORM, v: string) {
@@ -79,7 +88,7 @@ export function BatchesManager({ embedded = false }: { embedded?: boolean }) {
   function confirmBulkDelete() {
     confirm({
       title: "Delete Batches",
-      message: `Delete ${bulk.count} selected batch${bulk.count === 1 ? "" : "es"}? This cannot be undone.`,
+      message: `Delete ${bulk.count} selected batch${bulk.count === 1 ? "" : "es"}? This cannot be undone. Batches with movements, sales or quality records are kept (void them instead).`,
       confirmLabel: "Delete",
       danger: true,
       onConfirm: async () => {
@@ -145,8 +154,14 @@ export function BatchesManager({ embedded = false }: { embedded?: boolean }) {
             <button onClick={() => setShowForm(false)}><X size={16} className="text-muted" /></button>
           </div>
           <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+            <div>
+              <SearchSelect label="Product" required value={form.product_id} selectedLabel={productName} query={productSearch} onQueryChange={setProductSearch}
+                loading={productsQ.isFetching} error={productsQ.isError ? productsQ.error : undefined} onRetry={() => void productsQ.refetch()}
+                items={(productsQ.data?.items ?? []).map((p) => ({ id: p.id, label: p.name, hint: p.sku ?? undefined }))}
+                onSelect={(id) => { patch("product_id", id); setProductName(productsQ.data?.items.find((p) => p.id === id)?.name ?? ""); }}
+                placeholder="Search name, SKU or barcode…" />
+            </div>
             {[
-              { label: "Product ID *", key: "product_id", type: "text" },
               { label: "Batch / Lot Number *", key: "batch_number", type: "text" },
               { label: "Quantity *", key: "quantity", type: "number" },
               ...(changeCost ? [{ label: "Unit Cost", key: "unit_cost", type: "number" }] : []),
@@ -196,7 +211,8 @@ export function BatchesManager({ embedded = false }: { embedded?: boolean }) {
               <th className="px-4 py-3 font-semibold">Product</th>
               <th className="px-4 py-3 font-semibold">Qty Remaining</th>
               <th className="px-4 py-3 font-semibold">Expiry Date</th>
-              <th className="px-4 py-3 font-semibold">Status</th>
+              <th className="px-4 py-3 font-semibold">Quality</th>
+              <th className="px-4 py-3 font-semibold">Expiry</th>
               <th className="px-4 py-3 font-semibold">Supplier</th>
               <th className="px-4 py-3 font-semibold" />
             </tr>
@@ -211,6 +227,7 @@ export function BatchesManager({ embedded = false }: { embedded?: boolean }) {
                 <td className="px-4 py-3 font-semibold text-foreground">{b.product_name ?? b.product_id}</td>
                 <td className="px-4 py-3 text-foreground">{b.quantity_remaining} / {b.quantity}</td>
                 <td className="px-4 py-3 text-muted">{b.expiry_date ?? "—"}</td>
+                <td className="px-4 py-3"><BatchStatusBadge status={b.status ?? "released"} /></td>
                 <td className="px-4 py-3">
                   {b.expiry_date ? (
                     <span className={`px-2 py-1 rounded-full text-xs font-semibold ${expiryClass(b.days_to_expiry)}`}>
@@ -220,7 +237,10 @@ export function BatchesManager({ embedded = false }: { embedded?: boolean }) {
                 </td>
                 <td className="px-4 py-3 text-muted">{b.supplier_name ?? "—"}</td>
                 <td className="px-4 py-3 text-right">
-                  <button onClick={() => confirm({
+                  {b.in_use ? (b.status === "void" ? <span className="text-xs text-muted">Void</span> : (
+                    <button onClick={() => setVoiding(b)} title="This batch has movements, sales or quality records, so it is voided with a reason instead of deleted"
+                      className="text-xs text-muted hover:text-red-500 transition-colors font-semibold">Void</button>
+                  )) : <button onClick={() => confirm({
                     title: "Delete Batch",
                     message: "Delete this batch? This cannot be undone.",
                     confirmLabel: "Delete",
@@ -229,18 +249,21 @@ export function BatchesManager({ embedded = false }: { embedded?: boolean }) {
                   })}
                     className="text-xs text-muted hover:text-red-500 transition-colors font-semibold">
                     Delete
-                  </button>
+                  </button>}
                 </td>
               </tr>
             ))}
             {batches.length === 0 && (
-              <tr><td colSpan={8} className="px-4 py-16 text-center text-muted text-sm">
+              <tr><td colSpan={9} className="px-4 py-16 text-center text-muted text-sm">
                 {period.key !== "all" ? "No batches were received in this period. Choose another period or clear the filter." : "No batches recorded yet. Add a batch to start tracking expiry dates."}
               </td></tr>
             )}
           </tbody>
         </table></TableScroll></div>
       </Refreshing>)}
+      <ReasonDialog open={!!voiding} title={`Void batch ${voiding?.batch_number ?? ""}`} confirmLabel="Void batch" danger minLength={5}
+        message="This batch has movements, sales or quality records, so it stays in the history. Voiding marks it void with your reason; a batch that still holds stock must be rejected or adjusted down first."
+        onConfirm={async (reason) => { if (voiding) await voidBatch.mutateAsync({ id: voiding.id, reason }); }} onClose={() => setVoiding(null)} />
     </div>
   );
 }

@@ -181,7 +181,8 @@ function Headline({ o, m, money, prevName, c, reportQuery }: { o: OverviewData; 
   const vs = (amount?: number | null) => (amount == null || amount === 0 ? null : `${amount > 0 ? "+" : "−"}${money(Math.abs(amount))} vs ${prevName ?? "previous period"}`);
   const series = (k: "sales" | "expenses" | "profit") => h.series.map((p) => Number(p[k] ?? 0));
   const net = o.profit ? o.profit.net_profit : cur.net_profit;
-  const margin = o.profit?.net_margin ?? (cur.net_profit != null && cur.net_sales ? Math.round((cur.net_profit / cur.net_sales) * 1000) / 10 : null);
+  // Net profit and its margin come from one source: the Income Statement when accounting is readable, else the sales figures.
+  const margin = o.profit ? o.profit.net_margin : (cur.net_profit != null && cur.net_sales ? Math.round((cur.net_profit / cur.net_sales) * 1000) / 10 : null);
   const line = (...parts: (string | null | undefined | false)[]) => parts.filter(Boolean).join(" · ");
   return (
     <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
@@ -267,6 +268,7 @@ function ProfitTrend({ o, money, c }: { o: OverviewData; money: Money; c: ChartP
 function ProfitLoss({ p, money, href, name }: { p: NonNullable<OverviewData["profit"]>; money: Money; href: string; name: string }) {
   const lines: [string, string, boolean?][] = [
     ["Revenue", money(p.revenue)], ["Cost of goods sold", p.cogs == null ? "—" : `− ${money(p.cogs)}`], ["Gross profit", money(p.gross_profit), true],
+    ...(p.inventory_adjustments ? [["Stock adjustments", p.inventory_adjustments > 0 ? `− ${money(p.inventory_adjustments)}` : `+ ${money(-p.inventory_adjustments)}`] as [string, string]] : []),
     ["Operating expenses", `− ${money(p.operating_expenses)}`], ["Other income", money(p.other_income)], ["Other expenses", `− ${money(p.other_expenses)}`],
   ];
   const loss = p.net_profit < 0;

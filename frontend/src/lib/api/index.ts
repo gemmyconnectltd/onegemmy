@@ -75,6 +75,7 @@ export { repairsApi, batchesApi, serialsApi, transfersApi, branchesApi, warranty
 export type {
   ApiProductionOrder, ApiProductionItem, ApiBom, ApiBomItem, ApiSkuProfile, ApiSupplySource,
   ApiMeter, ApiMeterReading, ApiMaterialIntake, ApiUsageEntry, ApiUsageSummary, BomFilters,
+  ProductionCompletion, WorkOrderAction, WorkOrderStatus, ApiBatch, ApiBatchDetail, ApiQualityCheck, ApiBatchEvent,
 } from "./manufacturing";
 export { manufacturingApi } from "./manufacturing";
 
