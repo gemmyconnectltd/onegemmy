@@ -64,12 +64,8 @@ def _styles(width: float) -> dict[str, ParagraphStyle]:
 
 
 def receipt_qr_target(tenant, order) -> tuple[str, str] | None:
-    """What the receipt's QR code opens: the business's own website when it has one, otherwise a signed link where the
-    customer downloads this receipt (no account needed). Same rule as the receipt on screen."""
-    site = (getattr(tenant, "website", None) or "").strip()
-    if site:
-        url = site if site.lower().startswith(("http://", "https://")) else f"https://{site}"
-        return url, f"Scan to visit {url.split('://', 1)[1].rstrip('/')}"
+    """What the receipt's QR code opens: a signed link where the customer downloads this receipt as a PDF (no account needed),
+    never the business website. Same rule as the receipt on screen."""
     if getattr(order, "id", None) is None:
         return None
     from app.core.config import settings

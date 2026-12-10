@@ -15,14 +15,9 @@ export function paymentLines(sale: Pick<SaleResult, "payment" | "tenders">, mone
   return [["Payment", paymentLabel(tenders[0]?.method ?? sale.payment)]];
 }
 
-/** What the receipt's QR code opens: the business's own website when it has one, otherwise a signed link where the customer
- *  downloads this receipt (no account needed). None when neither is available. */
-export function receiptQrTarget(sale: SaleResult, tenant?: Tenant): { url: string; caption: string } | null {
-  const site = tenant?.website?.trim();
-  if (site) {
-    const url = /^https?:\/\//i.test(site) ? site : `https://${site}`;
-    return { url, caption: `Scan to visit ${url.replace(/^https?:\/\//i, "").replace(/\/$/, "")}` };
-  }
+/** What the receipt's QR code opens: a signed link where the customer downloads this receipt as a PDF (no account needed), never
+ *  the business website. None before the sale is saved. */
+export function receiptQrTarget(sale: SaleResult): { url: string; caption: string } | null {
   if (!sale.backendOrderId || !sale.receiptToken) return null;
   return { url: `${API_BASE}/public/receipts/${sale.backendOrderId}.pdf?t=${sale.receiptToken}`, caption: "Scan to download this receipt" };
 }
@@ -44,7 +39,7 @@ export function ReceiptDocument({ sale, tenant, currencySymbol, fmt, vatEnabled 
   sale: SaleResult; tenant?: Tenant; currencySymbol: string; fmt: (value: number) => string; vatEnabled: boolean;
 }) {
   const money = (value: number) => `${currencySymbol} ${fmt(value)}`;
-  const qrTarget = receiptQrTarget(sale, tenant);
+  const qrTarget = receiptQrTarget(sale);
   const qr = qrTarget ? qrSvg(qrTarget.url) : null;
   const row = (label: string, value: string) => <div className="receipt-row flex justify-between gap-3 py-0.5"><span className="font-semibold">{label}</span><strong className="text-right tabular-nums">{value}</strong></div>;
   const info = (label: string, value: string | null | undefined) => value ? <div className="receipt-info flex justify-between gap-3"><span className="text-muted">{label}</span><span className="text-right font-bold">{value}</span></div> : null;

@@ -8,8 +8,13 @@ set -e
 echo "Running database migrations..."
 uv run alembic upgrade head
 
-echo "Repairing existing data (idempotent)..."
-uv run python -m scripts.backfill_manufacturing_round2 || echo "Data repair reported a problem; the server starts anyway"
+# The data repair is idempotent and may take a while on a large database: it runs in the background, after the server is up, so it
+# never delays startup or the health check. Its outcome is in the container log ("Data repair ...").
+(
+  sleep 20
+  echo "Data repair: starting (idempotent)"
+  if uv run python -m scripts.backfill_manufacturing_round2; then echo "Data repair: done"; else echo "Data repair: FAILED (the server keeps running)"; fi
+) &
 
 echo "Starting server..."
 exec uv run uvicorn app.main:app --host 0.0.0.0 --port "${PORT:-8000}"

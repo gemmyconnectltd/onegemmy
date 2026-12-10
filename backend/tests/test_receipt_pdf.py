@@ -29,14 +29,13 @@ def test_receipt_is_thermal_width(paper, points):
     assert b"/Count 1" in pdf  # one continuous slip, as long as the receipt
 
 
-def test_the_qr_code_opens_the_website_or_a_signed_receipt_link():
+def test_the_qr_code_always_opens_the_signed_receipt_pdf_link():
     import uuid
 
     from app.modules.sales.public_receipt import receipt_token
     from app.modules.sales.service.receipt_pdf import receipt_qr_target
     order = N(id=uuid.uuid4(), tenant_id=uuid.uuid4())
-    assert receipt_qr_target(N(website="kigalifresh.rw"), order) == ("https://kigalifresh.rw", "Scan to visit kigalifresh.rw")
-    url, caption = receipt_qr_target(N(website=None), order)
+    url, caption = receipt_qr_target(N(website="kigalifresh.rw"), order)  # a website never replaces the receipt download
     assert url.endswith(f"/api/v1/public/receipts/{order.id}.pdf?t={receipt_token(order.tenant_id, order.id)}")
     assert caption == "Scan to download this receipt"
     # The signature is for that one order: another order or business gets a different one.
