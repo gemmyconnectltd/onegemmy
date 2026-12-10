@@ -29,9 +29,10 @@ export async function printReceipt(source: HTMLElement, paper: ReceiptPaper): Pr
       .receipt-title{text-align:center;font-size:9px;letter-spacing:.2em;text-transform:uppercase;margin:0;color:#444}
       .receipt-number{text-align:center;font-size:15px;font-weight:bold;margin:1px 0 6px}
       .receipt-info{display:flex;justify-content:space-between;gap:8px;margin:2px 0}.receipt-info span:first-child{color:#555}
-      table{width:100%;border-collapse:collapse;table-layout:fixed}th{font-size:9px;text-transform:uppercase;letter-spacing:.05em;text-align:left;border-bottom:1px solid gray}
+      table{width:100%;border-collapse:collapse;table-layout:fixed}th{font-size:9px;text-align:left;border-bottom:1px solid gray}
       td,th{padding:4px 2px;vertical-align:top}tbody tr{border-bottom:1px dotted #bbb}tbody tr:last-child{border-bottom:0}
-      .receipt-qty{width:14%;text-align:center}th:last-child,td:last-child{width:32%;text-align:right}
+      .receipt-num{width:7%;color:#555}.receipt-qty{width:10%;text-align:center}th:nth-child(4),td:nth-child(4){width:21%;text-align:right}
+      th:last-child,td:last-child{width:23%;text-align:right}.receipt-care{font-size:10px;margin:2px 0 0;color:#333}
       .receipt-item-name{overflow-wrap:anywhere;white-space:normal}.receipt-meta{font-size:10px;color:#333}
       .receipt-totals{border-top:1px dashed gray;padding-top:6px;margin-top:6px}
       .receipt-row{display:flex;justify-content:space-between;gap:8px;margin:3px 0;overflow-wrap:anywhere}
@@ -46,12 +47,13 @@ export async function printReceipt(source: HTMLElement, paper: ReceiptPaper): Pr
       h1{font-size:24px;margin:4px 0 8px}
       .receipt-heading{border-bottom:2px solid #111;padding-bottom:14px;margin-bottom:16px}
       .receipt-logo-frame{width:26mm;height:26mm}
-      th{font-size:11px;text-transform:uppercase;letter-spacing:.05em;padding:8px 6px;border-bottom:2px solid #111}
+      th{font-size:11px;padding:8px 6px;border-bottom:2px solid #111}
       td{padding:9px 6px;border-bottom:1px solid #ddd}th:last-child,td:last-child{width:24%}
       .receipt-totals{width:60%;border-top:0;margin-top:14px}
       .receipt-grand{font-size:17px}
       .receipt-footer{border-top:1px solid #ddd;padding-top:12px;margin-top:28px;font-size:11px}.receipt-thanks{font-size:15px}
       .receipt-order{display:grid;grid-template-columns:1fr 1fr;column-gap:16mm}.receipt-title,.receipt-number{grid-column:1/-1}` : ""}
+      ${paper === "58mm" ? `.receipt-num{display:none}.receipt-qty{width:12%}th:nth-child(4),td:nth-child(4){width:22%}th:last-child,td:last-child{width:26%}` : ""}
       @media print{html,body,.pos-receipt{overflow:visible!important;height:auto!important;max-height:none!important}}
     `;
     doc.head.appendChild(style);

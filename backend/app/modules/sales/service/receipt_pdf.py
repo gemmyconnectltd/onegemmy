@@ -34,7 +34,15 @@ from app.core.currency import format_money
 
 PAPERS = {"80mm": 80 * mm, "58mm": 58 * mm, "A4": A4[0]}
 A4_COLUMN = 120 * mm  # on A4 the receipt keeps a readable column, centred, instead of stretching across the sheet
-METHODS = {"cash": "Cash", "mobile": "Mobile Money", "card": "Card", "bank": "Bank transfer", "credit": "Credit"}
+METHODS = {"cash": "Cash", "mobile": "Mobile Money", "mobile_money": "Mobile Money", "momo": "Mobile Money", "card": "Card", "bank": "Bank Transfer",
+           "bank_transfer": "Bank Transfer", "credit": "Credit", "cheque": "Cheque"}
+
+
+def _method(value: str | None) -> str:
+    """A payment method as people write it: "mobile_money" → "Mobile Money"."""
+    if not value:
+        return "—"
+    return METHODS.get(value.lower(), value.replace("_", " ").title())
 BLACK = colors.black
 
 
@@ -83,9 +91,9 @@ def _qr(url: str, size: float) -> Drawing:
     return drawing
 
 
-def _rows(pairs, st, width, strong=False) -> Table:
+def _rows(pairs, st, width, strong=False, split=0.55) -> Table:
     data = [[Paragraph(escape(k), st["bold" if strong else "body"]), Paragraph(escape(v), st["rightbold" if strong else "right"])] for k, v in pairs]
-    t = Table(data, colWidths=[width * 0.55, width * 0.45])
+    t = Table(data, colWidths=[width * split, width * (1 - split)])
     t.setStyle(TableStyle([("LEFTPADDING", (0, 0), (-1, -1), 0), ("RIGHTPADDING", (0, 0), (-1, -1), 0),
                            ("TOPPADDING", (0, 0), (-1, -1), 0.6), ("BOTTOMPADDING", (0, 0), (-1, -1), 0.6), ("VALIGN", (0, 0), (-1, -1), "TOP")]))
     return t
@@ -109,9 +117,9 @@ def build_receipt(order, tenant, paper: str = "80mm", cashier: str | None = None
             flow += [logo, Spacer(1, 1.5 * mm)]
     flow.append(Paragraph(escape(business_name(tenant)), st["biz"]))
     flow += [Paragraph(escape(line), st["center"]) for line in business_contact_lines(tenant)]
-    from app.modules.sales.service.document_words import receipt_for
+    from app.core.text import title_case
 
-    flow += [Spacer(1, 2 * mm), Paragraph("RECEIPT", st["title"]), Paragraph(escape(receipt_for(order.order_number)), st["center"]), Spacer(1, 1.5 * mm)]
+    flow += [Spacer(1, 2 * mm), Paragraph("SALES RECEIPT", st["title"]), Spacer(1, 1.5 * mm)]
 
     when = ""
     if order.ordered_at:
@@ -121,39 +129,63 @@ def build_receipt(order, tenant, paper: str = "80mm", cashier: str | None = None
             zone = ZoneInfo("UTC")
         at = order.ordered_at if order.ordered_at.tzinfo else order.ordered_at.replace(tzinfo=UTC)
         when = at.astimezone(zone).strftime("%d %b %Y, %H:%M")  # the business's local time, as on the till
-    meta = [("Date", when)]
+    meta = [("Receipt No.", order.order_number), ("Date & Time", when),
+            ("Customer", order.customer.name if order.customer else "Walk-in customer")]
+    if order.customer and getattr(order.customer, "tin", None):
+        meta.append(("Customer TIN", order.customer.tin))
     if cashier:
-        meta.append(("Served by", cashier))
-    if order.customer:
-        meta.append(("Customer", order.customer.name))
-        if getattr(order.customer, "tin", None):
-            meta.append(("Customer TIN", order.customer.tin))
-    flow += [_rows(meta, st, width, strong=True), Spacer(1, 2.5 * mm)]
+        meta.append(("Cashier", cashier))
+    flow += [_rows(meta, st, width, strong=True, split=0.38), Spacer(1, 2.5 * mm)]
 
-    for item in order.items:
-        name = item.product_name + (" (" + ", ".join(f"{v}" for v in (item.variant_attributes or {}).values()) + ")" if item.variant_attributes else "")
-        qty = Decimal(str(item.quantity)).normalize()
-        flow.append(Paragraph(escape(name), st["bold"]))
-        gross = Decimal(str(item.unit_price)) * Decimal(str(item.quantity))
-        flow.append(_rows([(f"{qty:f} x {money(item.unit_price)}", money(gross))], st, width, strong=True))
+    # The products: # | Product Description | Qty | Unit Price | Total. Names in Title Case for print; the stored name is unchanged.
+    plain = lambda v: format_money(Decimal(str(v or 0)), currency).replace(currency, "").strip()
+    cell = lambda text, style: Paragraph(escape(text), st[style])
+    narrow = paper == "58mm"
+    rows = [[cell("#", "bold"), cell("Product Description", "bold"), cell("Qty", "rightbold"), cell("Unit Price", "rightbold"), cell("Total", "rightbold")]]
+    for number, item in enumerate(order.items, start=1):
+        name = title_case(item.product_name)
+        if item.variant_attributes:
+            name += " (" + ", ".join(title_case(str(v)) for v in item.variant_attributes.values() if v) + ")"
         if item.discount:
-            flow.append(_rows([("  Discount", f"-{money(item.discount)}")], st, width))
-        flow.append(Spacer(1, 1.2 * mm))
+            name += f" · discount -{plain(item.discount)}"
+        qty = Decimal(str(item.quantity)).normalize()
+        line = Decimal(str(item.unit_price)) * Decimal(str(item.quantity)) - Decimal(str(item.discount or 0))
+        numbers = [cell(f"{qty:f}", "right"), cell(plain(item.unit_price), "right"), cell(plain(line), "rightbold")]
+        if narrow:  # 58mm: the name gets the full width on its own line, the figures go on the line below it
+            rows += [[cell(str(number), "body"), cell(name, "bold"), "", "", ""], ["", "", *numbers]]
+        else:
+            rows.append([cell(str(number), "body"), cell(name, "bold"), *numbers])
+    items = Table(rows, colWidths=[width * 0.07, width * 0.38, width * 0.12, width * 0.2, width * 0.23], repeatRows=1)
+    style = [("LEFTPADDING", (0, 0), (-1, -1), 1), ("RIGHTPADDING", (0, 0), (-1, -1), 1), ("TOPPADDING", (0, 0), (-1, -1), 1.2),
+             ("BOTTOMPADDING", (0, 0), (-1, -1), 1.2), ("VALIGN", (0, 0), (-1, -1), "TOP"), ("LINEBELOW", (0, 0), (-1, 0), 0.6, BLACK)]
+    if narrow:
+        for r in range(1, len(rows), 2):
+            style += [("SPAN", (1, r), (4, r)), ("TOPPADDING", (0, r + 1), (-1, r + 1), 0)]
+            if r + 1 < len(rows) - 1:
+                style.append(("LINEBELOW", (0, r + 1), (-1, r + 1), 0.25, BLACK))
+    else:
+        style.append(("LINEBELOW", (0, 1), (-1, -2), 0.25, BLACK))
+    items.setStyle(TableStyle(style))
+    flow += [items, Spacer(1, 1.5 * mm)]
 
     flow.append(Spacer(1, 1.5 * mm))
     subtotal = order.original_subtotal if order.original_subtotal is not None else order.subtotal
     discount = order.total_discount if order.total_discount is not None else order.discount
-    totals = [("Subtotal", money(subtotal))]
+    exclusive = bool(order.tax) and order.total > (Decimal(str(subtotal or 0)) - Decimal(str(discount or 0)) + Decimal("0.005"))
+    totals = [("Subtotal (Excl. VAT)" if exclusive else "Subtotal (Incl. VAT)" if order.tax else "Subtotal", money(subtotal))]
     if discount:
         totals.append(("Discount", f"-{money(discount)}"))
         for offer in order.discount_details or []:
             if isinstance(offer, dict) and offer.get("amount"):
                 totals.append((f"  {offer.get('name') or 'Offer'}", f"-{money(offer.get('amount'))}"))
     if order.tax:
-        exclusive = order.total > (Decimal(str(subtotal or 0)) - Decimal(str(discount or 0)) + Decimal("0.005"))
-        totals.append(("VAT" if exclusive else "VAT included", money(order.tax)))
+        rates = {Decimal(str(i.tax_rate)).normalize() for i in order.items if getattr(i, "tax_rate", None) and getattr(i, "tax_amount", None)}
+        label = f"VAT {next(iter(rates)):f}%" if len(rates) == 1 else "VAT"  # the rate when the sale has one
+        totals.append((label if exclusive else f"{label} (included)", money(order.tax)))
     flow.append(_rows(totals, st, width, strong=True))
-    total = Table([[Paragraph("TOTAL", st["total"]), Paragraph(escape(money(order.total)), st["totalright"])]], colWidths=[width * 0.45, width * 0.55])
+    settled = not (order.outstanding_balance and order.outstanding_balance > 0)
+    total = Table([[Paragraph("TOTAL PAID" if settled else "TOTAL", st["total"]), Paragraph(escape(money(order.total)), st["totalright"])]],
+                  colWidths=[width * 0.45, width * 0.55])
     total.setStyle(TableStyle([("LEFTPADDING", (0, 0), (-1, -1), 0), ("RIGHTPADDING", (0, 0), (-1, -1), 0), ("TOPPADDING", (0, 0), (-1, -1), 3)]))
     flow += [total, Spacer(1, 2 * mm)]
 
@@ -161,12 +193,13 @@ def build_receipt(order, tenant, paper: str = "80mm", cashier: str | None = None
     taken = [p for p in order.payments or [] if not p.reversed_at]
     if len(taken) > 1:
         for p in taken:
-            pay.append((METHODS.get(p.payment_method or "", p.payment_method or "Payment"), money(p.amount)))
+            pay.append((_method(p.payment_method), money(p.amount)))
     else:
-        pay.append(("Payment", METHODS.get(order.payment_method or "", order.payment_method or "—")))
-        if order.amount_tendered:
+        pay.append(("Payment Method", _method(order.payment_method)))
+        if order.amount_tendered and Decimal(str(order.amount_tendered)) > Decimal(str(order.total or 0)):  # only when change was given
             pay.append(("Tendered", money(order.amount_tendered)))
-    pay.append(("Paid", money(order.amount_paid)))
+    if not settled:
+        pay.append(("Paid", money(order.amount_paid)))
     if order.outstanding_balance and order.outstanding_balance > 0:
         pay.append(("Balance due", money(order.outstanding_balance)))
         if order.due_date:
@@ -180,6 +213,7 @@ def build_receipt(order, tenant, paper: str = "80mm", cashier: str | None = None
         flow += [Spacer(1, 3 * mm), _qr(url, 24 * mm), Paragraph(escape(caption), st["center"])]
     flow += [Spacer(1, 3 * mm), Paragraph(escape(f"Thank you for shopping with {(tenant.name or '').strip() or 'us'}!"), st["thanks"]),
              Paragraph("We look forward to seeing you again.", st["center"]),
+             *([Paragraph(escape(f"Customer Care: {tenant.phone}"), st["center"])] if getattr(tenant, "phone", None) else []),
              Spacer(1, 2.5 * mm), Paragraph(POWERED_BY_MARKUP, st["powered"])]
 
     # Measure the content so the page is exactly as long as the receipt (thermal paper has no fixed length).
