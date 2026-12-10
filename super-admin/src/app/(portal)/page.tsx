@@ -62,8 +62,8 @@ function CategoryDonut({
     <p className="text-[12px] text-muted text-center py-6">{empty ?? "No data yet"}</p>
   );
   return (
-    <div className="flex items-center gap-4">
-      <div className="relative w-28 h-28 flex-shrink-0">
+    <div className="flex flex-col sm:flex-row sm:items-center gap-4">
+      <div className="relative w-28 h-28 flex-shrink-0 self-center">
         <DonutChart data={visible} colors={colors} innerRadius={36} outerRadius={54} tooltipStyle={tooltipStyle} />
         <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center"><span className="text-lg font-bold text-foreground">{total}</span><span className="text-[10px] text-muted">Businesses</span></div>
       </div>
@@ -201,17 +201,17 @@ export default function AdminOverviewPage() {
 
       {/* Stats grid — the whole card is clickable (not just the corner
           arrow) whenever it has somewhere sensible to drill into. */}
-      <div className="grid grid-cols-2 md:grid-cols-4 xl:grid-cols-[1fr_1fr_1fr_1.35fr_1fr_1fr_1fr] gap-3">
+      <div className="grid grid-cols-2 sm:grid-cols-4 2xl:grid-cols-[repeat(3,minmax(0,1fr))_minmax(0,2fr)_repeat(3,minmax(0,1fr))] gap-3">
         {cards.map((card) => {
           const needsAttention = card.alert === true;
-          const cardClass = `bg-card border rounded-xl p-3.5 transition-colors group relative block ${needsAttention ? "border-amber-500/40 bg-amber-500/5" : "border-border"} ${card.href ? "hover:border-accent/40" : ""}`;
+          const cardClass = `min-w-0 bg-card border rounded-xl p-3.5 transition-colors group relative block ${card.isString ? "col-span-2 2xl:col-span-1" : ""} ${needsAttention ? "border-amber-500/40 bg-amber-500/5" : "border-border"} ${card.href ? "hover:border-accent/40" : ""}`;
           const content = (
             <>
               <div className="w-8 h-8 rounded-lg flex items-center justify-center mb-2.5" style={{ backgroundColor: `${card.color}18` }}>
                 <card.icon size={16} style={{ color: card.color }} />
               </div>
               <p
-                className="text-[18px] leading-tight font-bold text-foreground tracking-tight truncate tabular-nums"
+                className={`text-lg sm:text-xl leading-tight font-extrabold text-foreground tracking-tight tabular-nums ${card.isString ? "break-words" : "truncate"}`}
                 title={String(card.isString ? card.value : typeof card.value === "number" ? card.value.toLocaleString() : card.value)}
               >
                 {card.isString ? card.value : typeof card.value === "number" ? card.value.toLocaleString() : card.value}
@@ -280,7 +280,7 @@ export default function AdminOverviewPage() {
       <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)] gap-3">
         {/* Monthly signups + cumulative growth */}
         <div className="bg-card border border-border rounded-xl p-5">
-          <div className="flex items-center justify-between mb-4">
+          <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
             <div>
               <h2 className="text-sm font-bold text-foreground">Platform Growth</h2>
               <p className="text-[11px] text-muted">New tenant registrations and cumulative growth.</p>
@@ -320,8 +320,8 @@ export default function AdminOverviewPage() {
             {totalPlans === 0 ? (
               <p className="text-sm text-muted text-center py-4">No plan data yet</p>
             ) : (
-              <div className="flex items-center gap-4">
-                <div className="relative w-40 h-40 flex-shrink-0">
+              <div className="flex flex-col sm:flex-row sm:items-center gap-4">
+                <div className="relative w-40 h-40 flex-shrink-0 self-center">
                   <DonutChart data={planData} colors={planColors} innerRadius={50} outerRadius={76} tooltipStyle={c.tooltip} />
                   <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center"><span className="text-[22px] font-bold text-foreground">{totalPlans}</span><span className="text-[11px] text-muted">Total tenants</span></div>
                 </div>
@@ -359,7 +359,7 @@ export default function AdminOverviewPage() {
             <p className="text-[12px] text-muted">Understand who is joining your platform.</p>
           </div>
         </div>
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3">
           <div className="bg-card border border-border rounded-xl p-3">
             <div className="flex items-center gap-2 mb-3">
               <div className="w-7 h-7 rounded-lg bg-violet-500/10 flex items-center justify-center flex-shrink-0">
