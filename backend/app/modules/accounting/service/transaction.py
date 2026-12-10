@@ -2,7 +2,7 @@ import uuid
 from datetime import UTC, date, datetime
 from decimal import Decimal
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.branches import branch_allowed
@@ -271,6 +271,15 @@ async def _posting_account(db: AsyncSession, tenant_id: uuid.UUID, code: str, pu
     return account.id
 
 
+# Where an item's stock value sits: raw materials and packaging on their own account, everything else (finished goods, resale stock)
+# on Inventory, which sales credit at cost.
+RAW_ITEM_TYPES = frozenset({"raw_material", "packaging"})
+
+
+def inventory_account(item_type: str | None) -> tuple[str, str]:
+    return ("1210", "Raw Materials & Packaging Inventory") if item_type in RAW_ITEM_TYPES else ("1200", "Inventory")
+
+
 # Maps an Order.payment_method value to the (code, label) of the asset
 # account that actually received the money. "card" settles to the bank
 # account, same as a bank transfer — Pesaa doesn't model a separate card
@@ -512,7 +521,20 @@ async def create_return_transaction(
                              .where(ReturnItem.return_id == return_id))).all()
     for quantity, unit_cost in rows:
         cost += Decimal(str(quantity)) * Decimal(str(unit_cost or 0))
-    if refund == 0 and cost == 0:
+    # Manufactured goods come back into quarantine, not onto the shelf: their cost (the sold batches' cost) goes to Finished Goods on Hold.
+    from app.modules.manufacturing.models.quality import BatchAllocation
+    held = (await db.execute(select(func.coalesce(func.sum(BatchAllocation.quantity * BatchAllocation.unit_cost), 0))
+                             .join(ReturnItem, ReturnItem.id == BatchAllocation.return_item_id)
+                             .where(ReturnItem.return_id == return_id, BatchAllocation.kind == "return"))).scalar_one()
+    held = Decimal(str(held)).quantize(Decimal("0.01"))
+    if held > 0:
+        cost = Decimal(0)
+        for quantity, unit_cost, item_id in (await db.execute(select(ReturnItem.quantity, OrderItem.cost_at_sale, ReturnItem.id)
+                                                              .join(OrderItem, OrderItem.id == ReturnItem.order_item_id)
+                                                              .where(ReturnItem.return_id == return_id))).all():
+            if not (await db.execute(select(BatchAllocation.id).where(BatchAllocation.return_item_id == item_id).limit(1))).first():
+                cost += Decimal(str(quantity)) * Decimal(str(unit_cost or 0))
+    if refund == 0 and cost == 0 and held == 0:
         return  # a return recorded with no items and no refund moves no money and no stock: there is nothing to post
     await post_journal(
         db, tenant_id, user_id, type="return", description=f"Return {return_number}", return_id=return_id,
@@ -522,7 +544,8 @@ async def create_return_transaction(
                ("2100", "VAT Payable", "debit", vat, "VAT Reversal"),
                ("1100", "Accounts Receivable", "credit", refund, "Accounts Receivable"),
                ("1200", "Inventory", "debit", cost, "Inventory returned to stock"),
-               ("5000", "Cost of Goods Sold", "credit", cost, "Cost of Goods Sold reversed")],
+               ("1230", "Finished Goods on Hold (QC)", "debit", held, "Returned goods in quarantine"),
+               ("5000", "Cost of Goods Sold", "credit", cost + held, "Cost of Goods Sold reversed")],
     )
     method = getattr(ret, "refund_method", "credit_note")
     if method in {"cash", "bank", "mobile"} and refund > 0:
@@ -549,17 +572,20 @@ async def create_write_off_transaction(
 
 async def create_stock_adjustment_transaction(
     db: AsyncSession, tenant_id: uuid.UUID, user_id: uuid.UUID, value: Decimal, description: str, client_reference: str,
-    branch_id: uuid.UUID | None = None,
+    branch_id: uuid.UUID | None = None, item_type: str | None = None, opening_balance: bool = False,
 ) -> Transaction | None:
-    """Stock found (value > 0): Dr Inventory / Cr Inventory Adjustment. Stock lost (value < 0): the reverse."""
+    """Stock found (value > 0): Dr Inventory / Cr Inventory Adjustment. Stock lost (value < 0): the reverse. The inventory side is the
+    item's own account (raw materials and packaging apart); an opening balance is booked against Owner Equity instead of the P&L."""
     if value == 0:
         return None
     gain = value > 0
     amount = abs(value)
+    code, label = inventory_account(item_type)
+    contra = ("3050", "Opening Balance Equity", "Opening stock balance") if opening_balance else ("5800", "Inventory Adjustment", "Inventory adjustment")
     return await post_journal(
         db, tenant_id, user_id, type="adjustment", description=description, branch_id=branch_id, client_reference=client_reference,
-        lines=[("1200", "Inventory", "debit" if gain else "credit", amount, "Inventory"),
-               ("5800", "Inventory Adjustment", "credit" if gain else "debit", amount, "Inventory adjustment")])
+        lines=[(code, label, "debit" if gain else "credit", amount, label),
+               (contra[0], contra[1], "credit" if gain else "debit", amount, contra[2])])
 
 
 async def create_purchase_transaction(
@@ -572,6 +598,7 @@ async def create_purchase_transaction(
     branch_id: uuid.UUID | None = None,
     expense_allocations: dict[uuid.UUID, Decimal] | None = None,
     input_vat: Decimal = Decimal(0),
+    raw_amount: Decimal = Decimal(0),
 ) -> None:
     """Auto-called when a purchase order is received and its supplier bill is
     raised. Debit Inventory, Credit Accounts Payable — receiving goods creates
@@ -608,6 +635,11 @@ async def create_purchase_transaction(
         created_by=user_id,
     )
     txn = await repo.save(txn)
+    raw_amount = min(Decimal(str(raw_amount or 0)), inventory_amount)
+    if raw_amount > 0:  # raw materials and packaging are kept on their own inventory account
+        raw_id = await _posting_account(db, tenant_id, "1210", "Raw Materials & Packaging Inventory")
+        db.add(TransactionLine(transaction_id=txn.id, account_id=raw_id, type="debit", amount=raw_amount, description="Raw materials & packaging"))
+        inventory_amount -= raw_amount
     if inventory_amount:
         db.add(TransactionLine(transaction_id=txn.id, account_id=inv_id, type="debit", amount=inventory_amount, description="Inventory"))
     if input_vat:

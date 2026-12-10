@@ -187,8 +187,17 @@ async def _apply_receive(db: AsyncSession, tenant_id: uuid.UUID, user_id: uuid.U
             raise ValidationError("Combine duplicate product lines before changing catalog prices")
         seen[target.id] = instruction
         old_cost, old_price = str(target.cost), str(target.price)
-        set_reason("receipt", reference_type="purchase", reference_id=getattr(item, "purchase_order_id", None))
-        target.stock = Decimal(str(target.stock)) + quantity * factor
+        from app.modules.manufacturing.service.batches import is_tracked, receive_for_inspection
+        if variant is None and await is_tracked(db, tenant_id, product.id):
+            # Bought-in finished goods wait for inspection like production output: a pending batch, not sellable stock. The bill still
+            # debits Inventory; this moves that value on to Finished Goods on Hold until release.
+            await receive_for_inspection(db, tenant_id, product, quantity * factor, user_id, source="purchase", contra=("1200", "Inventory"),
+                                         reason=f"Received on purchase {purchase.reference}", reference=f"porcv:{item.id}:{item.received_quantity}",
+                                         branch_id=purchase.branch_id, unit_cost=new_cost, supplier_id=purchase.supplier_id,
+                                         purchase_order_id=purchase.id)
+        else:
+            set_reason("receipt", reference_type="purchase", reference_id=getattr(item, "purchase_order_id", None))
+            target.stock = Decimal(str(target.stock)) + quantity * factor
         item.received_quantity = Decimal(item.received_quantity) + quantity
         if item.update_catalog_cost:
             target.cost = new_cost

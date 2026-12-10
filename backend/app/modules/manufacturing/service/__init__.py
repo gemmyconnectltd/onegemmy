@@ -8,12 +8,18 @@ from app.modules.manufacturing.service.bom import (
     update_bom,
 )
 from app.modules.manufacturing.service.production_order import (
+    approve_production_order,
+    cancel_production_order,
+    close_production_order,
     complete_production_order,
     count_production_orders,
     create_production_order,
     delete_production_order,
     get_production_order,
     list_production_orders,
+    reconcile_production_order,
+    start_production_order,
+    submit_production_order,
     update_production_order,
 )
 from app.modules.manufacturing.service.resources import (
@@ -54,6 +60,9 @@ from app.modules.manufacturing.service.sku_profile import (
 
 __all__ = [
     "approve_bom",
+    "approve_production_order",
+    "cancel_production_order",
+    "close_production_order",
     "complete_production_order",
     "count_balance_entries",
     "count_boms",
@@ -91,7 +100,10 @@ __all__ = [
     "list_production_orders",
     "list_sku_profiles",
     "list_supply_sources",
+    "reconcile_production_order",
     "review_meter_reading",
+    "start_production_order",
+    "submit_production_order",
     "update_bom",
     "update_meter",
     "update_production_order",

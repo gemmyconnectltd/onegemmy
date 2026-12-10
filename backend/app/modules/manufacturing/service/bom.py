@@ -78,7 +78,7 @@ async def _build_items(
     return created
 
 
-async def create_bom(db: AsyncSession, tenant_id: uuid.UUID, data: BomCreate) -> BomRead:
+async def create_bom(db: AsyncSession, tenant_id: uuid.UUID, data: BomCreate, actor_id: uuid.UUID | None = None) -> BomRead:
     if data.status != "Draft":
         raise ValidationError("Create a BOM as Draft, then approve it")
     if data.effective_from and data.effective_to and data.effective_to < data.effective_from:
@@ -104,6 +104,7 @@ async def create_bom(db: AsyncSession, tenant_id: uuid.UUID, data: BomCreate) ->
         product_id=data.product_id,
         product_name=product_name,
         notes=data.notes,
+        created_by=actor_id,
     )
     bom = await repo.save(bom)
     for item in await _build_items(db, tenant_id, bom.id, data.items):
@@ -155,12 +156,15 @@ async def update_bom(
 
 
 async def approve_bom(
-    db: AsyncSession, tenant_id: uuid.UUID, id: uuid.UUID, actor_id: uuid.UUID | None
+    db: AsyncSession, tenant_id: uuid.UUID, id: uuid.UUID, actor_id: uuid.UUID | None, actor_is_owner: bool = False
 ) -> BomRead:
+    from app.core.sod import enforce
     repo = BomRepository(db)
     obj = await repo.get_by_id_for_tenant(tenant_id, id)
     if obj is None:
         raise NotFoundError("Bill of materials not found")
+    await enforce(db, tenant_id, "bom_approval", creator_id=obj.created_by, actor_id=actor_id, actor_is_owner=actor_is_owner,
+                  entity_type="bom", entity_id=str(obj.id))
     if obj.status == "Approved":
         raise ConflictError("This BOM is already approved")
     if not obj.items:

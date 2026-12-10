@@ -49,6 +49,18 @@ async def reconciliation(db: DbSession, current_user: CurrentUser):
     return success_response(await reconcile(db, current_user))
 
 
+@router.get("/inventory-reconciliation")
+async def inventory_reconciliation(db: DbSession, current_user: CurrentUser, branch_id: ActiveBranchId):
+    """Stock value (each warehouse's quantity × cost, as the valuation report values it) against the GL inventory accounts, per branch
+    and for the business. A difference means stock moved without its journal (or the reverse)."""
+    from app.modules.accounting.service.inventory_opening import reconciliation
+    tenant_id = workspace.allow(current_user, "journal_entries")
+    data = await reconciliation(db, tenant_id)
+    if branch_id is not None:
+        data["rows"] = [r for r in data["rows"] if r["branch_id"] == branch_id]
+    return success_response(data, message="Inventory reconciliation")
+
+
 @router.put("/period-lock")
 async def period_lock(data: PeriodLock, db: DbSession, current_user: CurrentUser):
     from app.modules.accounting.service.catalog import set_period_lock

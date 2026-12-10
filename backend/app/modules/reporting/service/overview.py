@@ -402,6 +402,21 @@ async def _supplier_relations(db: AsyncSession, user: User, tenant: Tenant, bran
     }
 
 
+async def _inventory_adjustments(db: AsyncSession, tenant_id: uuid.UUID, start: date, end: date, branch_id) -> Decimal:
+    """Net debit on 5800 Inventory Adjustment in the period (a loss is positive, a gain negative), when it is an operating expense."""
+    from sqlalchemy import case
+
+    from app.modules.accounting.models import Account, Transaction, TransactionLine
+    from app.modules.accounting.service.pnl_sections import OPERATING, section_sql
+    stmt = (select(func.coalesce(func.sum(case((TransactionLine.type == "debit", TransactionLine.amount), else_=-TransactionLine.amount)), 0))
+            .join(Transaction, Transaction.id == TransactionLine.transaction_id).join(Account, Account.id == TransactionLine.account_id)
+            .where(Transaction.tenant_id == tenant_id, Transaction.status == "Posted", Transaction.transaction_date >= start,
+                   Transaction.transaction_date <= end, Account.code == "5800", section_sql(Account) == OPERATING))
+    if branch_id is not None:
+        stmt = stmt.where(Transaction.branch_id == branch_id)
+    return Decimal(str((await db.execute(stmt)).scalar_one()))
+
+
 async def _profit(db: AsyncSession, user: User, tenant: Tenant, branch_id, start: date, end: date) -> dict | None:
     """Profit and loss from posted accounting entries: the Income Statement itself, so it matches Accounting → Reports."""
     from app.modules.accounting.service.statements import income_statement
@@ -409,8 +424,12 @@ async def _profit(db: AsyncSession, user: User, tenant: Tenant, branch_id, start
     if not can(user, "journal_entries:read") or not await feature_enabled(db, tenant.id, "accounting") or not _module_on(user, "accounting"):
         return None
     st = await income_statement(db, tenant.id, start, end, branch_id)
+    # Stock adjustments (5800 Inventory Adjustment: counts, damage, corrections) on their own line, out of operating expenses, so a
+    # stock gain is never mistaken for trading profit. Net profit stays the Income Statement's, for the same period and branch.
+    adjustments = await _inventory_adjustments(db, tenant.id, start, end, branch_id)
     return {"revenue": money(st.total_revenue), "cogs": money(st.total_cogs), "gross_profit": money(st.gross_profit),
-            "operating_expenses": money(st.total_operating_expenses), "other_income": money(st.total_other_income),
+            "inventory_adjustments": money(adjustments),
+            "operating_expenses": money(Decimal(str(st.total_operating_expenses)) - adjustments), "other_income": money(st.total_other_income),
             "other_expenses": money(st.total_other_expenses), "net_profit": money(st.net_income),
             "net_margin": float(st.net_margin_pct) if st.net_margin_pct is not None else None}
 

@@ -52,6 +52,8 @@ async def requests(db: AsyncSession, user: Any, *, tab: str, search: str | None,
     t = user.tenant_id
     take = offset + limit
     like = f"%{search.strip()}%" if search else None
+    from app.core.sod import _policy, is_owner_role
+    owner_self = is_owner_role(user) and bool((await _policy(db, t)).get("owner_self_approve"))
     rows: list[dict] = []
     total = 0
     since = datetime.combine(start, time.min) if start else None
@@ -97,7 +99,9 @@ async def requests(db: AsyncSession, user: Any, *, tab: str, search: str | None,
                     "requested_by_id": str(a.requested_by) if a.requested_by else None, "requested_at": a.created_at, "decided_by": a.decided_by_name,
                     "decided_at": a.decided_at, "branch_id": str(a.branch_id) if a.branch_id else None, "amount": a.payload.get("new_price") or a.payload.get("total"),
                     "impact": impact(a.kind, a.payload),
-                    "can_decide": a.status == "pending" and a.requested_by != user.id and can_decide(user, a.kind) and _branch_ok(user, a.branch_id),
+                    "can_decide": a.status == "pending" and (a.requested_by != user.id or (owner_self and a.kind == "stock_adjustment"))
+                                  and can_decide(user, a.kind) and _branch_ok(user, a.branch_id),
+                    "self_approved": a.status == "approved" and a.decided_by is not None and a.decided_by == a.requested_by,
                     "link": f"/approvals?request={a.id}"}
         await run(select(A).where(*w).order_by(A.created_at.desc()), select(func.count()).select_from(A).where(*w), conv)
 
@@ -156,7 +160,8 @@ async def requests(db: AsyncSession, user: Any, *, tab: str, search: str | None,
                     "requested_by_id": str(who) if who else None, "decided_by": names.get(decider),
                     "decided_at": getattr(m, "approved_at", None) or getattr(m, "decided_at", None) or (m.updated_at if m.status != "Pending" else None),
                     "branch_id": str(m.branch_id) if getattr(m, "branch_id", None) else None, "kind": src,
-                    "can_decide": m.status == "Pending" and decides and who != user.id}
+                    "can_decide": m.status == "Pending" and decides and who != user.id,
+                    "self_approved": m.status == "Approved" and decider is not None and decider == who}
             if src == "expense":
                 return {**base, "impact": f"{float(m.amount):,.0f} {m.currency_code or ''}".strip(), "reference": m.reference, "type": "Expense", "title": m.title, "requested_by": names.get(who), "amount": float(m.amount),
                         "link": f"/expenses/list?expense={m.id}"}

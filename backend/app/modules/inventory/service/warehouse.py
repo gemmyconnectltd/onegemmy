@@ -19,6 +19,7 @@ from app.modules.inventory.models.warehouse import (
     StockMovement,
     Warehouse,
 )
+from app.modules.inventory.service.branch_stock import warehouse_branch
 from app.modules.inventory.service.stock_ledger import (
     balances,
     ensure_default_warehouse,
@@ -258,27 +259,43 @@ async def receive_stock(db: AsyncSession, tenant_id: uuid.UUID, user: User, ware
         raise ConflictError("This warehouse is not active")
     if not lines:
         raise ValidationError("Add at least one product to receive")
+    from app.modules.inventory.service.product import post_stock_value_change, stock_in_route
+    from app.modules.manufacturing.service.batches import receive_for_inspection
+    pending: list[str] = []
     for line in lines:
         qty = _dec(line["quantity"])
         if qty <= 0:
             raise ValidationError("Every quantity must be above zero")
         stock_context.set_reason("receipt", reference_type="receipt", reference_number=reference, note=note, warehouse_id=warehouse_id)
+        label = f"Received into {w.code}" + (f" ({reference})" if reference else "")
         if line.get("variant_id"):
             variant = (await db.execute(select(ProductVariant).join(Product, Product.id == ProductVariant.product_id)
                                          .where(ProductVariant.id == line["variant_id"], Product.tenant_id == tenant_id))).scalar_one_or_none()
             if variant is None:
                 raise ValidationError("A variant was not found in this business")
+            parent = (await db.execute(select(Product).where(Product.id == variant.product_id))).unique().scalar_one()
+            await stock_in_route(db, tenant_id, parent, variant.id, "restock")
             variant.stock = _dec(variant.stock) + qty
+            # Goods received without a purchase order: Dr Inventory / Cr Opening Balance Equity.
+            await post_stock_value_change(db, tenant_id, user, f"{parent.name} variant", qty, variant.cost or parent.cost, label,
+                                          parent.item_type, opening_balance=True, warehouse_id=w.id)
         else:
             product = (await db.execute(select(Product).where(Product.id == line["product_id"], Product.tenant_id == tenant_id))).unique().scalar_one_or_none()
             if product is None:
                 raise ValidationError("A product was not found in this business")
-            product.stock = _dec(product.stock) + qty
+            if await stock_in_route(db, tenant_id, product, None, "restock") == "inspect":
+                batch = await receive_for_inspection(db, tenant_id, product, qty, user.id, source="receipt", contra=("3050", "Opening Balance Equity"),
+                                                     reason=label, reference=f"wrcv:{uuid.uuid4().hex}", branch_id=w.branch_id)
+                pending.append(batch.batch_number)
+            else:
+                product.stock = _dec(product.stock) + qty
+                await post_stock_value_change(db, tenant_id, user, product.name, qty, product.cost, label, product.item_type, opening_balance=True,
+                                              warehouse_id=w.id)
         await db.flush()
     await record_audit(db, tenant_id=tenant_id, actor_user_id=user.id, actor_name=user.full_name, action="warehouse.receive", entity_type="warehouse", entity_id=str(w.id),
-                       summary=f"Stock received into {w.code}", changes={"lines": len(lines), "reference": reference})
+                       summary=f"Stock received into {w.code}", changes={"lines": len(lines), "reference": reference, "pending_inspection": pending})
     await db.commit()
-    return {"received": len(lines), "warehouse": w.name}
+    return {"received": len(lines), "warehouse": w.name, "pending_inspection": pending}
 
 
 # ── Stock counts ─────────────────────────────────────────────────────────────
@@ -352,13 +369,40 @@ async def _apply(db: AsyncSession, tenant_id: uuid.UUID, user: User, count: Stoc
         if diff == 0:
             continue
         stock_context.set_reason("count", reference_type="stock_count", reference_id=count.id, reference_number=count.count_number, note="Stock count difference", warehouse_id=count.warehouse_id)
+        label = f"Stock count {count.count_number}"
         if line.variant_id:
             variant = await db.get(ProductVariant, line.variant_id)
-            variant.stock = max(ZERO, _dec(variant.stock) + diff)
+            parent = await db.get(Product, variant.product_id)
+            before = _dec(variant.stock)
+            variant.stock = max(ZERO, before + diff)
+            change, cost, item_type, name = _dec(variant.stock) - before, variant.cost or parent.cost, parent.item_type, f"{parent.name} variant"
         else:
             product = await db.get(Product, line.product_id)
-            product.stock = max(ZERO, _dec(product.stock) + diff)
+            from app.modules.manufacturing.service.batches import (
+                adjust_batches,
+                is_tracked,
+                receive_for_inspection,
+            )
+            if diff > 0 and await is_tracked(db, tenant_id, product.id):
+                # Found units of a batch-tracked finished good wait for inspection; their value goes to Finished Goods on Hold.
+                await receive_for_inspection(db, tenant_id, product, diff, user.id, source="count", contra=("5800", "Inventory Adjustment"),
+                                             reason=label, reference=f"cnt:{line.id}", branch_id=await warehouse_branch(db, tenant_id, count.warehouse_id))
+                await db.flush()
+                continue
+            if diff < 0 and await is_tracked(db, tenant_id, product.id):
+                await adjust_batches(db, tenant_id, product, diff, user.id, label, count.id)
+            before = _dec(product.stock)
+            product.stock = max(ZERO, before + diff)
+            change, cost, item_type, name = _dec(product.stock) - before, product.cost, product.item_type, product.name
         await db.flush()
+        # The books move with the count, once per line: gains Dr Inventory / Cr Inventory Adjustment, losses the reverse.
+        value = (change * _dec(cost or 0)).quantize(Decimal("0.01"))
+        if value:
+            from app.modules.accounting.service.transaction import (
+                create_stock_adjustment_transaction,
+            )
+            await create_stock_adjustment_transaction(db, tenant_id, user.id, value, f"{label}: {name} ({float(change):+g})", f"cnt:{line.id}",
+                                                      branch_id=await warehouse_branch(db, tenant_id, count.warehouse_id), item_type=item_type)
     count.status, count.decided_by, count.decided_at, count.decision_note = "Approved", user.id, datetime.now(UTC), note
     await record_audit(db, tenant_id=tenant_id, actor_user_id=user.id, actor_name=user.full_name, action="stock_count.approve", entity_type="stock_count", entity_id=str(count.id),
                        summary=f"Stock count {count.count_number} approved and applied", changes={"note": note})

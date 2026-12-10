@@ -59,6 +59,14 @@ class OrderCreate(BaseModel):
     currency_code: str | None = Field(default=None, min_length=3, max_length=3)
     exchange_rate: Decimal | None = Field(default=None, gt=0)
     items: list[OrderItemCreate] = Field(default_factory=list, max_length=200)
+    # Returnable containers (SKUs whose profile is returnable): empties handed back now (they wait for inspection), the deposit taken
+    # (held as a liability) and how it was paid. A sale to be delivered records its full containers when the delivery closes.
+    empties_received: int = Field(default=0, ge=0)
+    container_deposit: float = Field(default=0, ge=0, allow_inf_nan=False)
+    deposit_method: str | None = None
+    for_delivery: bool = False
+    # An approved price-override request (Approvals) letting lines sell below the price list, where the business requires one.
+    price_override_approval_id: uuid.UUID | None = None
 
 
 class OrderBulkLine(BaseModel):

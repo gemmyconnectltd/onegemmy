@@ -103,11 +103,17 @@ async def create_bill_for_purchase(db: AsyncSession, tenant_id: uuid.UUID, user_
     subtotal = Decimal(str(purchase.subtotal or 0))
     discount_factor = (subtotal - Decimal(str(purchase.discount or 0))) / subtotal if subtotal else Decimal(1)
     vat_in_lines = Decimal(0)
+    from app.modules.accounting.service.transaction import RAW_ITEM_TYPES
+    from app.modules.inventory.models.product import Product
+    product_ids = {item.product_id for item in items if getattr(item, "product_id", None) and not item.is_service}
+    raw_ids = set((await db.execute(select(Product.id).where(Product.id.in_(product_ids), Product.item_type.in_(RAW_ITEM_TYPES))))
+                  .scalars().all()) if product_ids else set()
     for item in items:
         quantity = received.get(item.id, Decimal(0)) if received is not None else Decimal(item.quantity)
         if quantity <= 0:
             continue
-        key = item.expense_account_id if item.is_service else None
+        # Services go to their expense account; raw materials and packaging to their own inventory account; other goods to Inventory.
+        key = item.expense_account_id if item.is_service else ("raw" if getattr(item, "product_id", None) in raw_ids else None)
         share = quantity / Decimal(item.quantity)
         vat = Decimal(str(item.tax_amount)) * share * discount_factor if recoverable_vat(item) else Decimal(0)
         vat_in_lines += vat
@@ -121,9 +127,9 @@ async def create_bill_for_purchase(db: AsyncSession, tenant_id: uuid.UUID, user_
         value = remaining if index == len(weights) - 1 else ((base_amount - input_vat) * weight / weight_total).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP) if weight_total else Decimal(0)
         allocated[key] = value
         remaining -= value
-    expenses = {key: value for key, value in allocated.items() if key is not None}
+    expenses = {key: value for key, value in allocated.items() if key not in (None, "raw")}
     await create_purchase_transaction(db, tenant_id, user_id, purchase.id, base_amount,
-        bill.reference, branch_id=purchase.branch_id, expense_allocations=expenses, input_vat=input_vat)
+        bill.reference, branch_id=purchase.branch_id, expense_allocations=expenses, input_vat=input_vat, raw_amount=allocated.get("raw", Decimal(0)))
     return bill
 
 

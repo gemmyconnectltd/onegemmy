@@ -186,8 +186,9 @@ async def test_manual_stock_changes_move_the_ledger_with_the_quantity(db, monkey
     tenant, _branch, product, _, owner = await _till(db, monkeypatch)
     await restock_product(db, tenant.id, product.id, RestockRequest(qty=44, mode="adjust", reason="damaged"), owner)  # 50 -> 44, cost 500
     assert await _net(db, tenant.id, "1200", "5800") == {"1200": -3000.0, "5800": 3000.0}
+    # A restock without a purchase order is stock taken on: Dr Inventory / Cr Opening Balance Equity, not the P&L.
     await restock_product(db, tenant.id, product.id, RestockRequest(qty=4, mode="restock", reason="found"), owner)  # +4
-    assert await _net(db, tenant.id, "1200", "5800") == {"1200": -1000.0, "5800": 1000.0}
+    assert await _net(db, tenant.id, "1200", "5800", "3050") == {"1200": -1000.0, "5800": 3000.0, "3050": -2000.0}
 
 
 @pytest.mark.db

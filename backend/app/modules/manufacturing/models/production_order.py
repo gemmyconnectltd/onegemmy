@@ -1,7 +1,19 @@
 import uuid
 from datetime import date, datetime
+from decimal import Decimal
 
-from sqlalchemy import Date, DateTime, ForeignKey, Index, Integer, String, Text, UniqueConstraint
+from sqlalchemy import (
+    JSON,
+    Date,
+    DateTime,
+    ForeignKey,
+    Index,
+    Integer,
+    Numeric,
+    String,
+    Text,
+    UniqueConstraint,
+)
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -20,10 +32,40 @@ class ProductionOrder(UUIDPKMixin, TenantScopedMixin, TimestampMixin, Base):
     )
     product_name: Mapped[str | None] = mapped_column(String(255), nullable=True)
     quantity: Mapped[int] = mapped_column(Integer, default=1)
-    status: Mapped[str] = mapped_column(String(20), default="Draft")
+    status: Mapped[str] = mapped_column(String(20), default="draft")
     scheduled_date: Mapped[date | None] = mapped_column(Date, nullable=True)
     completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     notes: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # The approved BOM version the components were loaded from (kept even if that BOM is later archived).
+    bom_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), ForeignKey("manufacturing_boms.id", ondelete="SET NULL"), nullable=True)
+    bom_name: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    bom_version: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    shift: Mapped[str | None] = mapped_column(String(30), nullable=True)
+    line_equipment: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    planned_litres: Mapped[Decimal | None] = mapped_column(Numeric(14, 3), nullable=True)
+    water_allocation_litres: Mapped[Decimal | None] = mapped_column(Numeric(14, 3), nullable=True)
+    operator_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    supervisor_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    # Who did each step of draft → submitted → approved → in_progress → completed → reconciled → closed (or cancelled).
+    created_by: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    submitted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    approved_by: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    approved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    completed_by: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    reconciled_by: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    reconciled_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    closed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    cancelled_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    cancel_reason: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # Actuals captured at completion, reconciled against the plan.
+    good_qty: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    rejected_qty: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    actual_water_litres: Mapped[Decimal | None] = mapped_column(Numeric(14, 3), nullable=True)
+    downtime_minutes: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    variance_reason: Mapped[str | None] = mapped_column(Text, nullable=True)
+    reconciliation: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+    material_cost: Mapped[Decimal | None] = mapped_column(Numeric(14, 2), nullable=True)
 
     product = relationship("Product", lazy="joined")
     items = relationship(

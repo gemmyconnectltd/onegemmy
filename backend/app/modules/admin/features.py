@@ -497,6 +497,7 @@ async def _audit(db: DbSession, admin, key: str, action: str, summary: str, befo
 async def _apply_due_schedule(db: DbSession, key: str) -> bool:
     """Save a scheduled status whose time has come (the rules already obey it; this records it)."""
     from datetime import UTC
+
     from app.modules.tenants.models import FeatureControl
     row = (await db.execute(select(FeatureControl).where(FeatureControl.key == key).with_for_update())).scalar_one_or_none()
     if row is None or not row.scheduled_status or not row.scheduled_at or row.scheduled_at > datetime.now(UTC):
@@ -566,8 +567,9 @@ async def _do_rollout(db: DbSession, admin, key: str, percent: int, reason: str)
 
 def _clean_settings(key: str, values: dict) -> dict:
     """Only known settings, with their values checked."""
-    from app.modules.tenants.service.feature_control import parse_hours, settings_for
     from zoneinfo import ZoneInfo
+
+    from app.modules.tenants.service.feature_control import parse_hours, settings_for
     defs = {d.name: d for d in settings_for(key)}
     out = {}
     for name, value in values.items():
@@ -590,7 +592,7 @@ def _clean_settings(key: str, values: dict) -> dict:
         elif name == "timezone":
             try:
                 ZoneInfo(str(value))
-            except Exception as exc:  # noqa: BLE001 — any lookup failure means the name is unknown
+            except Exception as exc:
                 raise ValidationError(f"Unknown time zone: {value}") from exc
         out[name] = value
     return out
@@ -600,8 +602,14 @@ async def _impact(db: DbSession, key: str, target: dict | None = None) -> dict:
     """Who a change to this feature reaches: businesses whose plan has the module, those using it lately, the cohort,
     businesses with their own exception, and what depends on it."""
     from datetime import UTC, timedelta
+
     from app.modules.tenants.feature_tree import part_dependents
-    from app.modules.tenants.models import FeatureActivity, FeatureCohortMember, FeatureTenantOverride, ModuleFeature
+    from app.modules.tenants.models import (
+        FeatureActivity,
+        FeatureCohortMember,
+        FeatureTenantOverride,
+        ModuleFeature,
+    )
     target = target or await _control_target(db, key)
     flag = (await db.execute(select(FeatureFlag).where(FeatureFlag.key == target["module"]))).scalar_one_or_none()
     counts = (await _tenant_counts(db, [flag])).get(flag.key, {"entitled": 0, "active": 0}) if flag else {"entitled": 0, "active": 0}
@@ -627,6 +635,7 @@ async def _impact(db: DbSession, key: str, target: dict | None = None) -> dict:
 async def _usage(db: DbSession, key: str) -> dict:
     """Accepted changes in the last 30 days, by action and by business (top 5)."""
     from datetime import UTC, timedelta
+
     from app.modules.tenants.models import FeatureActivity
     since = datetime.now(UTC).date() - timedelta(days=30)
     by_action = dict((await db.execute(select(FeatureActivity.action, func.sum(FeatureActivity.count))
@@ -646,9 +655,21 @@ async def _usage(db: DbSession, key: str) -> dict:
 async def get_feature_control(key: str, db: DbSession, _: SuperUser):
     """Everything Pesaa controls for one module or part, with exceptions, cohort, impact, usage and history."""
     from dataclasses import asdict
+
     from app.modules.tenants.feature_tree import PART_DEPENDENCIES
-    from app.modules.tenants.models import FeatureCohortMember, FeatureControl, FeatureTenantOverride, ModuleFeature
-    from app.modules.tenants.service.feature_control import ACTIONS, DEFAULT_MESSAGES, STATUSES, settings_for, to_control
+    from app.modules.tenants.models import (
+        FeatureCohortMember,
+        FeatureControl,
+        FeatureTenantOverride,
+        ModuleFeature,
+    )
+    from app.modules.tenants.service.feature_control import (
+        ACTIONS,
+        DEFAULT_MESSAGES,
+        STATUSES,
+        settings_for,
+        to_control,
+    )
     await _apply_due_schedule(db, key)
     target = await _control_target(db, key)
     row = (await db.execute(select(FeatureControl).where(FeatureControl.key == key))).scalar_one_or_none()
@@ -806,6 +827,7 @@ async def set_feature_override(key: str, tenant_id: uuid.UUID, data: OverrideCha
 @router.post("/control/{key}/overrides/{tenant_id}/remove")
 async def remove_feature_override(key: str, tenant_id: uuid.UUID, data: Reason, db: DbSession, admin: SuperUser):
     from sqlalchemy import delete
+
     from app.modules.tenants.models import FeatureTenantOverride
     target = await _control_target(db, key)
     row = (await db.execute(select(FeatureTenantOverride).where(FeatureTenantOverride.feature_key == key, FeatureTenantOverride.tenant_id == tenant_id))).scalar_one_or_none()
@@ -857,6 +879,7 @@ async def add_feature_cohort(key: str, data: CohortAdd, db: DbSession, admin: Su
 @router.delete("/control/{key}/cohort/{member_id}")
 async def remove_feature_cohort(key: str, member_id: uuid.UUID, db: DbSession, admin: SuperUser):
     from sqlalchemy import delete
+
     from app.modules.tenants.models import FeatureCohortMember
     target = await _control_target(db, key)
     member = (await db.execute(select(FeatureCohortMember).where(FeatureCohortMember.id == member_id, FeatureCohortMember.feature_key == key))).scalar_one_or_none()
@@ -914,11 +937,21 @@ async def feature_access(tenant_id: uuid.UUID, db: DbSession, _: SuperUser, user
     """Every module and part for one business, or one of its users: each layer, what is decided and why, and which
     actions they can take. Without a user, actions are shown for a regular member (not an owner or administrator)."""
     from datetime import UTC
+
     from app.modules.billing.repository import BillingRepository
-    from app.modules.tenants.models import ModuleFeature, TenantFeatureRestriction, User
     from app.modules.tenants.feature_tree import chain
+    from app.modules.tenants.models import ModuleFeature, TenantFeatureRestriction, User
     from app.modules.tenants.service.feature import resolve_modules
-    from app.modules.tenants.service.feature_control import ACTIONS, Who, catalogue_names, check_action, evaluate, load, upcoming, who_for
+    from app.modules.tenants.service.feature_control import (
+        ACTIONS,
+        Who,
+        catalogue_names,
+        check_action,
+        evaluate,
+        load,
+        upcoming,
+        who_for,
+    )
     tenant = await db.get(Tenant, tenant_id)
     if tenant is None:
         raise NotFoundError("Business not found")

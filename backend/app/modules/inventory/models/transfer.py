@@ -63,6 +63,9 @@ class StockTransferItem(UUIDPKMixin, Base):
     sku: Mapped[str | None] = mapped_column(String(100), nullable=True)
     variant_attributes: Mapped[dict | None] = mapped_column(JSON, nullable=True)
     quantity: Mapped[float] = mapped_column(Numeric(14, 3), nullable=False)
+    # Sent vs received: what arrived, and why anything didn't (the shortfall is written off as lost in transit).
+    received_qty: Mapped[float | None] = mapped_column(Numeric(14, 3), nullable=True)
+    discrepancy_reason: Mapped[str | None] = mapped_column(String(500), nullable=True)
 
     transfer = relationship("StockTransfer", back_populates="items")
 

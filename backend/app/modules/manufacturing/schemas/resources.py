@@ -115,6 +115,8 @@ class MeterRead(BaseModel):
     notes: str | None = None
     created_at: datetime | None = None
     updated_at: datetime | None = None
+    calibration_days_left: int | None = None
+    calibration_warning: str | None = None
 
 
 # ── Meter readings ───────────────────────────────────────────────────────────
@@ -128,6 +130,10 @@ class MeterReadingCreate(BaseModel):
     evidence_url: str | None = None
     correction_reason: str | None = None
     notes: str | None = None
+
+
+class MeterReadingPost(MeterReadingCreate):
+    meter_id: uuid.UUID
 
 
 class MeterReadingRead(BaseModel):

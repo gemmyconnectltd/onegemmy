@@ -26,11 +26,18 @@ class ProductFilters:
     updated: DatePeriod | None = None
     warehouses: list[uuid.UUID] | None = None
     uses_warehouses: bool = False
+    item_type: str | None = None       # "finished_good" | "raw_material" | "packaging" | "returnable_asset" | …
+    saleable_only: bool = False        # the till: raw materials, packaging and returnable assets are never offered
 
 
 def _narrow(stmt, tenant_id: uuid.UUID, f: ProductFilters | None):
     if f is None:
         return stmt
+    if f.saleable_only:
+        from app.modules.inventory.schemas.product import SALEABLE_ITEM_TYPES
+        stmt = stmt.where(func.coalesce(Product.item_type, "finished_good").in_(sorted(SALEABLE_ITEM_TYPES)))
+    if f.item_type is not None:
+        stmt = stmt.where(func.coalesce(Product.item_type, "finished_good") == f.item_type)
     if f.brand_id is not None:
         stmt = stmt.where(Product.brand_id == f.brand_id)
     if f.supplier_id is not None:

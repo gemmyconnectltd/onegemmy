@@ -158,11 +158,25 @@ async def delete_supply_source(
 
 # ── Meters ───────────────────────────────────────────────────────────────────
 
+CALIBRATION_WARNING_DAYS = 30
+
+
 def _meter_read(meter: Meter) -> MeterRead:
     data = MeterRead.model_validate(meter)
     if meter.source is not None:
         data.supply_source_name = meter.source.name
+    if meter.calibration_due_date is not None:
+        days = (meter.calibration_due_date - datetime.now(UTC).date()).days
+        data.calibration_days_left = days
+        data.calibration_warning = ("Calibration overdue" if days < 0 else f"Calibration due in {days} day{'s' if days != 1 else ''}"
+                                    if days <= CALIBRATION_WARNING_DAYS else None)
     return data
+
+
+def _require_calibration(status: str | None, calibration_date) -> None:
+    """A meter whose readings feed production and costing must be verified: no active meter without its calibration/verification date."""
+    if status == "active" and calibration_date is None:
+        raise ValidationError("Record the meter's calibration or verification date before making it active")
 
 
 async def _source_for_tenant(
@@ -203,6 +217,7 @@ async def create_meter(
 ) -> MeterRead:
     source = await _source_for_tenant(db, tenant_id, data.source_id)
     _check_unit(data.unit, source.resource)
+    _require_calibration(data.status, data.calibration_date)
     if data.status == "active" and source.status != "active":
         raise ValidationError("Activate and verify the source before activating a meter on it")
     if data.replaces_meter_id is not None:
@@ -225,6 +240,8 @@ async def update_meter(
     payload = data.model_dump(exclude_unset=True)
     if payload.get("unit", obj.unit) not in UNITS or obj.source.resource not in UNITS[payload.get("unit", obj.unit)][1]:
         raise ValidationError("Meter unit must be m3 or L")
+    _require_calibration(payload.get("status", obj.status) if ("status" in payload or "calibration_date" in payload) else None,
+                         payload.get("calibration_date", obj.calibration_date))
     if payload.get("status") == "active":
         source = await _source_for_tenant(db, tenant_id, obj.source_id)
         if source.status != "active":
@@ -292,7 +309,7 @@ async def create_meter_reading(
     previous = _d(last.current_reading) if last is not None else _d(meter.opening_reading)
     if (
         data.previous_reading is not None
-        and data.reading_type == "normal"
+        and data.reading_type != "replacement"
         and abs(_d(data.previous_reading) - previous) > TOLERANCE
     ):
         raise ValidationError(
@@ -305,8 +322,12 @@ async def create_meter_reading(
             "A reading lower than the last cumulative reading needs a correction, rollover or "
             "meter replacement"
         )
-    if data.reading_type == "correction" and len((data.correction_reason or "").strip()) < 5:
-        raise ValidationError("Give a reason of at least 5 characters for a correction")
+    if data.reading_type != "normal" and len((data.correction_reason or "").strip()) < 5:
+        raise ValidationError(f"Give a reason of at least 5 characters for a {data.reading_type}")
+    at = data.reading_at if data.reading_at.tzinfo else data.reading_at.replace(tzinfo=UTC)
+    last_at = None if last is None else last.reading_at if last.reading_at.tzinfo else last.reading_at.replace(tzinfo=UTC)
+    if last is not None and data.reading_type == "normal" and at <= last_at:
+        raise ValidationError("A reading must be later than the meter's last reading; record an earlier one as a correction")
 
     consumption = current - previous
     obj = MeterReading(
@@ -332,14 +353,17 @@ async def create_meter_reading(
 
 async def review_meter_reading(
     db: AsyncSession, tenant_id: uuid.UUID, id: uuid.UUID, data: MeterReadingReview,
-    actor_id: uuid.UUID | None,
+    actor_id: uuid.UUID | None, actor_is_owner: bool = False,
 ) -> MeterReadingRead:
+    from app.core.sod import enforce
     repo = MeterReadingRepository(db)
     obj = await repo.get_by_id_for_tenant(tenant_id, id)
     if obj is None:
         raise NotFoundError("Meter reading not found")
     if obj.status != "pending":
         raise ConflictError("This reading has already been reviewed")
+    await enforce(db, tenant_id, "meter_reading_review", creator_id=obj.operator_id, actor_id=actor_id, actor_is_owner=actor_is_owner,
+                  entity_type="meter_reading", entity_id=str(obj.id))
     obj.status = data.status
     obj.reviewed_by = actor_id
     obj.reviewed_at = datetime.now(UTC)

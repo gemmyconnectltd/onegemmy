@@ -294,6 +294,35 @@ def _complete_sale_item(item: OrderItem, product_name: str, quantity: float, var
     return cost * quantity
 
 
+async def _complete_line(db: AsyncSession, tenant_id: uuid.UUID, item: OrderItem, product_name: str, quantity: float, variant: ProductVariant | None,
+                         product: Product | None, stock: _SaleStock | None, order, user_id: uuid.UUID | None, batch_id: uuid.UUID | None = None) -> float:
+    """_complete_sale_item, then for a batch-tracked product the quantity is taken from released batches (picked by hand or
+    first-expiry-first-out) and the line's cost is those batches' cost. Unreleased stock is refused here whatever called it."""
+    from app.modules.manufacturing.service.batches import (
+        allocate_sale,
+        is_tracked,
+        released_quantity,
+    )
+    if product is not None and variant is None and await is_tracked(db, tenant_id, product.id):
+        released = await released_quantity(db, tenant_id, product.id)
+        if released < Decimal(str(quantity)):
+            raise ValidationError(f"Only {float(released):g} released units of '{product_name}' available ({float(quantity):g} requested). "
+                                  "Stock pending inspection, quarantined or rejected cannot be sold.")
+    before = Decimal(str(product.stock)) if product is not None else Decimal(0)
+    cogs = _complete_sale_item(item, product_name, quantity, variant, product, stock)
+    await db.flush()
+    batch_cost = await allocate_sale(db, tenant_id, item=item, product=product, quantity=quantity, stock_before=before, order=order,
+                                     user_id=user_id, batch_id=batch_id)
+    return float(batch_cost) if batch_cost is not None else cogs
+
+
+def refuse_unsaleable(product: Product | None) -> None:
+    """Raw materials, packaging and returnable assets are not sold (they are used in production or lent out)."""
+    from app.modules.inventory.schemas.product import SALEABLE_ITEM_TYPES
+    if product is not None and (product.item_type or "finished_good") not in SALEABLE_ITEM_TYPES:
+        raise ValidationError(f"'{product.name}' is a {product.item_type.replace('_', ' ')} item and can't be sold")
+
+
 async def _apply_vat(db: AsyncSession, tenant_id: uuid.UUID, gross: float) -> tuple[float, float, float]:
     """Every price in Pesaa (product selling price, POS line total, manual
     order unit price) is VAT-inclusive — `gross` already includes tax, so it
@@ -468,10 +497,13 @@ async def correct_order(db: AsyncSession, tenant_id: uuid.UUID, id: uuid.UUID, d
         if target is not None:
             set_reason("customer_return", reference_type="order", reference_id=obj.id, note="Sale corrected", warehouse_id=sale_warehouse)
             target.stock = float(target.stock) + float(old.quantity)
+            from app.modules.manufacturing.service.batches import reverse_sale
+            await reverse_sale(db, tenant_id, old.id, user_id, f"Sale corrected: {reason}")
     # New lines in: validate, take stock out, snapshot cost. A product hidden in the sale's branch can't be added.
     await _refuse_hidden_products(db, tenant_id, obj.branch_id, data.items)
     await ProductRepository(db).lock_stock(tenant_id, {i.product_id for i in data.items if i.product_id}, {i.variant_id for i in data.items if i.variant_id})
     new_rows: list[OrderItem] = []
+    batch_lines: list = []
     cogs_total = 0.0
     sale_stock = await _SaleStock.for_branch(db, tenant_id, obj.branch_id)
     for item_data in data.items:
@@ -493,12 +525,16 @@ async def correct_order(db: AsyncSession, tenant_id: uuid.UUID, id: uuid.UUID, d
             raise ValidationError(f"Item '{item_data.product_name}' must reference a product or variant")
         if product is not None and product.tracks_serials:
             raise ValidationError(f"'{product.name}' is serial-tracked. Record a new sale for it instead.")
-        row = OrderItem(order_id=obj.id, product_id=variant.product_id if variant else item_data.product_id, variant_id=variant.id if variant else None,
+        refuse_unsaleable(product)
+        row = OrderItem(id=uuid.uuid4(), requested_batch_id=item_data.batch_id, order_id=obj.id, product_id=variant.product_id if variant else item_data.product_id, variant_id=variant.id if variant else None,
                         product_name=name, sku=sku, variant_attributes=attributes, unit_price=item_data.unit_price, quantity=item_data.quantity,
                         discount=item_data.discount, line_total=item_data.line_total)
         snapshot_tax(row, vat_lines.lines[len(new_rows)])
-        cogs_total += _complete_sale_item(row, name, item_data.quantity, variant, product, sale_stock)
+        stock_before = Decimal(str(product.stock)) if product is not None else Decimal(0)
+        line_cogs = _complete_sale_item(row, name, item_data.quantity, variant, product, sale_stock)
+        cogs_total += line_cogs
         new_rows.append(row)
+        batch_lines.append((row, product, variant, item_data.quantity, stock_before, line_cogs))
 
     before = {"total": old_total, "subtotal": float(obj.subtotal), "discount": float(obj.discount), "customer_id": str(obj.customer_id) if obj.customer_id else None,
               "lines": [{"name": i.product_name, "qty": float(i.quantity), "price": float(i.unit_price)} for i in old_items]}
@@ -508,6 +544,14 @@ async def correct_order(db: AsyncSession, tenant_id: uuid.UUID, id: uuid.UUID, d
     await db.flush()
     for row in new_rows:
         db.add(row)
+    await db.flush()
+    from app.modules.manufacturing.service.batches import allocate_sale
+    for row, product, variant, quantity, stock_before, line_cogs in batch_lines:
+        if variant is None:
+            batch_cost = await allocate_sale(db, tenant_id, item=row, product=product, quantity=quantity, stock_before=stock_before, order=obj,
+                                             user_id=user_id, batch_id=row.requested_batch_id)
+            if batch_cost is not None:
+                cogs_total += float(batch_cost) - line_cogs
     obj.subtotal, obj.discount, obj.tax, obj.total = subtotal, data.discount, tax, total
     obj.customer_id = customer_id
     if data.notes is not None:
@@ -589,6 +633,8 @@ async def void_order(db: AsyncSession, tenant_id: uuid.UUID, id: uuid.UUID, user
         if target is not None:
             set_reason("customer_return", reference_type="order", reference_id=obj.id, note="Sale voided", warehouse_id=sale_warehouse)
             target.stock = float(target.stock) + float(item.quantity)
+            from app.modules.manufacturing.service.batches import reverse_sale
+            await reverse_sale(db, tenant_id, item.id, user_id, f"Sale voided: {reason}")
     for record in (await db.execute(select(TaxCalculation).where(TaxCalculation.tenant_id == tenant_id, TaxCalculation.reference_type == "sale", TaxCalculation.reference_id == str(obj.id)))).scalars().all():
         record.status = "Void"
     before = {"status": obj.status, "total": float(obj.total), "paid": float(obj.amount_paid or 0)}
@@ -836,6 +882,47 @@ async def _wholesale_prices(db: AsyncSession, tenant_id: uuid.UUID, data: OrderC
     return data.model_copy(update={"items": items})
 
 
+async def _check_price_overrides(db: AsyncSession, tenant_id: uuid.UUID, user_id: uuid.UUID, data: OrderCreate, currency_code: str, base_ccy: str,
+                                 fx_rate, branch_id: uuid.UUID | None) -> None:
+    """Where the business requires it, a line priced below the price list needs an approved price override (someone else decides it in
+    Approvals); the override is used once and logged. Discounts keep their own rules (discount engine and its approvals)."""
+    from app.core.sod import rule_on
+    if not await rule_on(db, tenant_id, "price_override", branch_id):
+        return
+    below = []
+    for item in data.items:
+        if not item.product_id and not item.variant_id:
+            continue
+        variant = await db.get(ProductVariant, item.variant_id) if item.variant_id else None
+        product = await db.get(Product, variant.product_id if variant else item.product_id)
+        if product is None or product.tenant_id != tenant_id:
+            continue
+        listed = Decimal(str((variant.price if variant is not None and variant.price is not None else product.price) or 0))
+        sent = _base_value(item.unit_price, currency_code, base_ccy, fx_rate)
+        if sent < listed - Decimal("0.005"):
+            below.append((product, variant, sent, listed))
+    if not below:
+        return
+    names = ", ".join(f"{p.name} ({float(s):g} < {float(lp):g})" for p, _, s, lp in below)
+    if data.price_override_approval_id is None:
+        raise ValidationError(f"Priced below the price list: {names}. Ask an approver for a price override and give its reference.")
+    from app.modules.approvals.models import ApprovalRequest
+    from app.modules.approvals.service import mark_executed
+    request = (await db.execute(select(ApprovalRequest).where(ApprovalRequest.id == data.price_override_approval_id, ApprovalRequest.tenant_id == tenant_id,
+                                                              ApprovalRequest.kind == "price_override").with_for_update())).scalar_one_or_none()
+    if request is None or request.status != "approved" or request.execution_status == "executed":
+        raise ValidationError("That price override isn't approved, or it was already used")
+    approved = {(str(line["product_id"]), line.get("variant_id")): Decimal(str(line["price"])) for line in request.payload.get("lines", [])}
+    for product, variant, sent, _ in below:
+        allowed = approved.get((str(product.id), str(variant.id) if variant else None))
+        if allowed is None or sent < allowed - Decimal("0.005"):
+            raise ValidationError(f"The approved override doesn't cover {product.name} at {float(sent):g}")
+    await mark_executed(db, tenant_id, request, None)
+    await record_audit(db, tenant_id=tenant_id, actor_user_id=user_id, actor_name=None, action="order.price_override", entity_type="approval",
+                       entity_id=str(request.id), summary=f"Sold below the price list with approval {request.reference}: {names}",
+                       changes={"approved_by": str(request.decided_by), "lines": request.payload.get("lines")})
+
+
 async def _server_prices(db: AsyncSession, tenant_id: uuid.UUID, branch_id: uuid.UUID | None, data: OrderCreate,
                          currency_code: str, base_ccy: str, fx_rate) -> OrderCreate:
     """Branch prices: the price of each product line is the server's, never the one sent: this branch's price when it has one,
@@ -921,6 +1008,7 @@ async def create_order(
             data = await _wholesale_prices(db, tenant_id, data, currency_code, base_ccy, fx_rate, sale_branch)
         else:
             data = await _server_prices(db, tenant_id, sale_branch, data, currency_code, base_ccy, fx_rate)
+            await _check_price_overrides(db, tenant_id, user_id, data, currency_code, base_ccy, fx_rate, sale_branch)
 
     from app.modules.discounts import settings as discount_settings
     from app.modules.discounts.schemas import PriceIn, PriceItem
@@ -1085,6 +1173,7 @@ async def create_order(
                 raise ValidationError(f"Product '{item_data.product_id}' not found in this tenant")
             if product.has_variants:
                 raise ValidationError(f"Product '{product.name}' has variants — pick a specific variant")
+        refuse_unsaleable(product)
 
         unit_cost = Decimal(str(variant.cost if variant else product.cost))
         if _base_value(item_data.unit_price, currency_code, base_ccy, fx_rate) < unit_cost:
@@ -1105,6 +1194,7 @@ async def create_order(
             variant_id=variant.id if variant else item_data.variant_id,
             product_name=product_name,
             requested_serial_ids=[str(id) for id in item_data.serial_ids] if item_data.serial_ids else None,
+            requested_batch_id=item_data.batch_id,
             sku=sku,
             variant_attributes=variant_attributes,
             unit_price=item_data.unit_price,
@@ -1118,7 +1208,8 @@ async def create_order(
 
         # deduct stock + snapshot cost + post COGS when order is Completed
         if completing:
-            cogs_total += _complete_sale_item(item, product_name, item_data.quantity, variant, product, sale_stock)
+            cogs_total += await _complete_line(db, tenant_id, item, product_name, item_data.quantity, variant, product, sale_stock, order, user_id,
+                                               item_data.batch_id)
 
             await _assign_serials(
                 db,
@@ -1146,6 +1237,10 @@ async def create_order(
             posting_date=await _business_day(db, tenant_id, order.ordered_at), branch_id=resolved_branch_id,
         )
         await _record_vat(db, tenant_id, order.id, base_tax, base_total, vat_rate)
+        from app.modules.sales.service.containers import record_sale as record_containers
+        await db.flush()
+        await record_containers(db, tenant_id, order, user_id, empties_received=data.empties_received, deposit=data.container_deposit,
+                                deposit_method=data.deposit_method or data.payment_method, include_supplied=not data.for_delivery)
 
         if resolved_paid > 0:
             # The checkout payment itself — its accounting entry is the sale
@@ -1245,7 +1340,9 @@ async def _finalize_completed_sale(
     cogs_total = 0.0
     sale_stock = await _SaleStock.for_branch(db, tenant_id, obj.branch_id)
     for item in obj.items:
-        cogs_total += _complete_sale_item(item, item.product_name, float(item.quantity), item.variant, item.product, sale_stock)
+        refuse_unsaleable(item.product)
+        cogs_total += await _complete_line(db, tenant_id, item, item.product_name, float(item.quantity), item.variant, item.product, sale_stock, obj,
+                                           user_id, item.requested_batch_id)
         await _assign_serials(db, tenant_id, item.product,
             [uuid.UUID(id) for id in item.requested_serial_ids] if item.requested_serial_ids else None,
             float(item.quantity), item.id)

@@ -45,7 +45,7 @@ async def list_boms(
 @router.post("/manufacturing/boms")
 async def create_bom(data: BomCreate, db: DbSession, current_user: CurrentUser):
     _require_tenant(current_user.tenant_id)
-    obj = await service.create_bom(db, current_user.tenant_id, data)
+    obj = await service.create_bom(db, current_user.tenant_id, data, current_user.id)
     return success_response(
         data=obj.model_dump(), message="Bill of materials created successfully", status_code=201
     )
@@ -68,7 +68,8 @@ async def update_bom(id: uuid.UUID, data: BomUpdate, db: DbSession, current_user
 @router.post("/manufacturing/boms/{id}/approve")
 async def approve_bom(id: uuid.UUID, db: DbSession, current_user: CurrentUser):
     _require_tenant(current_user.tenant_id)
-    obj = await service.approve_bom(db, current_user.tenant_id, id, current_user.id)
+    from app.core.sod import is_owner_role as is_owner
+    obj = await service.approve_bom(db, current_user.tenant_id, id, current_user.id, is_owner(current_user))
     return success_response(data=obj.model_dump(), message="Bill of materials approved successfully")
 
 

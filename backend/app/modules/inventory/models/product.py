@@ -27,6 +27,8 @@ class Product(UUIDPKMixin, TenantScopedMixin, TimestampMixin, Base):
     stock: Mapped[float] = mapped_column(Numeric(14, 3), default=0)
     min_stock: Mapped[float] = mapped_column(Numeric(14, 3), default=0)
     is_active: Mapped[bool] = mapped_column(default=True)
+    # What the item is for. Only finished goods and services are sold; raw materials, packaging and returnable assets are not.
+    item_type: Mapped[str] = mapped_column(String(20), nullable=False, default="finished_good", server_default="finished_good")
     has_variants: Mapped[bool] = mapped_column(Boolean, default=False)
     tracks_serials: Mapped[bool] = mapped_column(Boolean, default=False)
     sale_by_weight: Mapped[bool] = mapped_column(Boolean, default=False)

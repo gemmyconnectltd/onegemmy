@@ -27,9 +27,17 @@ DEFAULT_ACCOUNTS = [
     ("1100", "Accounts Receivable",     "Assets",      "debit"),
     ("1190", "Supplier Returns Pending", "Assets", "debit"),
     ("1200", "Inventory",               "Assets",      "debit"),
+    # Manufacturing: materials, work in progress, finished goods waiting for quality release, losses, and deposits held for containers.
+    ("1210", "Raw Materials & Packaging Inventory", "Assets", "debit"),
+    ("1220", "Work in Progress",        "Assets",      "debit"),
+    ("1230", "Finished Goods on Hold (QC)", "Assets",  "debit"),
+    ("2300", "Customer Container Deposits", "Liabilities", "credit"),
+    ("5850", "Production Loss / Scrap", "Expense",     "debit"),
     ("2000", "Accounts Payable",        "Liabilities", "credit"),
     ("2100", "VAT Payable",             "Liabilities", "credit"),
     ("3000", "Owner Equity",            "Equity",      "credit"),
+    ("3050", "Opening Balance Equity",  "Equity",      "credit"),
+    ("2050", "Goods Received Not Invoiced", "Liabilities", "credit"),
     ("4000", "Sales Revenue",           "Revenue",     "credit"),
     ("4100", "Service Revenue",         "Revenue",     "credit"),
     ("4900", "Foreign Exchange Gain",   "Revenue",     "credit"),
@@ -47,11 +55,20 @@ DEFAULT_ACCOUNTS = [
 ]
 
 
+# Accounts only a manufacturer uses (work in progress, finished goods waiting for quality release, customer container deposits,
+# production loss). A business that makes nothing never gets them; they are created when it sets up its first SKU profile.
+MANUFACTURING_ACCOUNT_CODES = frozenset({"1220", "1230", "2300", "5850"})
+
+
 async def seed_default_accounts(db: AsyncSession, tenant_id: uuid.UUID) -> None:
+    from app.core.sod import is_manufacturer
     from app.modules.accounting.repository.reporting import ReportingRepository
     await ReportingRepository(db).lock_tenant(tenant_id)
     repo = AccountRepository(db)
+    maker = await is_manufacturer(db, tenant_id)
     for code, name, type_, normal_balance in DEFAULT_ACCOUNTS:
+        if code in MANUFACTURING_ACCOUNT_CODES and not maker:
+            continue
         existing = await repo.get_by_code(tenant_id, code)
         if not existing:
             # Revenue and Expense defaults are classified outright (4910 Other Income as other income, 5900 as other expense…)

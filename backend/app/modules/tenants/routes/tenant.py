@@ -96,6 +96,8 @@ async def get_current_tenant_entitlements(db: DbSession, current_user: CurrentUs
         # Wholesale (prices, POS switch, wholesale customers, the channel split): only where Pesaa switched it on.
         from app.modules.sales.service.order import wholesale_enabled
         features["wholesale"] = await wholesale_enabled(db, current_user.tenant_id)
+        from app.core.sod import is_manufacturer
+        features["manufacturer"] = await is_manufacturer(db, current_user.tenant_id)  # makes its own stock: no typed-in stock
     return success_response(
         data={"features": features, "modules": modules, "limits": limits, "parts": parts, "controls": controls},
         message="Current company entitlements retrieved successfully",

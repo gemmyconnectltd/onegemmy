@@ -23,9 +23,17 @@ class StockTransferCreate(BaseModel):
     items: list[TransferItemCreate] = []
 
 
+class ReceivedLine(BaseModel):
+    item_id: uuid.UUID
+    received_qty: float
+
+
 class StockTransferUpdate(BaseModel):
     status: str | None = None
     notes: str | None = None
+    # When receiving (status completed): what actually arrived per line. Left out, everything sent is taken as received.
+    received: list[ReceivedLine] | None = None
+    discrepancy_reason: str | None = None
 
 
 class TransferItemRead(BaseModel):
@@ -39,6 +47,8 @@ class TransferItemRead(BaseModel):
     sku: str | None
     variant_attributes: dict | None
     quantity: float
+    received_qty: float | None = None
+    discrepancy_reason: str | None = None
 
 
 class StockTransferRead(BaseModel):

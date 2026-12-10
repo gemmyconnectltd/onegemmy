@@ -1,5 +1,6 @@
 import uuid
 
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.exceptions import ConflictError, NotFoundError, ValidationError
@@ -77,6 +78,38 @@ async def get_sku_profile(
     return _read(obj)
 
 
+async def _seed_water_categories(db: AsyncSession, tenant_id: uuid.UUID) -> None:
+    """A business setting up its first SKU profile is a producer: give it the bottling categories it doesn't have yet."""
+    from app.modules.inventory.data.category_templates import WATER_DEFAULT_CATEGORIES
+    from app.modules.inventory.models.category import Category
+    have = {n.lower() for n in (await db.execute(select(Category.name).where(Category.tenant_id == tenant_id))).scalars().all()}
+    db.add_all([Category(tenant_id=tenant_id, name=name) for name in WATER_DEFAULT_CATEGORIES if name.lower() not in have])
+
+
+async def _legacy_batch(db: AsyncSession, tenant_id: uuid.UUID, product_id: uuid.UUID) -> None:
+    """Stock a product already had when it became batch-tracked stays sellable: it becomes one released legacy batch."""
+    from datetime import UTC, datetime
+    from decimal import Decimal
+
+    from app.modules.inventory.models.batch import InventoryBatch
+    from app.modules.inventory.models.product import Product
+    from app.modules.manufacturing.models.quality import BatchEvent
+    from app.modules.manufacturing.service.batches import next_batch_number
+    product = await db.get(Product, product_id)
+    stock = Decimal(str(product.stock or 0)) if product is not None else Decimal(0)
+    if stock <= 0 or product.has_variants:
+        return
+    today = datetime.now(UTC).date()
+    batch = InventoryBatch(tenant_id=tenant_id, product_id=product.id, quantity=stock, quantity_remaining=stock, unit_cost=product.cost or 0,
+                           status="released", source="legacy", manufactured_date=today,
+                           batch_number=await next_batch_number(db, tenant_id, f"LEGACY-{product.sku or 'ITEM'}", today),
+                           notes="Stock on hand when batch tracking started")
+    db.add(batch)
+    await db.flush()
+    db.add(BatchEvent(tenant_id=tenant_id, batch_id=batch.id, kind="legacy", to_status="released", quantity=stock, available_before=0,
+                      available_after=stock, hold_before=0, hold_after=0, reason="Existing stock carried into batch tracking"))
+
+
 async def create_sku_profile(
     db: AsyncSession, tenant_id: uuid.UUID, data: SkuProfileCreate
 ) -> SkuProfileRead:
@@ -87,8 +120,13 @@ async def create_sku_profile(
     _validate_container(data.container_model, data.is_returnable)
     await _validate_bom(db, tenant_id, data.default_bom_id, data.product_id)
 
+    first = (await db.execute(select(ManufacturingSkuProfile.id).where(ManufacturingSkuProfile.tenant_id == tenant_id).limit(1))).first() is None
     obj = ManufacturingSkuProfile(tenant_id=tenant_id, **data.model_dump())
     await repo.save(obj)
+    if first:
+        await _seed_water_categories(db, tenant_id)
+    if obj.batch_tracking:
+        await _legacy_batch(db, tenant_id, data.product_id)
     await db.commit()
     obj = await repo.get_by_id_for_tenant(tenant_id, obj.id)
     return _read(obj)

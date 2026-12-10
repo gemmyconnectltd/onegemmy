@@ -1,5 +1,6 @@
 """Raw materials, wastage and finished goods post atomically and only once."""
 import uuid
+from types import SimpleNamespace
 
 import pytest
 from sqlalchemy import select
@@ -12,7 +13,9 @@ from app.modules.manufacturing.schemas import (
     ProductionOrderUpdate,
 )
 from app.modules.manufacturing.service.production_order import (
+    approve_production_order,
     complete_production_order,
+    submit_production_order,
     create_production_order,
     update_production_order,
 )
@@ -32,6 +35,19 @@ async def factory(db):
     return tenant, raw, finished
 
 
+async def supervisor(db, tenant):
+    from app.modules.tenants.models import User
+    user = User(email=f"sup-{uuid.uuid4().hex[:8]}@test.local", hashed_password="x", full_name="Supervisor", tenant_id=tenant.id, is_active=True, role="member")
+    db.add(user)
+    await db.flush()
+    return SimpleNamespace(id=user.id, is_superuser=False, role="member")
+
+
+async def approved(db, tenant, order):
+    await submit_production_order(db, tenant.id, order.id, None)
+    return await approve_production_order(db, tenant.id, order.id, await supervisor(db, tenant))
+
+
 async def test_wastage_and_duplicate_components_are_consumed_once(db):
     tenant, raw, finished = await factory(db)
     order = await create_production_order(db, tenant.id, ProductionOrderCreate(
@@ -39,10 +55,11 @@ async def test_wastage_and_duplicate_components_are_consumed_once(db):
         items=[ProductionItemCreate(product_id=raw.id, quantity_required=3, wastage_quantity=1),
                ProductionItemCreate(product_id=raw.id, quantity_required=2)],
     ))
+    await approved(db, tenant, order)
     result = await complete_production_order(db, tenant.id, order.id)
-    assert result.status == "Completed"
+    assert result.status == "completed"
     assert await db.scalar(select(Product.stock).where(Product.id == raw.id)) == 4
-    assert await db.scalar(select(Product.stock).where(Product.id == finished.id)) == 2
+    assert await db.scalar(select(Product.stock).where(Product.id == finished.id)) == 2  # not batch-tracked: straight to stock
     with pytest.raises(ConflictError):
         await complete_production_order(db, tenant.id, order.id)
     with pytest.raises(ConflictError):
@@ -58,7 +75,10 @@ async def test_aggregate_shortage_and_completed_create_cannot_bypass_stock(db):
         items=[ProductionItemCreate(product_id=raw.id, quantity_required=6),
                ProductionItemCreate(product_id=raw.id, quantity_required=6)],
     ))
-    with pytest.raises(ValidationError):
+    await submit_production_order(db, tenant.id, order.id, None)
+    with pytest.raises(ValidationError, match="Not enough materials"):  # 12 needed in all, 10 in stock: refused at approval
+        await approve_production_order(db, tenant.id, order.id, await supervisor(db, tenant))
+    with pytest.raises(ConflictError):  # and an unapproved order can't be completed
         await complete_production_order(db, tenant.id, order.id)
     assert await db.scalar(select(Product.stock).where(Product.id == raw.id)) == 10
     assert await db.scalar(select(Product.stock).where(Product.id == finished.id)) == 0

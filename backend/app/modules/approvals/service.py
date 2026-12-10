@@ -29,8 +29,9 @@ from app.modules.tenants.models import Role, User
 
 log = get_logger("approvals")
 
-KINDS = ("price_change", "stock_adjustment", "stock_transfer", "debt_over_limit", "sale_void", "discount")
-KIND_LABEL = {"price_change": "Price change", "stock_adjustment": "Stock adjustment", "stock_transfer": "Stock transfer", "credit": "Credit sale", "debt_over_limit": "Debt over the limit", "sale_void": "Void a sale", "discount": "Discount"}
+KINDS = ("price_change", "stock_adjustment", "stock_transfer", "debt_over_limit", "sale_void", "discount", "price_override")
+KIND_LABEL = {"price_change": "Price change", "stock_adjustment": "Stock adjustment", "stock_transfer": "Stock transfer", "credit": "Credit sale", "debt_over_limit": "Debt over the limit", "sale_void": "Void a sale", "discount": "Discount",
+              "price_override": "Price override"}
 GM_ROLE = "General Manager"
 AUTHORITY = "approvals:approve"
 
@@ -82,9 +83,9 @@ async def create_request(db: AsyncSession, user, *, kind: str, subject_id: uuid.
     tenant_id = user.tenant_id
     reason = (reason or "").strip() or None
     title, snapshot = await _describe(db, tenant_id, kind, subject_id, payload)
-    if kind in ("price_change", "stock_adjustment", "sale_void", "discount") and (reason is None or len(reason) < 5):
+    if kind in ("price_change", "stock_adjustment", "sale_void", "discount", "price_override") and (reason is None or len(reason) < 5):
         raise ValidationError("Say why: give a short reason of at least 5 characters")
-    existing = None if kind in ("debt_over_limit", "discount") else (await db.execute(select(ApprovalRequest).where(
+    existing = None if kind in ("debt_over_limit", "discount", "price_override") else (await db.execute(select(ApprovalRequest).where(
         ApprovalRequest.tenant_id == tenant_id, ApprovalRequest.kind == kind, ApprovalRequest.subject_id == subject_id, ApprovalRequest.status == "pending",
     ))).scalars().first()
     if existing is not None:
@@ -114,6 +115,23 @@ async def _describe(db: AsyncSession, tenant_id: uuid.UUID, kind: str, subject_i
         return f"Debt of {payload.get('amount')} for {customer.name}", {"customer_name": customer.name}
     if kind == "discount":
         return f"Discount of {payload.get('discount_percent')}% ({payload.get('discount')}) on a sale of {payload.get('subtotal')}", {}
+    if kind == "price_override":
+        lines = payload.get("lines") or []
+        if not lines:
+            raise ValidationError("Say which products are sold below the price list, and at what price")
+        names, snapshot = [], []
+        for line in lines:
+            product = await db.get(Product, uuid.UUID(str(line["product_id"])))
+            if product is None or product.tenant_id != tenant_id:
+                raise NotFoundError("Product not found")
+            variant = await db.get(ProductVariant, uuid.UUID(str(line["variant_id"]))) if line.get("variant_id") else None
+            listed = Decimal(str((variant.price if variant is not None and variant.price is not None else product.price) or 0))
+            price = Decimal(str(line.get("price", -1)))
+            if price < 0 or price >= listed:
+                raise ValidationError(f"The override price of {product.name} must be below its list price ({listed:f})")
+            names.append(f"{product.name} at {price:f} (list {listed:f})")
+            snapshot.append({"product_id": str(product.id), "variant_id": str(variant.id) if variant else None, "price": str(price), "list_price": str(listed)})
+        return "Sell " + "; ".join(names), {"lines": snapshot}
     if kind == "sale_void":
         from app.modules.sales.models.order import Order
         order = await db.get(Order, subject_id) if subject_id else None
@@ -150,6 +168,9 @@ async def _describe(db: AsyncSession, tenant_id: uuid.UUID, kind: str, subject_i
     old = variant.stock if variant is not None else product.stock
     if abs(float(new_stock) - _num(old)) < 1e-9:
         raise ValidationError("That is already the recorded stock")
+    from app.core.sod import is_manufacturer
+    if await is_manufacturer(db, tenant_id) and not (payload.get("evidence_url") or "").strip():
+        raise ValidationError("Attach the evidence for this stock adjustment (count sheet, photo or delivery note)")
     return f"Stock of {name}", {"old_stock": _num(old), "new_stock": float(new_stock), "difference": float(new_stock) - _num(old)}
 
 
@@ -175,8 +196,14 @@ async def decide(db: AsyncSession, user, request_id: uuid.UUID, *, approve: bool
         raise ForbiddenError("You don't have approval authority")
     if request.status != "pending":
         raise ConflictError(f"This request was already {request.status}")
-    if request.requested_by == user.id and not user.is_superuser:
-        raise ForbiddenError("You can't decide your own request: someone else has to")
+    if request.requested_by == user.id:
+        from app.core.sod import enforce, is_owner_role, rule_on
+        if request.kind == "stock_adjustment" and await rule_on(db, user.tenant_id, "stock_adjustment", request.branch_id):
+            # Only the Owner, and only where Business Settings › Approvals allows it, approves their own adjustment; it is audited.
+            await enforce(db, user.tenant_id, "stock_adjustment", creator_id=request.requested_by, actor_id=user.id, actor_is_owner=is_owner_role(user),
+                          branch_id=request.branch_id, entity_type="approval", entity_id=str(request.id))
+        elif not user.is_superuser:
+            raise ForbiddenError("You can't decide your own request: someone else has to")
     note = (note or "").strip() or None
     if not approve and not note:
         raise ValidationError("Say why it is rejected, so the requester knows what to change")
@@ -199,7 +226,7 @@ async def next_reference(db: AsyncSession, tenant_id: uuid.UUID) -> str:
 
 
 # Approving these unlocks something people still do later (the discounted sale, moving the stock): executed when that happens.
-LATER = {"discount": "Used when the discounted sale is completed", "stock_transfer": "Done when the transfer is completed"}
+LATER = {"discount": "Used when the discounted sale is completed", "price_override": "Used when the sale is made at that price", "stock_transfer": "Done when the transfer is completed"}
 
 
 async def execute(db: AsyncSession, request: ApprovalRequest, user) -> None:
@@ -292,7 +319,21 @@ async def _apply(db: AsyncSession, request: ApprovalRequest) -> None:
             total = Decimal(str(payload["new_stock"]))
             new_values = {"stock": total}
         set_reason("adjustment", reference_type="approval", reference_id=request.id, note="Approved stock adjustment", warehouse_id=place)
-        target.stock = total
+        change = Decimal(str(total)) - Decimal(str(target.stock or 0))
+        held = Decimal(0)
+        if variant is None:
+            from app.modules.manufacturing.service.batches import adjust_batches
+            # Stock found of a batch-tracked finished good waits for inspection: it is not added to sellable stock.
+            held = await adjust_batches(db, request.tenant_id, product, change, request.decided_by, request.reason or "Approved stock adjustment", request.id)
+        target.stock = Decimal(str(total)) - held
+        # The books move with the stock, once per request: Dr/Cr the item's inventory account against Inventory Adjustment
+        # (or Owner Equity for an opening balance).
+        from app.modules.accounting.service.transaction import create_stock_adjustment_transaction
+        unit_cost = (variant.cost if variant is not None and variant.cost else product.cost) or 0
+        await create_stock_adjustment_transaction(
+            db, request.tenant_id, request.decided_by, (change * Decimal(str(unit_cost))).quantize(Decimal("0.01")),
+            f"Approved stock adjustment {request.reference or ''}: {product.name}"[:500], f"adj:{request.id}", branch_id=request.branch_id,
+            item_type=product.item_type, opening_balance=bool(payload.get("opening_balance")))
         await record_product_change(db, product, "product.adjusted", old_values, new_values,
             variant_id=str(variant.id) if variant else None, approval_id=str(request.id),
             actor_id=request.decided_by, actor_name=request.decided_by_name, **where)
@@ -352,7 +393,8 @@ def to_dict(r: ApprovalRequest) -> dict:
             "requested_at": r.created_at.isoformat() if r.created_at else None,
             "decided_by": r.decided_by_name, "decided_at": r.decided_at.isoformat() if r.decided_at else None, "decision_note": r.decision_note,
             "reference": r.reference, "execution_status": r.execution_status, "executed_at": r.executed_at.isoformat() if r.executed_at else None,
-            "execution_error": r.execution_error, "result_ref": r.result_ref}
+            "execution_error": r.execution_error, "result_ref": r.result_ref,
+            "self_approved": r.status == "approved" and r.decided_by is not None and r.decided_by == r.requested_by}
 
 
 async def list_requests(db: AsyncSession, user, *, status: str | None, kind: str | None, mine: bool, offset: int, limit: int) -> tuple[list[dict], int]:

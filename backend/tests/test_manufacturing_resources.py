@@ -115,7 +115,7 @@ async def test_meter_readings_move_forward_and_compute_consumption(db):
     source = await active_source(db, tenant.id)
     meter = await create_meter(
         db, tenant.id,
-        MeterCreate(source_id=source.id, meter_ref="M-1", unit="m3", opening_reading=0),
+        MeterCreate(source_id=source.id, meter_ref="M-1", unit="m3", opening_reading=0, calibration_date=date(2026, 1, 1)),
     )
 
     first = await create_meter_reading(
@@ -179,7 +179,7 @@ async def test_usage_reconciles_readings_intake_and_allocation(db):
     source = await active_source(db, tenant.id)
     meter = await create_meter(
         db, tenant.id,
-        MeterCreate(source_id=source.id, meter_ref="M-1", unit="m3", opening_reading=0),
+        MeterCreate(source_id=source.id, meter_ref="M-1", unit="m3", opening_reading=0, calibration_date=date(2026, 1, 1)),
     )
     reading = await create_meter_reading(
         db, tenant.id, meter.id,
@@ -304,7 +304,7 @@ async def test_any_resource_uses_its_own_units_and_balance(db):
     )
     with pytest.raises(ValidationError, match="can't measure electricity"):
         await create_meter(db, tenant.id, MeterCreate(source_id=grid.id, meter_ref="E-1", unit="L"))
-    meter = await create_meter(db, tenant.id, MeterCreate(source_id=grid.id, meter_ref="E-1", unit="kWh"))
+    meter = await create_meter(db, tenant.id, MeterCreate(source_id=grid.id, meter_ref="E-1", unit="kWh", calibration_date=date(2026, 1, 1)))
     assert meter.unit == "kWh"
     await create_balance_entry(
         db, tenant.id, UsageEntryCreate(period_date=date(2026, 3, 1), category="production", resource="electricity", quantity_base=Decimal(120)),

@@ -17,7 +17,7 @@ from app.modules.tenants.models import Branch, FeatureFlag, Permission, Role, Us
 from app.modules.tenants.service.feature import ENABLED, NOT_INCLUDED, resolve_modules
 
 ACTION_LABELS = {"read": "View", "create": "Create", "update": "Update", "delete": "Delete", "approve": "Approve"}
-ACTION_ORDER = ("read", "create", "update", "delete", "approve", "activate", "apply", "promotions", "coupons", "analytics", "settings", "manage")
+ACTION_ORDER = ("read", "create", "update", "delete", "approve", "activate", "apply", "promotions", "coupons", "analytics", "settings", "manage", "release")
 WRITE_ACTIONS = ("create", "update", "delete", "approve")
 BUSINESS = "business"  # resources that belong to no ERP module (people, roles, branches, billing ...)
 
@@ -52,13 +52,14 @@ _ACTION_LABELS = {
     ("discounts", "apply"): "Apply at checkout", ("discounts", "activate"): "Turn rules on/off", ("discounts", "promotions"): "Manage promotions",
     ("discounts", "coupons"): "Manage coupons", ("discounts", "analytics"): "View reports", ("discounts", "settings"): "Discount settings",
     ("branch_prices", "manage"): "Manage branch prices",
+    ("quality", "release"): "Release batches to saleable stock",
     ("cost_prices", "read"): "See cost prices",
     ("cost_prices", "update"): "Change cost prices",
     ("cash_deposits", "create"): "Bank own till cash", ("cash_deposits", "read"): "See all till cash in their branches",
     ("cash_deposits", "approve"): "Review retained cash", ("cash_deposits", "update"): "Set the cash retention policy",
 }
 # Resources that belong to no module's access list but are used inside one: shown there, where people look for them.
-_SHOWN_UNDER = {"credit": "sales", "cost_prices": "inventory", "cash_deposits": "accounting"}
+_SHOWN_UNDER = {"credit": "sales", "cost_prices": "inventory", "cash_deposits": "accounting", "deliveries": "sales"}
 
 
 def _label(resource: str) -> str:

@@ -54,8 +54,10 @@ class Layout:
     names: dict[uuid.UUID, str]
     by_branch: dict[Any, set[uuid.UUID]] = field(default_factory=dict)  # branch id or SHARED -> its warehouses
 
+    serves: dict[uuid.UUID, uuid.UUID] = field(default_factory=dict)  # shared warehouse -> the one branch that sells from it
+
     def row_of(self, warehouse_id: uuid.UUID) -> Any:
-        owner = self.owner.get(warehouse_id)
+        owner = self.owner.get(warehouse_id) or self.serves.get(warehouse_id)
         return owner if owner is not None and owner in self.by_branch else SHARED
 
 
@@ -65,14 +67,24 @@ async def layout(db: AsyncSession, tenant_id: uuid.UUID, branch_ids: list[uuid.U
     if not rows:
         return None
     stmt = select(Branch).where(Branch.tenant_id == tenant_id, Branch.status == "active").order_by(Branch.is_main.desc(), Branch.name)
-    if branch_ids is not None:
-        stmt = stmt.where(Branch.id.in_(branch_ids))
-    branches = list((await db.execute(stmt)).scalars().all())
-    out = Layout(branches=branches, owner={r.id: r.branch_id for r in rows}, names={r.id: r.name for r in rows})
+    every = list((await db.execute(stmt)).scalars().all())
+    branches = every if branch_ids is None else [b for b in every if b.id in set(branch_ids)]
+    # A shared warehouse that is the only place one branch sells from (the branch has no warehouse of its own, and no other branch
+    # sells from it) is that branch's stock: shown in the branch's row, as the POS sells it, not as "Shared".
+    from app.modules.inventory.service.branch_stock import _selling, _warehouses
+    active = await _warehouses(db, tenant_id, active_only=True)
+    served: dict[uuid.UUID, list[uuid.UUID]] = defaultdict(list)
+    for b in every:
+        if not any(r.branch_id == b.id for r in active):
+            w = _selling(active, b.id)
+            if w is not None and next((r.branch_id for r in active if r.id == w), None) is None:
+                served[w].append(b.id)
+    serves = {w: bs[0] for w, bs in served.items() if len(bs) == 1}
+    out = Layout(branches=branches, owner={r.id: r.branch_id for r in rows}, names={r.id: r.name for r in rows}, serves=serves)
     for b in branches:
-        out.by_branch[b.id] = {r.id for r in rows if r.branch_id == b.id}
+        out.by_branch[b.id] = {r.id for r in rows if r.branch_id == b.id} | {w for w, owner in serves.items() if owner == b.id}
     if branch_ids is None:
-        shared = {r.id for r in rows if r.branch_id is None or r.branch_id not in out.by_branch}
+        shared = {r.id for r in rows if (r.branch_id is None and r.id not in serves) or (r.branch_id is not None and r.branch_id not in out.by_branch)}
         if shared:
             out.by_branch[SHARED] = shared
     return out
@@ -326,7 +338,9 @@ async def product_branches(db: AsyncSession, user: Any, product_id: uuid.UUID) -
             "status": status(qty, level if level is not None else default_level), "value_cost": _f(value), "value_retail": _f(price * qty) if not variants else None,
             "in_transit": _f(sum((coming.get(w, ZERO) for w in warehouses), ZERO)), "last_movement": max(moved) if moved else None,
             "is_sold": row == SHARED or (row, product_id) not in hidden,
-            "editable": row != SHARED and (mine is None or row in set(mine)),
+            # Shared warehouses are restocked by people who see every branch; a branch restocks the shared warehouse it sells from
+            # through its own row (Layout.serves), under the same quality rules.
+            "editable": (mine is None) if row == SHARED else (mine is None or row in set(mine)),
         })
     return {"uses_warehouses": True, "product_id": product_id, "name": product.name, "default_reorder_level": float(product.min_stock or 0),
             "items": out, "total_on_hand": _f(sum((_d(r["on_hand"]) for r in out), ZERO))}

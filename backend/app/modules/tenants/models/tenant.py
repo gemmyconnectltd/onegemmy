@@ -107,6 +107,9 @@ class Tenant(UUIDPKMixin, TimestampMixin, Base):
     # Per-tenant feature overrides, e.g. {"hr": false, "pos": true}.
     # Effective value = catalog default merged with these overrides.
     features: Mapped[dict] = mapped_column(JSONB, default=dict)
+    # Segregation of duties: {"rules": {action: bool}, "owner_self_approve": bool, "branches": {branch_id: {action: bool}}}.
+    # A missing rule takes its default (see core.sod). Changing it is audit-logged.
+    sod_policy: Mapped[dict] = mapped_column(JSONB, default=dict, server_default="{}")
     # The business's own on/off choices for modules its plan includes, e.g. {"hr": false}. Owned by the tenant administrator;
     # absent = on. It can only switch an entitled module off or back on, never grant one the plan does not include.
     module_activation: Mapped[dict] = mapped_column(JSONB, default=dict, server_default="{}")

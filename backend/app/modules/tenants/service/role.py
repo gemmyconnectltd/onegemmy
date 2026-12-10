@@ -40,11 +40,14 @@ _PERMISSION_RESOURCES = [
     # Undeposited funds: cash_deposits:create = bank one's own till cash and explain cash still held; read = see every
     # collection in one's branches; approve = review retained cash; update = set the retention policy.
     "cash_deposits",
+    # Deliveries: read/update = see and work the deliveries assigned to oneself (drivers); create = plan them; approve = see every
+    # delivery, dispatch and authorise delivery exceptions.
+    "deliveries",
 ]
 _PERMISSION_ACTIONS = ["create", "read", "update", "delete", "approve"]
 _READ_ONLY_RESOURCES = frozenset({"reports"})
 # Granted on purpose only: never part of the everyone-can-view/edit baseline or the generic Member/Viewer templates.
-_EXPLICIT_RESOURCES = frozenset({"reports", "branch_prices", "cost_prices", "cash_deposits"})
+_EXPLICIT_RESOURCES = frozenset({"reports", "branch_prices", "cost_prices", "cash_deposits", "deliveries"})
 
 
 def _permission_actions_for(resource: str) -> tuple[str, ...]:
@@ -56,6 +59,8 @@ def _permission_actions_for(resource: str) -> tuple[str, ...]:
         return ("read", "update")
     if resource == "cash_deposits":
         return ("read", "create", "update", "approve")
+    if resource == "quality":  # quality:release = release a batch into saleable stock; granted on purpose, never by the baseline
+        return (*_PERMISSION_ACTIONS, "release")
     return (*_PERMISSION_ACTIONS, *(
         ["activate", "apply", "promotions", "coupons", "analytics", "settings"]
         if resource == "discounts" else []
@@ -192,7 +197,7 @@ FOCUSED_ROLES: dict[str, tuple[str, dict[str, tuple[str, ...]]]] = {
         "stock": ("create", "read"), "items": ("read",), "warehouses": ("read",),
     }),
     "Delivery / Dispatch Officer": ("Prepares dispatches and records hand-over and delivery status.", {
-        "orders": ("read", "update"), "invoices": ("read",), "stock": ("read",), "warehouses": ("read",), "contacts": ("read",), "returns": ("read",),
+        "deliveries": (*_CRUD, "approve"), "orders": ("read", "update"), "invoices": ("read",), "stock": ("read",), "warehouses": ("read",), "contacts": ("read",), "returns": ("read",),
     }),
     # ── Finance and accounting ──
     "Accounts Receivable Officer": ("Manages what customers owe: invoices, payments and collections. Doesn't post journals or approve.", {
@@ -235,8 +240,8 @@ FOCUSED_ROLES: dict[str, tuple[str, dict[str, tuple[str, ...]]]] = {
         "bom": (*_CRUD, "approve"), "routing": _CRUD, "mrp": _CRUD, "work_orders": (*_CRUD, "approve"), "shop_floor": _CRUD, "quality": ("read", "approve"),
         "costing": ("read", "update"), "items": ("read",), "stock": ("read",), "warehouses": ("read",),
     }),
-    "Quality Control Officer": ("Records inspections, defects and quality decisions.", {
-        "quality": _CRUD, "work_orders": ("read",), "shop_floor": ("read",), "bom": ("read",), "items": ("read",),
+    "Quality Control Officer": ("Records inspections, defects and quality decisions, and releases batches that passed.", {
+        "quality": (*_CRUD, "approve", "release"), "work_orders": ("read",), "shop_floor": ("read",), "bom": ("read",), "items": ("read",),
     }),
     "Machine Operator": ("Sees the assigned production tasks and records progress on the shop floor.", {
         "work_orders": ("read", "update"), "shop_floor": _CRUD, "bom": ("read",),

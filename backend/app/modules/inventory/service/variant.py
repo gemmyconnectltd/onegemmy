@@ -118,10 +118,14 @@ async def restock_variant(db: AsyncSession, tenant_id: uuid.UUID, product_id: uu
         stock_target,
     )
     held, after, total, place = await stock_target(db, tenant_id, branch_id, (product_id, obj.id), mode, qty, obj.stock, warehouse_id, actor)
+    from app.modules.inventory.service.product import stock_in_route
+    if after != held:
+        await stock_in_route(db, tenant_id, product, obj.id, mode)
     set_reason("adjustment" if mode == "adjust" else "receipt", reference_type="variant", reference_id=obj.id, warehouse_id=place)
     obj.stock = total
     await repo.save(obj)
-    await post_stock_value_change(db, tenant_id, actor, f"{product.name} variant", after - held, obj.cost or product.cost, reason)
+    await post_stock_value_change(db, tenant_id, actor, f"{product.name} variant", after - held, obj.cost or product.cost, reason,
+                                  product.item_type, opening_balance=mode != "adjust", warehouse_id=place)
     await record_product_change(db, product, "product.adjusted" if mode == "adjust" else "product.restocked", {"stock": held}, {"stock": after}, actor, variant_id=str(id),
                                 reason=reason, notes=notes, **(await _where(db, place)))
     await db.commit()

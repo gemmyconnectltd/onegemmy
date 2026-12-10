@@ -20,6 +20,11 @@ def _check_vat(model):
     return model
 
 
+# What an item is for. Only finished goods and services are sold (POS, sales orders, invoices); the rest are used or lent out.
+ItemType = Literal["finished_good", "raw_material", "packaging", "returnable_asset", "service"]
+SALEABLE_ITEM_TYPES = frozenset({"finished_good", "service"})
+
+
 class VariantCreate(BaseModel):
     sku: str | None = None
     barcode: str | None = None
@@ -94,6 +99,7 @@ class ProductCreate(BaseModel):
     stock: float = 0
     min_stock: float = 0
     is_active: bool = True
+    item_type: ItemType = "finished_good"
     has_variants: bool = False
     tracks_serials: bool = False
     sale_by_weight: bool = False
@@ -165,6 +171,7 @@ class ProductUpdate(BaseModel):
     stock: float | None = None
     min_stock: float | None = None
     is_active: bool | None = None
+    item_type: ItemType | None = None
     has_variants: bool | None = None
     tracks_serials: bool | None = None
     sale_by_weight: bool | None = None
@@ -216,6 +223,7 @@ class ProductRead(BaseModel):
     stock: float
     min_stock: float
     is_active: bool
+    item_type: str = "finished_good"
     has_variants: bool
     tracks_serials: bool = False
     sale_by_weight: bool = False

@@ -201,6 +201,14 @@ CATEGORY_TEMPLATES: list[dict] = [
         ],
     },
     {
+        "id": "water-bottling", "name": "Water Treatment and Bottling", "industry": "Manufacturing",
+        "groups": [
+            {"name": "Products", "items": ["Finished water"]},
+            {"name": "Materials", "items": ["Packaging", "Treatment consumables"]},
+            {"name": "Assets", "items": ["Returnable containers"]},
+        ],
+    },
+    {
         "id": "manufacturing-supplies", "name": "Manufacturing Supplies", "industry": "Manufacturing",
         "groups": [
             {"name": "Raw Materials", "items": ["Metals", "Plastics", "Chemicals"]},
@@ -218,3 +226,7 @@ CATEGORY_TEMPLATES: list[dict] = [
         ],
     },
 ]
+
+
+# Categories a water bottler starts with (added once, the first time it sets up a SKU profile; it can rename or remove them).
+WATER_DEFAULT_CATEGORIES = ("Finished water", "Packaging", "Treatment consumables", "Returnable containers")

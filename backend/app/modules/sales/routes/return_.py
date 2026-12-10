@@ -56,7 +56,7 @@ async def get_return(id: uuid.UUID, db: DbSession, current_user: CurrentUser):
 @router.patch("/sales/returns/{id}")
 async def update_return(id: uuid.UUID, data: ReturnUpdate, db: DbSession, current_user: CurrentUser):
     _require_tenant(current_user.tenant_id)
-    obj = await service.update_return(db, current_user.tenant_id, id, current_user.id, data)
+    obj = await service.update_return(db, current_user.tenant_id, id, current_user.id, data, actor=current_user)
     return success_response(data=obj.model_dump(), message="Return updated successfully")
 
 

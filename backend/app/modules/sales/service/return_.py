@@ -1,9 +1,10 @@
 import uuid
 from decimal import Decimal
 
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.exceptions import NotFoundError, ValidationError
+from app.core.exceptions import ConflictError, ForbiddenError, NotFoundError, ValidationError
 from app.core.stock_context import set_reason
 from app.modules.accounting.service.transaction import create_return_transaction
 from app.modules.currency.service import document_currency, document_rate, get_base_currency
@@ -155,9 +156,43 @@ async def _check_return_rules(db: AsyncSession, tenant_id: uuid.UUID, data: Retu
         raise ValidationError(f"Refunds above {limit} need approval: record the return as Pending so a manager approves it.")
 
 
+async def _approve_lines(db: AsyncSession, tenant_id: uuid.UUID, ret: Return, user_id: uuid.UUID | None, lines) -> None:
+    """Approved return lines: a batch-tracked (manufactured) product goes to a quarantine batch linked to the batch it was sold from and waits
+    for inspection (return to stock, rework or scrap); anything else goes back on the shelf as before."""
+    from app.modules.manufacturing.service.batches import is_tracked, receive_return
+    back_to = await _return_warehouse(db, tenant_id, ret.order_id)
+    order = await db.get(Order, ret.order_id) if ret.order_id else None
+    for item in lines:
+        order_item = await db.get(OrderItem, item.order_item_id) if item.order_item_id else None
+        variant_id = order_item.variant_id if order_item is not None else None
+        product_id = item.product_id or (order_item.product_id if order_item is not None else None)
+        if variant_id is None and await is_tracked(db, tenant_id, product_id):
+            await receive_return(db, tenant_id, return_item=item, quantity=Decimal(str(item.quantity)), user_id=user_id,
+                                 branch_id=order.branch_id if order is not None else None)
+        else:
+            await _restock(db, product_id, variant_id, item.quantity, back_to)
+
+
+async def _check_approver(db: AsyncSession, tenant_id: uuid.UUID, ret: Return, actor) -> None:
+    """Where the business keeps returns under segregation of duties: approving needs returns:approve and must be someone else."""
+    from app.core.sod import enforce, is_owner, is_owner_role, rule_on
+    branch = (await db.execute(select(Order.branch_id).where(Order.id == ret.order_id))).scalar_one_or_none() if ret.order_id else None
+    if not await rule_on(db, tenant_id, "returns", branch):
+        return
+    if actor is not None and not is_owner(actor) and "returns:approve" not in (getattr(actor, "permissions_names", None) or []):
+        raise ForbiddenError("Permission required: returns:approve")
+    await enforce(db, tenant_id, "returns", creator_id=ret.created_by, actor_id=actor.id if actor is not None else None,
+                  actor_is_owner=is_owner_role(actor) if actor is not None else False, branch_id=branch, entity_type="return", entity_id=str(ret.id))
+
+
 async def create_return(db: AsyncSession, tenant_id: uuid.UUID, user_id: uuid.UUID, data: ReturnCreate) -> ReturnRead:
+    from app.core.sod import rule_on
     from app.modules.sales.repository import OrderRepository
     await OrderRepository(db).lock_financial_writes(tenant_id)
+    if data.status == "Approved":
+        branch = (await db.execute(select(Order.branch_id).where(Order.id == data.order_id))).scalar_one_or_none() if data.order_id else None
+        if await rule_on(db, tenant_id, "returns", branch):
+            raise ValidationError("Record the return as Pending. Someone else with return approval rights approves it.")
     await _check_quantities(db, tenant_id, data)
     repo = ReturnRepository(db)
     refund_amount = sum(item.line_refund for item in data.items)
@@ -175,11 +210,13 @@ async def create_return(db: AsyncSession, tenant_id: uuid.UUID, user_id: uuid.UU
         status=data.status,
         return_date=data.return_date,
         processed_by=user_id if data.status != "Pending" else None,
+        created_by=user_id,
+        approved_by=user_id if data.status == "Approved" else None,
     )
     ret = await repo.save(ret)
     base_refund = await _stamp_return_currency(db, tenant_id, ret)
-    back_to = await _return_warehouse(db, tenant_id, data.order_id) if data.status == "Approved" else None
 
+    created: list[ReturnItem] = []
     for item_data in data.items:
         item = ReturnItem(
             return_id=ret.id,
@@ -192,20 +229,11 @@ async def create_return(db: AsyncSession, tenant_id: uuid.UUID, user_id: uuid.UU
         )
         await _snapshot_return_vat(db, item)
         db.add(item)
+        created.append(item)
 
-        # a return can be recorded as already Approved in one step (not just via a later
-        # Pending -> Approved edit) — restock immediately so this path isn't missed
-        if data.status == "Approved":
-            variant_id = None
-            product_id = item_data.product_id
-            if item_data.order_item_id:
-                order_item = await db.get(OrderItem, item_data.order_item_id)
-                if order_item is not None:
-                    variant_id = order_item.variant_id
-                    product_id = product_id or order_item.product_id
-            await _restock(db, product_id, variant_id, item_data.quantity, back_to)
-
-    if data.status == "Approved":
+    if data.status == "Approved":  # a one-step approved return, where the business allows it
+        await db.flush()
+        await _approve_lines(db, tenant_id, ret, user_id, created)
         await create_return_transaction(db, tenant_id, user_id, ret.id, base_refund, return_number)
         order_item_ids = [i.order_item_id for i in data.items if i.order_item_id]
         await mark_serials_returned(db, tenant_id, order_item_ids)
@@ -215,11 +243,16 @@ async def create_return(db: AsyncSession, tenant_id: uuid.UUID, user_id: uuid.UU
     return ReturnRead.model_validate(obj)
 
 
-async def update_return(db: AsyncSession, tenant_id: uuid.UUID, id: uuid.UUID, user_id: uuid.UUID, data: ReturnUpdate) -> ReturnRead:
+async def update_return(db: AsyncSession, tenant_id: uuid.UUID, id: uuid.UUID, user_id: uuid.UUID, data: ReturnUpdate, actor=None) -> ReturnRead:
     obj = await ReturnRepository(db).get_by_id_for_tenant(tenant_id, id)
     if obj is None:
         raise NotFoundError("Return not found")
     updates = data.model_dump(exclude_unset=True)
+    if obj.status == "Approved" and updates.get("status", "Approved") != "Approved":
+        raise ConflictError("An approved return is posted history. Record a correcting sale or return instead of changing it.")
+    if obj.status != "Approved" and updates.get("status") == "Approved":
+        await _check_approver(db, tenant_id, obj, actor)
+        obj.approved_by = user_id
     # auto-set processed_by when status moves from Pending
     if "status" in updates and updates["status"] != "Pending" and obj.processed_by is None:
         updates.setdefault("processed_by", user_id)
@@ -229,9 +262,7 @@ async def update_return(db: AsyncSession, tenant_id: uuid.UUID, id: uuid.UUID, u
     await ReturnRepository(db).save(obj)
     # auto-create accounting transaction + restock inventory when status flips to Approved
     if not was_approved and obj.status == "Approved":
-        back_to = await _return_warehouse(db, tenant_id, obj.order_id)
-        for item in obj.items:
-            await _restock_return_item(db, item, back_to)
+        await _approve_lines(db, tenant_id, obj, user_id, list(obj.items))
         base_refund = await _stamp_return_currency(db, tenant_id, obj)
         await create_return_transaction(
             db, tenant_id, user_id, obj.id, base_refund, obj.return_number
@@ -247,5 +278,7 @@ async def delete_return(db: AsyncSession, tenant_id: uuid.UUID, id: uuid.UUID) -
     obj = await ReturnRepository(db).get_by_id_for_tenant(tenant_id, id)
     if obj is None:
         raise NotFoundError("Return not found")
+    if obj.status == "Approved":
+        raise ConflictError("An approved return is posted history and can't be deleted")
     await ReturnRepository(db).delete(obj)
     await db.commit()

@@ -7,7 +7,7 @@ from app.core.exceptions import ValidationError
 from app.core.pagination import PageQuery
 from app.core.period import PeriodQuery
 from app.core.response import paginated_response, success_response
-from app.modules.inventory.schemas.batch import BatchCreate, BatchUpdate
+from app.modules.inventory.schemas.batch import BatchCreate, BatchUpdate, BatchVoid
 from app.modules.inventory.service.batch import (
     count_batches,
     create_batch,
@@ -15,6 +15,7 @@ from app.modules.inventory.service.batch import (
     get_batch,
     list_batches,
     update_batch,
+    void_batch,
 )
 
 router = APIRouter(tags=["Inventory - Batches"])
@@ -44,7 +45,7 @@ async def create_batch_route(data: BatchCreate, db: DbSession, current_user: Cur
     _require_tenant(current_user.tenant_id)
     from app.core.cost_visibility import guard_cost_input
     await guard_cost_input(db, current_user, data, "new batch")
-    obj = await create_batch(db, current_user.tenant_id, data)
+    obj = await create_batch(db, current_user.tenant_id, data, current_user)
     return success_response(data=obj.model_dump(), message="Batch created", status_code=201)
 
 
@@ -67,3 +68,10 @@ async def delete_batch_route(id: uuid.UUID, db: DbSession, current_user: Current
     _require_tenant(current_user.tenant_id)
     await delete_batch(db, current_user.tenant_id, id)
     return success_response(message="Batch deleted")
+
+
+@router.post("/inventory/batches/{id}/void")
+async def void_batch_route(id: uuid.UUID, data: BatchVoid, db: DbSession, current_user: CurrentUser):
+    _require_tenant(current_user.tenant_id)
+    obj = await void_batch(db, current_user.tenant_id, id, current_user, data.reason)
+    return success_response(data=obj.model_dump(), message="Batch voided")

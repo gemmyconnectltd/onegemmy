@@ -3,7 +3,7 @@ from datetime import date, datetime
 from decimal import Decimal
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, computed_field
 
 from app.modules.sales.schemas.customer import CustomerRead
 from app.modules.sales.schemas.return_item import ReturnItemCreate, ReturnItemRead
@@ -51,3 +51,10 @@ class ReturnRead(BaseModel):
     items: list[ReturnItemRead] = []
     created_at: datetime | None = None
     updated_at: datetime | None = None
+    created_by: uuid.UUID | None = None
+    approved_by: uuid.UUID | None = None
+
+    @computed_field
+    @property
+    def self_approved(self) -> bool:
+        return bool(self.approved_by and self.approved_by == self.created_by)

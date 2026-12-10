@@ -8,5 +8,8 @@ set -e
 echo "Running database migrations..."
 uv run alembic upgrade head
 
+echo "Repairing existing data (idempotent)..."
+uv run python -m scripts.backfill_manufacturing_round2 || echo "Data repair reported a problem; the server starts anyway"
+
 echo "Starting server..."
 exec uv run uvicorn app.main:app --host 0.0.0.0 --port "${PORT:-8000}"

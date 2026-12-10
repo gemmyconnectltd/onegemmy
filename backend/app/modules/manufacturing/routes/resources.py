@@ -13,6 +13,7 @@ from app.modules.manufacturing.schemas import (
     MaterialIntakeCreate,
     MeterCreate,
     MeterReadingCreate,
+    MeterReadingPost,
     MeterReadingReview,
     MeterUpdate,
     SupplySourceCreate,
@@ -229,6 +230,13 @@ async def create_meter_reading(
     )
 
 
+@readings_router.post("/manufacturing/meter-readings")
+async def post_meter_reading(data: MeterReadingPost, db: DbSession, current_user: CurrentUser):
+    """The same rules as recording on the meter: no lower reading without a correction/rollover/replacement and a reason, no
+    duplicate meter + time, and a stated previous reading must match the last one."""
+    return await create_meter_reading(data.meter_id, MeterReadingCreate(**data.model_dump(exclude={"meter_id"})), db, current_user)
+
+
 @readings_router.get("/manufacturing/meter-readings/{id}")
 async def get_meter_reading(id: uuid.UUID, db: DbSession, current_user: CurrentUser):
     _require_tenant(current_user.tenant_id)
@@ -241,8 +249,9 @@ async def review_meter_reading(
     id: uuid.UUID, data: MeterReadingReview, db: DbSession, current_user: CurrentUser,
 ):
     _require_tenant(current_user.tenant_id)
+    from app.core.sod import is_owner_role as is_owner
     obj = await service.review_meter_reading(
-        db, current_user.tenant_id, id, data, current_user.id
+        db, current_user.tenant_id, id, data, current_user.id, is_owner(current_user)
     )
     return success_response(data=obj.model_dump(), message="Meter reading reviewed successfully")
 

@@ -25,7 +25,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.modules.tenants.feature_tree import BY_KEY, PART_DEPENDENCIES, chain, feature_for_path
 from app.modules.tenants.models import (
-    FeatureActivity, FeatureCohortMember, FeatureControl, FeatureFlag, FeatureTenantOverride, ModuleFeature,
+    FeatureActivity,
+    FeatureCohortMember,
+    FeatureControl,
+    FeatureFlag,
+    FeatureTenantOverride,
+    ModuleFeature,
 )
 
 STATUSES = ("active", "inactive", "coming_soon", "beta", "maintenance", "deprecated")

@@ -33,6 +33,8 @@ class OrderItem(UUIDPKMixin, Base):
     # Snapshotted from product/variant cost when the sale completes, so a later cost edit
     # doesn't retroactively change this line's historical COGS.
     cost_at_sale: Mapped[float | None] = mapped_column(Numeric(12, 2), nullable=True)
+    # The batch the seller picked by hand (None: released batches first-expiry-first-out). What was actually used is in batch allocations.
+    requested_batch_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
     # Tax snapshot, frozen when the line is priced. NULL on documents created before line-level VAT existed.
     tax_treatment: Mapped[str | None] = mapped_column(String(20), nullable=True)
     tax_code: Mapped[str | None] = mapped_column(String(30), nullable=True)

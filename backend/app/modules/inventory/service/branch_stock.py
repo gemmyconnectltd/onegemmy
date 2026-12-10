@@ -155,3 +155,15 @@ async def product_quantities(db: AsyncSession, user: Any, branch_id: uuid.UUID |
     for (product_id, _variant), qty in (await stock_in(db, user.tenant_id, warehouses)).items():
         out[product_id] = out.get(product_id, ZERO) + qty
     return out
+
+
+async def warehouse_branch(db: AsyncSession, tenant_id: uuid.UUID, warehouse_id: uuid.UUID | None) -> uuid.UUID | None:
+    """The branch whose books a stock change in this warehouse belongs to: the branch that owns it, or, for a shared warehouse, the
+    one branch that sells from it (None when several do, or no warehouse). Stock journals carry it so branch trial balances add up."""
+    if warehouse_id is None:
+        return None
+    from app.modules.inventory.service.branch_inventory import layout
+    lay = await layout(db, tenant_id)
+    if lay is None:
+        return None
+    return lay.owner.get(warehouse_id) or lay.serves.get(warehouse_id)

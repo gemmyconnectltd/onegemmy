@@ -38,6 +38,7 @@ async def list_products(db: DbSession, current_user: CurrentUser, page_params: P
                         per_branch: bool = Query(False, description="Also give each product's quantity and status in every branch the person may see"),
                         brand_id: uuid.UUID | None = None, supplier_id: uuid.UUID | None = None, unit_id: uuid.UUID | None = None,
                         kind: Literal["simple", "variants", "serials", "weight"] | None = None,
+                        item_type: str | None = Query(None, max_length=30, description="Finished good, raw material, packaging, returnable asset…"),
                         stock: Literal["in", "low", "out", "negative"] | None = Query(None, description="Stock in the branch being viewed (or the business)"),
                         price_min: float | None = Query(None, ge=0), price_max: float | None = Query(None, ge=0),
                         updated_from: date | None = None, updated_to: date | None = None,
@@ -45,6 +46,11 @@ async def list_products(db: DbSession, current_user: CurrentUser, page_params: P
     _require_tenant(current_user.tenant_id)
     sale_branch = await _sale_branch(db, current_user, active_branch) if for_sale else None
     more = await _more_filters(db, current_user, stock_branch or active_branch, brand_id, supplier_id, unit_id, kind, stock, price_min, price_max, updated_from, updated_to)
+    if item_type or for_sale:
+        from dataclasses import replace
+
+        from app.modules.inventory.repository.product import ProductFilters
+        more = replace(more or ProductFilters(), item_type=item_type or None, saleable_only=for_sale)
     items = await service.list_products(db, current_user.tenant_id, page_params.offset, page_params.limit, search, is_active, period, category_id, vat,
                                         sale_branch, more)
     await _scope_stock(db, current_user, items, active_branch, for_sale)

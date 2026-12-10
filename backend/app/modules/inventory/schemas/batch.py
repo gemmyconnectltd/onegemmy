@@ -17,6 +17,10 @@ class BatchCreate(BaseModel):
     notes: str | None = None
 
 
+class BatchVoid(BaseModel):
+    reason: str
+
+
 class BatchUpdate(BaseModel):
     quantity_remaining: float | None = None
     expiry_date: date | None = None
@@ -44,3 +48,7 @@ class BatchRead(BaseModel):
     supplier_name: str | None = None
     days_to_expiry: int | None = None
     created_at: datetime | None = None
+    status: str = "released"
+    source: str | None = None
+    qty_on_hold: float = 0
+    in_use: bool = False  # has movements, sales or quality records: can be voided, never deleted

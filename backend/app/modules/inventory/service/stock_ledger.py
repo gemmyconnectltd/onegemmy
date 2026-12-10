@@ -171,16 +171,51 @@ def _pick_warehouse(session: Session, tenant_id: uuid.UUID, reason: stock_contex
     return chosen, [r[0] for r in rows if r[0] != chosen and (r[1] is None or r[1] == owner)]
 
 
+def _default_place_sync(session: Session, tenant_id: uuid.UUID) -> tuple[uuid.UUID, dict[Key, Decimal]] | None:
+    """A manufacturer's stock movements are always recorded, warehouses switched on or not: the first stock change of a manufacturer with
+    no warehouse opens one shared default warehouse (no branch owns it, so every branch keeps selling from it) holding what the books
+    say it has. A business that doesn't manufacture is left exactly as it was."""
+    from app.modules.manufacturing.models.sku_profile import ManufacturingSkuProfile
+    if session.execute(select(ManufacturingSkuProfile.id).where(ManufacturingSkuProfile.tenant_id == tenant_id).limit(1)).first() is None:
+        return None
+    if session.execute(select(Warehouse.id).where(Warehouse.tenant_id == tenant_id).limit(1)).first() is not None:
+        return None
+    warehouse = Warehouse(id=uuid.uuid4(), tenant_id=tenant_id, code="MAIN", name="Main warehouse", branch_id=None, is_default=True, is_active=True)
+    session.add(warehouse)
+    note = "Stock on hand when movement recording started"
+    opening: dict[Key, Decimal] = {}
+    for product_id, stock in session.execute(select(Product.id, Product.stock).where(Product.tenant_id == tenant_id, Product.stock != 0)).all():
+        session.add(_movement(tenant_id, warehouse.id, product_id, None, _dec(stock), "opening", note=note))
+        opening[(product_id, None)] = _dec(stock)
+    for product_id, variant_id, stock in session.execute(
+            select(ProductVariant.product_id, ProductVariant.id, ProductVariant.stock).join(Product, Product.id == ProductVariant.product_id)
+            .where(Product.tenant_id == tenant_id, ProductVariant.stock != 0)).all():
+        session.add(_movement(tenant_id, warehouse.id, product_id, variant_id, _dec(stock), "opening", note=note))
+        opening[(product_id, variant_id)] = _dec(stock)
+    return warehouse.id, opening
+
+
 def record_changes(session: Session, flush_context, instances) -> None:
     changes = _pending_changes(session)
     if not changes:
         return
+    opened: dict[uuid.UUID, uuid.UUID] = {}
+    opening_balances: dict[tuple[uuid.UUID, Key], Decimal] = {}
+    for tenant_id in {tenant for _, tenant, _ in changes}:
+        if (made := _default_place_sync(session, tenant_id)) is not None:
+            opened[tenant_id] = made[0]
+            opening_balances.update({(made[0], key): qty for key, qty in made[1].items()})
     reason = stock_context.current_reason.get()
+    if reason is not None and reason.movement_type == "transit_loss":
+        # Stock lost between two warehouses was already out of the source and never reached the destination: no warehouse changes.
+        stock_context.current_reason.set(None)
+        return
     # A product or variant created with stock starts with an opening balance, not "goods received" with no document behind it.
     created = {(o.id, None) if isinstance(o, Product) else (o.product_id, o.id) for o in session.new if isinstance(o, (Product, ProductVariant))}
-    pending: dict[tuple[uuid.UUID, Key], Decimal] = defaultdict(lambda: ZERO)  # taken out earlier in this same flush
+    pending: dict[tuple[uuid.UUID, Key], Decimal] = defaultdict(lambda: ZERO)  # taken out (or opened) earlier in this same flush
+    pending.update(opening_balances)
     for key, tenant_id, delta in changes:
-        chosen, others = _pick_warehouse(session, tenant_id, reason)
+        chosen, others = (opened[tenant_id], []) if tenant_id in opened else _pick_warehouse(session, tenant_id, reason)
         if chosen is None:
             continue  # this business does not use warehouses
         mtype = reason.movement_type if reason else ("opening" if key in created and delta > 0 else "receipt" if delta > 0 else "adjustment")

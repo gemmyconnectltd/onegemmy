@@ -18,7 +18,8 @@ from app.modules.sales.models.order import Order
 
 router = APIRouter(prefix="/tenants/approvals", tags=["Approvals"])
 
-CREATE_NEEDS = {"price_change": ("items:update", "pricing:update"), "stock_adjustment": ("items:update", "stock:update", "stock:create")}
+CREATE_NEEDS = {"price_change": ("items:update", "pricing:update"), "stock_adjustment": ("items:update", "stock:update", "stock:create"),
+                "price_override": ("orders:create", "pos:create")}
 
 
 def _tenant(user):
@@ -27,13 +28,18 @@ def _tenant(user):
 
 
 class NewRequest(BaseModel):
-    kind: Literal["price_change", "stock_adjustment"]
-    subject_id: uuid.UUID  # the product
+    kind: Literal["price_change", "stock_adjustment", "price_override"]
+    subject_id: uuid.UUID | None = None  # the product (a price override names its products in `lines`)
     variant_id: uuid.UUID | None = None
     branch_id: uuid.UUID | None = None
     new_price: float | None = Field(None, ge=0)
     new_stock: float | None = Field(None, ge=0)
     reason: str = Field(min_length=5, max_length=1000)
+    # Stock adjustments: proof (count sheet, photo, delivery note) and whether this is an opening balance (booked against equity).
+    evidence_url: str | None = Field(None, max_length=500)
+    opening_balance: bool = False
+    # Price override: [{"product_id", "variant_id", "price"}] — the prices a sale may use below the price list once approved.
+    lines: list[dict] | None = None
 
 
 class Decision(BaseModel):
@@ -129,6 +135,10 @@ async def create(data: NewRequest, db: DbSession, user: CurrentUser):
     if not (user.is_superuser or set(CREATE_NEEDS[data.kind]) & set(user.permissions_names)):
         raise ForbiddenError("You can only ask for changes to things you may edit yourself")
     payload = {"variant_id": str(data.variant_id) if data.variant_id else None, "new_price": data.new_price, "new_stock": data.new_stock}
+    if data.kind == "stock_adjustment":
+        payload |= {"evidence_url": data.evidence_url, "opening_balance": data.opening_balance}
+    if data.kind == "price_override":
+        payload = {"lines": data.lines or []}
     request = await service.create_request(db, user, kind=data.kind, subject_id=data.subject_id, branch_id=data.branch_id, reason=data.reason, payload=payload)
     return success_response(data=service.to_dict(request), message="Request sent", status_code=201)
 

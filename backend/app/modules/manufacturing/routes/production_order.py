@@ -8,12 +8,21 @@ from app.core.pagination import PageQuery
 from app.core.response import paginated_response, success_response
 from app.modules.manufacturing import service
 from app.modules.manufacturing.schemas import ProductionOrderCreate, ProductionOrderUpdate
+from app.modules.manufacturing.schemas.production_order import (
+    ProductionAction,
+    ProductionCompletion,
+)
+
+# Who may move a work order along: the people planning and running it, while approving, reconciling and closing are supervisor decisions.
+LIFECYCLE = {"submit": "update", "start": "update", "complete": "update", "cancel": "update",
+             "approve": "approve", "reconcile": "approve", "close": "approve"}
 
 
 async def production_access(request: Request, db: DbSession, current_user: CurrentUser, branch: ActiveBranchId):
     action = {"GET": "read", "POST": "create", "PATCH": "update", "DELETE": "delete"}[request.method]
-    if request.url.path.endswith("/complete"):
-        action = "approve"
+    step = request.url.path.rstrip("/").rsplit("/", 1)[-1]
+    if request.method == "POST" and step in LIFECYCLE:
+        action = LIFECYCLE[step]
     if request.method == "PATCH" and "branch_id" in (await request.json()):
         from app.modules.accounting.service.workspace import resolve_branch
         target = (await request.json())["branch_id"]
@@ -50,7 +59,7 @@ async def create_production_order(data: ProductionOrderCreate, db: DbSession, cu
     _require_tenant(current_user.tenant_id)
     from app.modules.accounting.service.workspace import resolve_branch
     branch = await resolve_branch(db, current_user, data.branch_id, branch)
-    obj = await service.create_production_order(db, current_user.tenant_id, data, branch)
+    obj = await service.create_production_order(db, current_user.tenant_id, data, branch, actor_id=current_user.id)
     return success_response(data=obj.model_dump(), message="Production order created successfully", status_code=201)
 
 
@@ -68,11 +77,53 @@ async def update_production_order(id: uuid.UUID, data: ProductionOrderUpdate, db
     return success_response(data=obj.model_dump(), message="Production order updated successfully")
 
 
-@router.post("/manufacturing/orders/{id}/complete")
-async def complete_production_order(id: uuid.UUID, db: DbSession, current_user: CurrentUser):
+@router.post("/manufacturing/orders/{id}/submit")
+async def submit_production_order(id: uuid.UUID, db: DbSession, current_user: CurrentUser):
     _require_tenant(current_user.tenant_id)
-    obj = await service.complete_production_order(db, current_user.tenant_id, id)
-    return success_response(data=obj.model_dump(), message="Production order completed and stock updated", status_code=200)
+    obj = await service.submit_production_order(db, current_user.tenant_id, id, current_user.id)
+    return success_response(data=obj.model_dump(), message="Work order submitted for approval")
+
+
+@router.post("/manufacturing/orders/{id}/approve")
+async def approve_production_order(id: uuid.UUID, db: DbSession, current_user: CurrentUser):
+    _require_tenant(current_user.tenant_id)
+    obj = await service.approve_production_order(db, current_user.tenant_id, id, current_user)
+    return success_response(data=obj.model_dump(), message="Work order approved and materials reserved")
+
+
+@router.post("/manufacturing/orders/{id}/start")
+async def start_production_order(id: uuid.UUID, db: DbSession, current_user: CurrentUser):
+    _require_tenant(current_user.tenant_id)
+    obj = await service.start_production_order(db, current_user.tenant_id, id, current_user.id)
+    return success_response(data=obj.model_dump(), message="Production started")
+
+
+@router.post("/manufacturing/orders/{id}/complete")
+async def complete_production_order(id: uuid.UUID, db: DbSession, current_user: CurrentUser, data: ProductionCompletion | None = None):
+    _require_tenant(current_user.tenant_id)
+    obj = await service.complete_production_order(db, current_user.tenant_id, id, data, current_user)
+    return success_response(data=obj.model_dump(), message="Production completed; output is waiting for quality release", status_code=200)
+
+
+@router.post("/manufacturing/orders/{id}/reconcile")
+async def reconcile_production_order(id: uuid.UUID, db: DbSession, current_user: CurrentUser, data: ProductionAction | None = None):
+    _require_tenant(current_user.tenant_id)
+    obj = await service.reconcile_production_order(db, current_user.tenant_id, id, current_user, data.reason if data else None)
+    return success_response(data=obj.model_dump(), message="Work order reconciled")
+
+
+@router.post("/manufacturing/orders/{id}/close")
+async def close_production_order(id: uuid.UUID, db: DbSession, current_user: CurrentUser):
+    _require_tenant(current_user.tenant_id)
+    obj = await service.close_production_order(db, current_user.tenant_id, id, current_user.id)
+    return success_response(data=obj.model_dump(), message="Work order closed")
+
+
+@router.post("/manufacturing/orders/{id}/cancel")
+async def cancel_production_order(id: uuid.UUID, db: DbSession, current_user: CurrentUser, data: ProductionAction | None = None):
+    _require_tenant(current_user.tenant_id)
+    obj = await service.cancel_production_order(db, current_user.tenant_id, id, current_user.id, data.reason if data else None)
+    return success_response(data=obj.model_dump(), message="Work order cancelled")
 
 
 @router.delete("/manufacturing/orders/{id}")

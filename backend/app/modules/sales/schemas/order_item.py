@@ -14,6 +14,8 @@ class OrderItemCreate(BaseModel):
     quantity: float = Field(default=1, gt=0, allow_inf_nan=False)
     discount: float = Field(default=0, ge=0, allow_inf_nan=False)
     serial_ids: list[uuid.UUID] | None = None
+    # A batch picked by hand; otherwise released batches are used first-expiry-first-out.
+    batch_id: uuid.UUID | None = None
 
     @model_validator(mode="after")
     def compute_line_total(self):
@@ -38,6 +40,7 @@ class OrderItemRead(BaseModel):
     unit_price: float
     quantity: float
     discount: float
+    requested_batch_id: uuid.UUID | None = None
     unit: str | None = None  # the product's unit ("Pcs"), filled in for single-order reads (printed documents)
     line_total: float
     cost_at_sale: float | None = None

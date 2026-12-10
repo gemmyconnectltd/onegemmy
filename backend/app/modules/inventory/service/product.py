@@ -116,9 +116,60 @@ def _product_with_sku(tenant_id: uuid.UUID, payload: dict[str, object], number: 
     return Product(id=uuid.uuid4(), tenant_id=tenant_id, **payload)
 
 
+NO_TYPED_STOCK = ("A manufacturing business can't type stock in. Stock comes in through production and quality release, goods received, "
+                  "or an approved stock adjustment (reason, evidence and a second person's approval).")
+
+
+async def refuse_typed_stock(db: AsyncSession, tenant_id: uuid.UUID, quantity) -> None:
+    """For a manufacturer, stock never appears from a form: no opening stock on a new product, no direct restock or adjustment."""
+    from app.core.sod import is_manufacturer
+    if quantity is not None and Decimal(str(quantity)) != 0 and await is_manufacturer(db, tenant_id):
+        raise ValidationError(NO_TYPED_STOCK)
+
+
+FG_NOT_TRACKED = ("Finished goods of a manufacturing business can't be received or restocked as sellable stock. Produce them on a work order, "
+                  "or switch on batch tracking in the product's SKU profile so received units wait for quality inspection.")
+ADJUST_THROUGH_APPROVAL = ("A manufacturing business adjusts stock through an approval request (reason, evidence and a second person's "
+                           "approval), not directly.")
+
+
+async def stock_in_route(db: AsyncSession, tenant_id: uuid.UUID, product: Product, variant_id: uuid.UUID | None, mode: str) -> str:
+    """How stock arriving by hand (warehouse Receive, product Restock) may enter, enforced for every caller:
+    'stock' — straight into sellable stock; 'inspect' — a batch-tracked finished good: into a batch pending inspection.
+    Raises when it may not enter at all (an untracked finished good of a manufacturer, or a direct adjustment by one)."""
+    from app.core.sod import is_manufacturer
+    from app.modules.manufacturing.service.batches import is_tracked
+    if variant_id is None and await is_tracked(db, tenant_id, product.id):
+        if mode == "adjust":
+            raise ValidationError(ADJUST_THROUGH_APPROVAL)
+        return "inspect"
+    if not await is_manufacturer(db, tenant_id):
+        return "stock"
+    if mode == "adjust":
+        raise ValidationError(ADJUST_THROUGH_APPROVAL)
+    if (product.item_type or "finished_good") == "finished_good":
+        raise ValidationError(FG_NOT_TRACKED)
+    return "stock"
+
+
+async def reclassify_item_type(db: AsyncSession, product: Product, old_type: str | None, actor: User | None) -> None:
+    """Moving an item between raw/packaging and the other stock types moves its stock value between the two inventory accounts, as a new
+    journal (nothing posted is edited)."""
+    from app.modules.accounting.service.transaction import inventory_account, post_journal
+    before, after = inventory_account(old_type), inventory_account(product.item_type)
+    value = (Decimal(str(product.stock or 0)) * Decimal(str(product.cost or 0))).quantize(Decimal("0.01"))
+    if before == after or value <= 0:
+        return
+    await post_journal(db, product.tenant_id, actor.id if actor else None, type="adjustment",
+                       description=f"{product.name}: stock reclassified ({old_type} → {product.item_type})",
+                       client_reference=f"reclass:{uuid.uuid4().hex}",
+                       lines=[(after[0], after[1], "debit", value, after[1]), (before[0], before[1], "credit", value, before[1])])
+
+
 async def create_product(db: AsyncSession, tenant_id: uuid.UUID, data: ProductCreate, actor: User | None = None) -> ProductRead:
     from app.modules.tenants import service
 
+    await refuse_typed_stock(db, tenant_id, data.stock)
     await service.enforce_limit(db, tenant_id, "max_products", await count_products(db, tenant_id), noun="product")
     payload = data.model_dump()
     if not payload.get("image_url"):
@@ -140,6 +191,8 @@ async def bulk_create_products(db: AsyncSession, tenant_id: uuid.UUID, data: Pro
     # The plan's product limit applies to imports exactly as to adding one product: the whole batch must fit.
     if data.items:
         await tenant_service.enforce_limit(db, tenant_id, "max_products", await count_products(db, tenant_id) + len(data.items) - 1, noun="product")
+    if any(getattr(item, "stock", 0) for item in data.items):
+        await refuse_typed_stock(db, tenant_id, 1)
     default_image = default_product_image(await _tenant_industry(db, tenant_id))
     created = 0
     errors: list[str] = []
@@ -198,9 +251,15 @@ async def update_product(db: AsyncSession, tenant_id: uuid.UUID, id: uuid.UUID, 
     if "sku" in updates and not updates["sku"]:
         updates["sku"] = obj.sku or f"PRD-{await _last_sku_number(db, tenant_id) + 1:05d}"
     _apply_vat_classification(obj, updates, actor)
+    if "stock" in updates and updates["stock"] is not None and Decimal(str(updates["stock"])) != Decimal(str(obj.stock or 0)):
+        await refuse_typed_stock(db, tenant_id, Decimal(str(updates["stock"])) - Decimal(str(obj.stock or 0)))
+    if updates.get("item_type") is None:
+        updates.pop("item_type", None)
     before = {field: getattr(obj, field) for field in updates}
     for field, value in updates.items():
         setattr(obj, field, value)
+    if "item_type" in updates and before["item_type"] != obj.item_type:
+        await reclassify_item_type(db, obj, before["item_type"], actor)
     obj = await ProductRepository(db).save(obj)
     await record_product_change(db, obj, "product.updated", before, updates, actor)
     await db.commit()
@@ -249,15 +308,19 @@ async def delete_product_image(db: AsyncSession, tenant_id: uuid.UUID, id: uuid.
 
 async def post_stock_value_change(
     db: AsyncSession, tenant_id: uuid.UUID, actor: User | None, name: str, quantity_change: Decimal, unit_cost, reason: str | None,
+    item_type: str | None = None, opening_balance: bool = False, warehouse_id: uuid.UUID | None = None,
 ) -> None:
     """A manual stock count or restock changes what the business owns, so the ledger moves with the quantity:
-    stock found debits Inventory, stock lost credits it, against Inventory Adjustment, at the item's cost."""
+    stock found debits Inventory, stock lost credits it, against Inventory Adjustment (a count) or Opening Balance Equity (a restock
+    without a purchase order), at the item's cost."""
     from app.modules.accounting.service.transaction import create_stock_adjustment_transaction
+    from app.modules.inventory.service.branch_stock import warehouse_branch
     value = (quantity_change * Decimal(str(unit_cost or 0))).quantize(Decimal("0.01"))
     await create_stock_adjustment_transaction(
         db, tenant_id, actor.id if actor else None, value,
         f"Stock {'increase' if quantity_change > 0 else 'decrease'}: {name}" + (f" ({reason})" if reason else ""),
-        f"stk:{uuid.uuid4().hex}")
+        f"stk:{uuid.uuid4().hex}", branch_id=await warehouse_branch(db, tenant_id, warehouse_id), item_type=item_type,
+        opening_balance=opening_balance)
 
 
 async def stock_target(db: AsyncSession, tenant_id: uuid.UUID, branch_id: uuid.UUID | None, key: tuple[uuid.UUID, uuid.UUID | None],
@@ -291,7 +354,12 @@ async def stock_target(db: AsyncSession, tenant_id: uuid.UUID, branch_id: uuid.U
         if place is None or not place.is_active:
             raise ValidationError("Choose an active warehouse")
         mine = restricted_branches(actor) if actor is not None else None
-        if (branch_id is not None and place.branch_id != branch_id) or (mine is not None and place.branch_id not in set(mine)):
+        if place.branch_id is None:
+            # The shared warehouse a branch sells from (it has none of its own) is that branch's stock to restock or count.
+            serving = await warehouses_for_branches(db, tenant_id, [branch_id] if branch_id is not None else (mine or [])) or set()
+            if (branch_id is not None or mine is not None) and place.id not in serving:
+                raise ForbiddenError("That shared warehouse doesn't serve your branch. Choose your branch's own warehouse.")
+        elif (branch_id is not None and place.branch_id != branch_id) or (mine is not None and place.branch_id not in set(mine)):
             raise ForbiddenError("That warehouse belongs to another branch. You can only change your own branch's stock.")
         before = (await stock_in(db, tenant_id, {place.id})).get(key, Decimal(0))
         after = qty if mode == "adjust" else before + qty
@@ -338,10 +406,20 @@ async def restock_product(db: AsyncSession, tenant_id: uuid.UUID, id: uuid.UUID,
     if obj is None:
         raise NotFoundError("Product not found")
     held, after, total, place = await stock_target(db, tenant_id, branch_id, (obj.id, None), data.mode, data.qty, obj.stock, data.warehouse_id, actor)
+    if after != held and await stock_in_route(db, tenant_id, obj, None, data.mode) == "inspect":
+        from app.modules.manufacturing.service.batches import receive_for_inspection
+        batch = await receive_for_inspection(db, tenant_id, obj, after - held, actor.id if actor else None, source="restock",
+                                             contra=("3050", "Opening Balance Equity"), reason=data.reason or "Restocked by hand",
+                                             reference=f"rstk:{uuid.uuid4().hex}", branch_id=branch_id)
+        await record_product_change(db, obj, "product.restocked", {"stock": held}, {"stock": held}, actor, reason=data.reason, notes=data.notes,
+                                    pending_batch=batch.batch_number, pending_quantity=str(after - held), **(await _where(db, place)))
+        await db.commit()
+        return ProductRead.model_validate(await ProductRepository(db).get_by_id_for_tenant(tenant_id, id))
     set_reason("adjustment" if data.mode == "adjust" else "receipt", reference_type="product", reference_id=obj.id, warehouse_id=place)
     obj.stock = total
     obj = await ProductRepository(db).save(obj)
-    await post_stock_value_change(db, tenant_id, actor, obj.name, after - held, obj.cost, data.reason)
+    await post_stock_value_change(db, tenant_id, actor, obj.name, after - held, obj.cost, data.reason, obj.item_type,
+                                  opening_balance=data.mode != "adjust", warehouse_id=place)
     await record_product_change(db, obj, "product.adjusted" if data.mode == "adjust" else "product.restocked", {"stock": held}, {"stock": after}, actor,
                                 reason=data.reason, notes=data.notes, **(await _where(db, place)))
     await db.commit()

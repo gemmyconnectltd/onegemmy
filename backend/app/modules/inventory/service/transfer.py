@@ -1,5 +1,6 @@
 import uuid
 from datetime import UTC, datetime
+from decimal import Decimal
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -137,8 +138,9 @@ async def _ledger(db: AsyncSession, tenant_id: uuid.UUID, obj: StockTransfer, us
                            reference_number=obj.transfer_number, user_id=user_id)
         obj.dispatched_at = datetime.now(UTC)
     if receive:
-        await move_between(db, tenant_id, items, source=None, destination=obj.to_warehouse_id, reference_type="transfer", reference_id=obj.id,
-                           reference_number=obj.transfer_number, user_id=user_id)
+        arrived = [(p, v, n, i.received_qty if i.received_qty is not None else q) for (p, v, n, q), i in zip(items, [i for i in obj.items if i.product_id], strict=True)]
+        await move_between(db, tenant_id, [a for a in arrived if Decimal(str(a[3])) > 0], source=None, destination=obj.to_warehouse_id,
+                           reference_type="transfer", reference_id=obj.id, reference_number=obj.transfer_number, user_id=user_id)
 
 
 async def _validate_transfer_item(db: AsyncSession, tenant_id: uuid.UUID, product_id, variant_id) -> None:
@@ -168,6 +170,10 @@ async def update_transfer(
     if data.status is not None:
         if data.status not in ("pending", "in_transit", "completed", "cancelled"):
             raise ValidationError("Invalid transfer status")
+        if data.status == "completed":
+            _set_received(obj, data)
+        elif data.received:
+            raise ValidationError("Received quantities are recorded when the transfer is received")
         by_warehouse = bool(obj.from_warehouse_id and obj.to_warehouse_id)
         if by_warehouse and data.status != obj.status:
             if data.status == "in_transit" and obj.status == "pending":
@@ -180,6 +186,7 @@ async def update_transfer(
                 raise ValidationError("A transfer cannot go back to pending once it has moved")
         if data.status == "completed" and obj.status != "completed":
             await _apply_stock_movement(db, tenant_id, obj)
+            await _reconcile_received(db, tenant_id, obj, user_id, data, by_warehouse)
             from app.modules.approvals.models import ApprovalRequest
             from app.modules.approvals.service import mark_executed
             approved = (await db.execute(select(ApprovalRequest).where(ApprovalRequest.tenant_id == tenant_id, ApprovalRequest.kind == "stock_transfer",
@@ -199,6 +206,47 @@ async def update_transfer(
     obj = await TransferRepository(db).save(obj)
     await db.commit()
     return await _transfer_to_read(await TransferRepository(db).get_by_id_for_tenant(tenant_id, id))
+
+
+def _set_received(obj: StockTransfer, data: StockTransferUpdate) -> None:
+    """Sent vs received: every line's received quantity (all of it when not given). Any difference needs a reason."""
+    given = {line.item_id: line.received_qty for line in (data.received or [])}
+    if set(given) - {i.id for i in obj.items}:
+        raise ValidationError("A received line doesn't belong to this transfer")
+    short = False
+    for item in obj.items:
+        qty = Decimal(str(given.get(item.id, item.quantity)))
+        if qty < 0 or qty > Decimal(str(item.quantity)):
+            raise ValidationError(f"Received quantity of '{item.product_name}' must be between 0 and {float(item.quantity):g}")
+        item.received_qty = qty
+        if qty < Decimal(str(item.quantity)):
+            short = True
+            item.discrepancy_reason = (data.discrepancy_reason or "").strip()[:500] or None
+    if short and not (data.discrepancy_reason or "").strip():
+        raise ValidationError("Less arrived than was sent: give the reason for the difference")
+
+
+async def _reconcile_received(db: AsyncSession, tenant_id: uuid.UUID, obj: StockTransfer, user_id, data: StockTransferUpdate, by_warehouse: bool) -> None:
+    """What was sent but never arrived leaves the books: the business's stock goes down by the shortfall (it was in transit, in no
+    warehouse) and its value is written off, once per transfer, with the documented reason."""
+    from app.core.stock_context import set_reason
+    from app.modules.accounting.service.transaction import create_stock_adjustment_transaction
+    loss = Decimal(0)
+    for item in obj.items:
+        missing = Decimal(str(item.quantity)) - Decimal(str(item.received_qty if item.received_qty is not None else item.quantity))
+        if missing <= 0 or item.product_id is None:
+            continue
+        target = await db.get(ProductVariant, item.variant_id) if item.variant_id else await db.get(Product, item.product_id)
+        product = await db.get(Product, item.product_id)
+        await db.flush()
+        set_reason("transit_loss" if by_warehouse else "adjustment", reference_type="transfer", reference_id=obj.id,
+                   reference_number=obj.transfer_number, note=f"Not received: {item.discrepancy_reason}"[:200])
+        target.stock = Decimal(str(target.stock)) - missing
+        await db.flush()
+        loss += missing * Decimal(str((getattr(target, "cost", None) or product.cost) or 0))
+    if loss > 0:
+        await create_stock_adjustment_transaction(db, tenant_id, user_id, -loss.quantize(Decimal("0.01")),
+                                                  f"Transfer {obj.transfer_number}: not received ({data.discrepancy_reason})"[:500], f"trf-loss:{obj.id}")
 
 
 async def delete_transfer(db: AsyncSession, tenant_id: uuid.UUID, id: uuid.UUID) -> None:

@@ -1,6 +1,14 @@
 from app.modules.tenants.models.branch import Branch
 from app.modules.tenants.models.department import Department
-from app.modules.tenants.models.feature import FeatureActivity, FeatureCohortMember, FeatureControl, FeatureFlag, FeatureTenantOverride, ModuleFeature, TenantFeatureRestriction
+from app.modules.tenants.models.feature import (
+    FeatureActivity,
+    FeatureCohortMember,
+    FeatureControl,
+    FeatureFlag,
+    FeatureTenantOverride,
+    ModuleFeature,
+    TenantFeatureRestriction,
+)
 from app.modules.tenants.models.mixins import TenantScopedMixin
 from app.modules.tenants.models.permission import Permission, role_permissions
 from app.modules.tenants.models.role import Role
