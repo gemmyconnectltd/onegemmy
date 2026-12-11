@@ -29,7 +29,7 @@ def upgrade() -> None:
     for resource, action, description in NEW:
         op.execute(sa.text("""
             INSERT INTO permissions (id, name, resource, action, description, created_at, updated_at)
-            SELECT gen_random_uuid(), :name, :resource, :action, :description, now(), now()
+            SELECT md5(random()::text || clock_timestamp()::text || :name)::uuid, :name, :resource, :action, :description, now(), now()
             WHERE NOT EXISTS (SELECT 1 FROM permissions WHERE name = :name)
         """).bindparams(name=f"{resource}:{action}", resource=resource, action=action, description=description))
     op.execute(sa.text("""
