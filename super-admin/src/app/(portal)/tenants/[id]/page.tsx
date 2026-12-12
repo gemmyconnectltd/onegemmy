@@ -31,6 +31,7 @@ import FeaturesPanel from "./FeaturesPanel";
 import UserFeatureAccess from "./UserFeatureAccess";
 import InviteBusinessUser from "./InviteBusinessUser";
 import { TransferOwnershipDrawer } from "./TransferOwnership";
+import { SalespersonSettings, salespersonSummary } from "./SalespersonSettings";
 import { RolesManager } from "./RolesManager";
 import { Button } from "@/components/ui/Button";
 import { BusinessShell, SubTabs } from "@/components/business/BusinessShell";
@@ -218,6 +219,16 @@ function TenantDetailPageInner() {
     });
   };
 
+  const [salespersonOpen, setSalespersonOpen] = useState(false);
+  const saveSalesperson = (data: { pos_salesperson_picker: boolean; pos_salesperson_rules: NonNullable<typeof tenant>["pos_salesperson_rules"] }) => {
+    if (!tenant) return;
+    setNotice(null);
+    updateTenant.mutate({ id, data }, {
+      onSuccess: () => { setSalespersonOpen(false); setNotice({ kind: "success", text: `POS salesperson settings saved for ${tenant.name}.` }); },
+      onError: () => setNotice({ kind: "error", text: "The POS salesperson settings could not be saved. Try again." }),
+    });
+  };
+
   const toggleSalespersonPicker = () => {
     if (!tenant) return;
     const next = !tenant.pos_salesperson_picker;
@@ -355,7 +366,9 @@ function TenantDetailPageInner() {
       </div>
       <div className="flex items-center gap-2 rounded-xl border border-border bg-surface px-3 py-2" title="At the POS, the owner and people with the &quot;Choose the salesperson&quot; permission can credit a sale to another salesperson">
         <Toggle checked={tenant.pos_salesperson_picker ?? false} onChange={toggleSalespersonPicker} disabled={updateTenant.isPending} size="sm" label={tenant.pos_salesperson_picker ? `Switch off choosing the salesperson for ${tenant.name}` : `Switch on choosing the salesperson for ${tenant.name}`} />
-        <span className="text-sm font-medium text-foreground">POS salesperson {tenant.pos_salesperson_picker ? "on" : "off"}</span>
+        <span className="text-sm font-medium text-foreground">POS salesperson {salespersonSummary(tenant).toLowerCase()}</span>
+        <button type="button" onClick={() => setSalespersonOpen(true)} className="text-[12px] font-medium text-accent hover:underline focus-visible:outline-2 focus-visible:outline-accent">Settings</button>
+        {salespersonOpen && <SalespersonSettings tenant={tenant} open onClose={() => setSalespersonOpen(false)} saving={updateTenant.isPending} onSave={saveSalesperson} />}
       </div>
       <div className="flex items-center gap-2 rounded-xl border border-border bg-surface px-3 py-2" title="Whether the business owner may switch branch prices on and off themselves in Business Settings">
         <Toggle checked={tenant.branch_pricing_self_service ?? true} onChange={toggleBranchPricingSelfService} disabled={updateTenant.isPending} size="sm" label={(tenant.branch_pricing_self_service ?? true) ? `Stop ${tenant.name} managing branch prices` : `Allow ${tenant.name} to manage branch prices`} />

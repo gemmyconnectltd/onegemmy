@@ -147,7 +147,7 @@ async def test_sales_team_lists_active_people_for_the_picker_without_user_admin_
     try:
         async with client(ann) as c:
             names = [m["name"] for m in (await c.get(f"{API}/sales/team")).json()["data"]]
-            assert names == ["Ann"]  # a member never sees the owner (or anyone above them)
+            assert names == ["Ann", "Owner"]  # a member sees the owner, but no one else above them
         tenant.approval_rules = {"own_sales_only": True}
         await db.flush()
         async with client(ann) as c:

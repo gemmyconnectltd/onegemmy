@@ -314,9 +314,9 @@ export default function POSPage() {
 
   // Returnable containers (a manufacturer's returnable SKUs): empties handed back now (they wait for inspection) and the deposit taken.
   const isMaker = useMyEntitlements().data?.features?.manufacturer === true;
-  // Who is selling: Pesaa switches the picker on per business (admin portal); owners and people with "Choose the salesperson"
-  // (pos:assign_salesperson) may credit the sale to someone else. The server checks the same rule.
-  const canPickSeller = useMyEntitlements().data?.features?.pos_salesperson_picker === true && hasPermission("pos:assign_salesperson");
+  // Who is selling: Pesaa switches the picker on per business and sets who may pick (admin portal). The server answers for this
+  // person (entitlements) and lists only the people they may credit; it checks the same rules on every sale.
+  const canPickSeller = useMyEntitlements().data?.features?.pos_salesperson_picker === true;
   const team = useSalesTeam({ enabled: canPickSeller });
   const [salespersonId, setSalespersonId] = useState("");
   const skuProfiles = useSkuProfiles(1, 500, true, { enabled: isMaker });

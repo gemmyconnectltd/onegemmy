@@ -106,6 +106,9 @@ class Tenant(UUIDPKMixin, TimestampMixin, Base):
     # Pesaa switches this on, in the admin portal, for a business that asks for it: its POS may credit a sale to another salesperson
     # (the picker on the till). Off for every other business; who may use it is the permission pos:assign_salesperson (owners always).
     pos_salesperson_picker: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, server_default=false())
+    # How the picker works for this business, set by Pesaa in the admin portal (schemas.tenant.SalespersonRules): who may choose the
+    # salesperson, who appears in the list and which levels may be credited. Empty = the defaults.
+    pos_salesperson_rules: Mapped[dict] = mapped_column(JSONB, nullable=False, default=dict, server_default="{}")
 
     # Per-tenant feature overrides, e.g. {"hr": false, "pos": true}.
     # Effective value = catalog default merged with these overrides.

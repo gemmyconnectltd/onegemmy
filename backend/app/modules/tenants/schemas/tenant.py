@@ -25,6 +25,30 @@ class TimezoneModel(TrimmedModel):
         return value
 
 
+# Levels in a business, top first (sales.service.order.seniority): 0 owner, 1 administrator / general manager, 2 branch manager,
+# 3 other managers, 4 supervisor, 5 everyone else.
+SALESPERSON_LEVELS = (0, 1, 2, 3, 4, 5)
+
+
+class SalespersonRules(BaseModel):
+    """How the POS salesperson picker works for one business. Set by Pesaa in the admin portal; the server enforces it.
+    - who_picks: who may credit a sale to someone else: "owner" only, "managers" (the owner, administrators and every manager
+      level), or "permission" (the owner plus anyone given "Choose the salesperson", pos:assign_salesperson).
+    - listed: whom they see: "everyone", "owner_and_below" (the owner plus people at their level or below) or "below" (their own
+      level and below only). The owner always sees everyone.
+    - creditable_levels: only people at these levels may be credited with a sale. Whoever rings up the sale always may."""
+    model_config = ConfigDict(extra="forbid")
+
+    who_picks: Literal["owner", "managers", "permission"] = "permission"
+    listed: Literal["everyone", "owner_and_below", "below"] = "owner_and_below"
+    creditable_levels: list[Annotated[int, Field(ge=0, le=5)]] = Field(default_factory=lambda: list(SALESPERSON_LEVELS))
+
+    @field_validator("creditable_levels")
+    @classmethod
+    def _unique_sorted(cls, value: list[int]) -> list[int]:
+        return sorted(set(value))
+
+
 class TenantCreate(TimezoneModel):
     name: str = Field(min_length=1, max_length=255)
     slug: str | None = Field(default=None, max_length=100)
@@ -82,6 +106,7 @@ class TenantUpdate(TimezoneModel):
     branch_pricing_self_service: bool | None = None  # platform administration only
     wholesale: bool | None = None  # platform administration only: selling at wholesale
     pos_salesperson_picker: bool | None = None  # platform administration only: choosing the salesperson at the POS
+    pos_salesperson_rules: SalespersonRules | None = None  # platform administration only: how the picker works
     # Needs credit:approve (GM/CEO) — enforced in the route.
     credit_daily_limit: Decimal | None = Field(default=None, ge=0)
     # Approval rules are the owner's call: enforced in the route (tenants:update plus approvals:approve).
@@ -131,6 +156,7 @@ class TenantRead(BaseModel):
     branch_pricing_self_service: bool = True
     wholesale: bool = False
     pos_salesperson_picker: bool = False
+    pos_salesperson_rules: SalespersonRules = Field(default_factory=SalespersonRules)
     credit_daily_limit: Decimal | None = None
     debt_limit_per_client: Decimal | None = None
     approval_rules: dict[str, bool] = {}

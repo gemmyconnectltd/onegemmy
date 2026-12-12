@@ -189,12 +189,44 @@ async def test_choosing_the_salesperson_needs_the_business_switch_and_the_permis
     assert self_tenant.status_code == 403, self_tenant.text  # only Pesaa switches it, from the admin portal
 
 
-async def test_people_see_and_credit_only_their_level_and_below(db, monkeypatch):
+async def test_people_see_and_credit_the_owner_and_only_their_level_and_below(db, monkeypatch):
     from app.modules.sales.service.order import may_credit, sales_team_for
     s = await shop(db, monkeypatch)
     names = lambda people: {u.full_name for u in people}
     assert names(await sales_team_for(db, s.owner)) == {"QA-Owner", "QA-Manager", "QA-Alice", "QA-Bob"}  # the owner sees everyone
-    assert names(await sales_team_for(db, s.manager)) == {"QA-Manager", "QA-Alice", "QA-Bob"}  # never the owner
-    assert names(await sales_team_for(db, s.alice)) == {"QA-Alice", "QA-Bob"}  # a cashier: cashiers only, not the manager
-    assert await may_credit(db, s.manager, s.alice.id) and not await may_credit(db, s.manager, s.owner.id)
+    assert names(await sales_team_for(db, s.manager)) == {"QA-Owner", "QA-Manager", "QA-Alice", "QA-Bob"}  # the owner is always listed
+    assert names(await sales_team_for(db, s.alice)) == {"QA-Owner", "QA-Alice", "QA-Bob"}  # a cashier: the owner and cashiers, not the manager
+    assert await may_credit(db, s.manager, s.alice.id) and await may_credit(db, s.manager, s.owner.id)
+    assert await may_credit(db, s.alice, s.owner.id)
     assert not await may_credit(db, s.alice, s.manager.id) and await may_credit(db, s.alice, s.alice.id)
+
+
+async def test_pesaa_sets_who_picks_who_is_listed_and_which_levels_may_be_credited(db, monkeypatch):
+    from app.modules.sales.service.order import may_choose_salesperson, may_credit, sales_team_for
+    from app.modules.tenants.schemas import SalespersonRules, TenantUpdate
+    from app.modules.tenants.service.tenant import update_tenant
+    s = await shop(db, monkeypatch)
+    names = lambda people: {u.full_name for u in people}
+
+    async def rules(**kw):
+        await update_tenant(db, s.t.id, TenantUpdate(pos_salesperson_picker=True, pos_salesperson_rules=SalespersonRules(**kw)))
+    await rules()  # the defaults
+    assert await may_choose_salesperson(db, s.owner) and await may_choose_salesperson(db, s.manager) is False  # no permission
+
+    await rules(who_picks="managers")
+    assert await may_choose_salesperson(db, s.manager) and not await may_choose_salesperson(db, s.alice)
+    await rules(who_picks="owner")
+    assert await may_choose_salesperson(db, s.owner) and not await may_choose_salesperson(db, s.manager)
+
+    await rules(listed="everyone")
+    assert names(await sales_team_for(db, s.alice)) == {"QA-Owner", "QA-Manager", "QA-Alice", "QA-Bob"}
+    await rules(listed="below")
+    assert names(await sales_team_for(db, s.alice)) == {"QA-Alice", "QA-Bob"}  # not even the owner
+    assert not await may_credit(db, s.alice, s.owner.id)
+
+    await rules(listed="everyone", creditable_levels=[3, 5])  # leave out the owner
+    assert names(await sales_team_for(db, s.owner)) == {"QA-Owner", "QA-Manager", "QA-Alice", "QA-Bob"}  # themselves always
+    assert names(await sales_team_for(db, s.alice)) == {"QA-Manager", "QA-Alice", "QA-Bob"}
+    assert not await may_credit(db, s.manager, s.owner.id)
+    await rules(listed="everyone", creditable_levels=[5, 5, 0])
+    assert (await db.get(type(s.t), s.t.id)).pos_salesperson_rules["creditable_levels"] == [0, 5]

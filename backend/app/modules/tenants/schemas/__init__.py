@@ -23,6 +23,7 @@ from app.modules.tenants.schemas.permission import (
 )
 from app.modules.tenants.schemas.role import RoleCreate, RolePermissionAssign, RoleRead, RoleUpdate
 from app.modules.tenants.schemas.tenant import (
+    SalespersonRules,
     TenantCreate,
     TenantFeatureSummary,
     TenantRead,
@@ -63,6 +64,7 @@ __all__ = [
     "RolePermissionAssign",
     "RoleRead",
     "RoleUpdate",
+    "SalespersonRules",
     "TenantCreate",
     "TenantFeatureState",
     "TenantFeatureSummary",

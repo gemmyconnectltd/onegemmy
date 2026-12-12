@@ -12,6 +12,14 @@ export interface AdminTenantUsage {
   last_active_at: string | null;
 }
 
+/** Who may choose the salesperson, who they see, and which levels may be credited with a sale (levels: 0 owner, 1 administrator /
+ * general manager, 2 branch manager, 3 other managers, 4 supervisor, 5 everyone else). */
+export interface SalespersonRules {
+  who_picks: "owner" | "managers" | "permission";
+  listed: "everyone" | "owner_and_below" | "below";
+  creditable_levels: number[];
+}
+
 export interface AdminTenant {
   id: string;
   name: string;
@@ -36,6 +44,8 @@ export interface AdminTenant {
   wholesale?: boolean;
   /** Pesaa-only switch: choosing the salesperson at the POS (owners and pos:assign_salesperson). Off unless a business asks. */
   pos_salesperson_picker?: boolean;
+  /** Pesaa-only: how the POS salesperson picker works for this business (see backend SalespersonRules). */
+  pos_salesperson_rules?: SalespersonRules;
   logo_url: string | null;
   website: string | null;
   phone: string | null;

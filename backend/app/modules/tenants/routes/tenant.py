@@ -96,8 +96,9 @@ async def get_current_tenant_entitlements(db: DbSession, current_user: CurrentUs
         # Wholesale (prices, POS switch, wholesale customers, the channel split): only where Pesaa switched it on.
         from app.modules.sales.service.order import wholesale_enabled
         features["wholesale"] = await wholesale_enabled(db, current_user.tenant_id)
-        from app.modules.sales.service.order import salesperson_picker_enabled
-        features["pos_salesperson_picker"] = await salesperson_picker_enabled(db, current_user.tenant_id)
+        # Whether this person may choose the salesperson at the POS: the business switch and its rules (who may pick).
+        from app.modules.sales.service.order import may_choose_salesperson
+        features["pos_salesperson_picker"] = await may_choose_salesperson(db, current_user)
         from app.core.sod import is_manufacturer
         features["manufacturer"] = await is_manufacturer(db, current_user.tenant_id)  # makes its own stock: no typed-in stock
     return success_response(
@@ -153,7 +154,7 @@ async def update_tenant(
         raise ForbiddenError("Subscription and activation changes require platform administration")
     if {"branch_pricing", "branch_pricing_self_service"} & data.model_fields_set:
         raise ForbiddenError("Switch branch prices on or off in Business Settings → Sales & pricing.")
-    if "pos_salesperson_picker" in data.model_fields_set:
+    if {"pos_salesperson_picker", "pos_salesperson_rules"} & data.model_fields_set:
         raise ForbiddenError("Choosing the salesperson at the POS is switched on by Pesaa. Contact support.")
     if "wholesale" in data.model_fields_set:
         raise ForbiddenError("Wholesale is switched on by Pesaa. Contact support to sell at wholesale.")
