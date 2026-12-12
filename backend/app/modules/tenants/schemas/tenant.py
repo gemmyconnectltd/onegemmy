@@ -130,7 +130,7 @@ class TenantRead(BaseModel):
     branch_pricing: bool = False
     branch_pricing_self_service: bool = True
     wholesale: bool = False
-    pos_salesperson_picker: bool = False
+    pos_salesperson_picker: bool = True
     credit_daily_limit: Decimal | None = None
     debt_limit_per_client: Decimal | None = None
     approval_rules: dict[str, bool] = {}

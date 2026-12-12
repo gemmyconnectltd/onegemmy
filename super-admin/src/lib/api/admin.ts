@@ -34,7 +34,7 @@ export interface AdminTenant {
   branch_pricing_self_service?: boolean;
   /** Pesaa-only switch: selling at wholesale (wholesale prices, the POS Retail/Wholesale switch). Off by default. */
   wholesale?: boolean;
-  /** Pesaa-only switch: choosing the salesperson at the POS (owners and pos:assign_salesperson). Off unless a business asks. */
+  /** Pesaa-only switch: choosing the salesperson at the POS (owners and pos:assign_salesperson). On by default; switch off per business. */
   pos_salesperson_picker?: boolean;
   logo_url: string | null;
   website: string | null;

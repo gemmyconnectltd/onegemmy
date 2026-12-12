@@ -151,7 +151,9 @@ async def test_choosing_the_salesperson_needs_the_business_switch_and_the_permis
     from app.main import app
     from app.modules.tenants.models import Role
     s = await shop(db, monkeypatch)
-    assert s.t.pos_salesperson_picker is False  # a new business starts with it off
+    assert s.t.pos_salesperson_picker is True  # every business has it by default
+    s.t.pos_salesperson_picker = False  # Pesaa switched it off for this one: the off case first
+    await db.flush()
     catalog = {p.name: p for p in await ensure_permissions_seeded(db)}
     picker = Role(tenant_id=s.t.id, name=f"QA-Picker-{uuid.uuid4().hex[:4]}",
                   permissions=[catalog[p] for p in ("orders:create", "orders:read", "pos:create", "pos:assign_salesperson")])
