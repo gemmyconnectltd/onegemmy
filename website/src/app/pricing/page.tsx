@@ -1,3 +1,5 @@
+import { CmsPageView, cmsMetadata, hasSections } from "@/components/cms/CmsPage";
+import { getCmsPage } from "@/lib/cms";
 import { CallToAction } from "@/components/marketing/CallToAction";
 import { PageHero } from "@/components/marketing/PageHero";
 import type { Metadata } from "next";
@@ -9,7 +11,7 @@ import { PlanComparison } from "@/components/marketing/PlanComparison";
 import { PricingPlans } from "@/components/marketing/PricingPlans";
 import { fetchPricing } from "@/lib/pricing";
 
-export const metadata: Metadata = {
+const builtInMetadata: Metadata = {
   title: `Pricing - ${siteConfig.name}`,
 };
 
@@ -36,7 +38,7 @@ const faqs = [
   },
 ];
 
-export default async function PricingPage() {
+async function BuiltInPage() {
   const pricing = await fetchPricing();
   const hasPlans = !!pricing && pricing.plans.length > 0;
   return (
@@ -104,4 +106,14 @@ export default async function PricingPage() {
       <Footer />
     </div>
   );
+}
+
+// Super Admin › Website: the published page replaces the built-in one; until then (or when the API is unreachable) the built-in page shows.
+export async function generateMetadata(): Promise<Metadata> {
+  return cmsMetadata(await getCmsPage("/pricing"), builtInMetadata);
+}
+
+export default async function Page() {
+  const page = await getCmsPage("/pricing");
+  return hasSections(page) ? <CmsPageView page={page} /> : <BuiltInPage />;
 }

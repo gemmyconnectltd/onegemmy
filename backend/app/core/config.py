@@ -159,6 +159,9 @@ class Settings(BaseSettings):
     CONTACT_INBOX: str = "robertniyitanga3@gmail.com"
     FRONTEND_URL: str = "http://localhost:3000"
     API_PUBLIC_URL: str = "http://localhost:8000"  # public origin of this API; used in unsubscribe links in outgoing marketing messages
+    # Website CMS: publishing asks the public website to refresh the changed pages (its /api/revalidate route, same secret on both).
+    WEBSITE_REVALIDATE_URL: str = ""
+    WEBSITE_REVALIDATE_SECRET: str = ""
 
     UPLOAD_DIR: str = "uploads"
 

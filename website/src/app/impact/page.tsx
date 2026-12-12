@@ -1,3 +1,5 @@
+import { CmsPageView, cmsMetadata, hasSections } from "@/components/cms/CmsPage";
+import { getCmsPage } from "@/lib/cms";
 import { CallToAction } from "@/components/marketing/CallToAction";
 import { PageHero } from "@/components/marketing/PageHero";
 import type { Metadata } from "next";
@@ -8,7 +10,7 @@ import { siteConfig } from "@/lib/site";
 import { getPlatformStats, MIN_BUSINESSES_TO_SHOW } from "@/lib/publicStats";
 import { TrustBadges } from "@/components/marketing/TrustBadges";
 
-export const metadata: Metadata = {
+const builtInMetadata: Metadata = {
   title: `Impact - ${siteConfig.name}`,
 };
 
@@ -43,7 +45,7 @@ const pillars = [
   },
 ];
 
-export default async function ImpactPage() {
+async function BuiltInPage() {
   const stats = await getPlatformStats();
   const numbers = [
     ...(stats.businesses >= MIN_BUSINESSES_TO_SHOW
@@ -129,4 +131,14 @@ export default async function ImpactPage() {
       <Footer />
     </div>
   );
+}
+
+// Super Admin › Website: the published page replaces the built-in one; until then (or when the API is unreachable) the built-in page shows.
+export async function generateMetadata(): Promise<Metadata> {
+  return cmsMetadata(await getCmsPage("/impact"), builtInMetadata);
+}
+
+export default async function Page() {
+  const page = await getCmsPage("/impact");
+  return hasSections(page) ? <CmsPageView page={page} /> : <BuiltInPage />;
 }

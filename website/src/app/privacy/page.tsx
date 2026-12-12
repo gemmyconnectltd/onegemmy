@@ -1,12 +1,15 @@
+import { cmsMetadata, hasSections } from "@/components/cms/CmsPage";
+import { getCmsPage } from "@/lib/cms";
+import { RichText } from "@/components/cms/CmsSections";
 import type { Metadata } from "next";
 import { LegalLayout } from "@/components/layout/LegalLayout";
 import { siteConfig } from "@/lib/site";
 
-export const metadata: Metadata = {
+const builtInMetadata: Metadata = {
   title: `${siteConfig.name} Privacy Policy`,
 };
 
-export default function PrivacyPage() {
+function BuiltInPage() {
   return (
     <LegalLayout title="Privacy Policy" lastUpdated="September 14, 2026">
       <p>
@@ -290,4 +293,17 @@ export default function PrivacyPage() {
       </p>
     </LegalLayout>
   );
+}
+
+// Super Admin › Website: the published page replaces the built-in one; until then (or when the API is unreachable) the built-in page shows.
+export async function generateMetadata(): Promise<Metadata> {
+  return cmsMetadata(await getCmsPage("/privacy"), builtInMetadata);
+}
+
+export default async function Page() {
+  const page = await getCmsPage("/privacy");
+  if (!hasSections(page)) return <BuiltInPage />;
+  return <LegalLayout title={page.title} lastUpdated={(page.description ?? "").replace(/^Last updated:\s*/i, "")}>
+    {page.sections.filter(s => s.type === "rich_text").map(s => <RichText key={s.id} blocks={(s.content as { body: never[] }).body} />)}
+  </LegalLayout>;
 }

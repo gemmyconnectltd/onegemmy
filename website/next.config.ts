@@ -11,6 +11,8 @@ const nextConfig: NextConfig = {
       { pathname: "/screenshots/**" },
       { pathname: "/**", search: "" },
     ],
+    // Images uploaded in Super Admin › Website are served by the API (shown unoptimized, see CmsSections).
+    remotePatterns: [new URL(`${(process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000/api/v1").replace(/\/api\/v\d+\/?$/, "")}/uploads/**`)],
   },
   experimental: {
     optimizePackageImports: ["lucide-react"],

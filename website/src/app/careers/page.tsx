@@ -1,3 +1,5 @@
+import { CmsPageView, cmsMetadata, hasSections } from "@/components/cms/CmsPage";
+import { getCmsPage } from "@/lib/cms";
 import { PageHero } from "@/components/marketing/PageHero";
 import type { Metadata } from "next";
 import { Mail } from "lucide-react";
@@ -5,11 +7,11 @@ import { Navbar } from "@/components/ui/Navbar";
 import { Footer } from "@/components/layout/Footer";
 import { siteConfig } from "@/lib/site";
 
-export const metadata: Metadata = {
+const builtInMetadata: Metadata = {
   title: `Careers - ${siteConfig.name}`,
 };
 
-export default function CareersPage() {
+function BuiltInPage() {
   return (
     <div className="pesaa-landing marketing-page min-h-screen bg-white text-slate-900">
       <Navbar />
@@ -35,4 +37,14 @@ export default function CareersPage() {
       <Footer />
     </div>
   );
+}
+
+// Super Admin › Website: the published page replaces the built-in one; until then (or when the API is unreachable) the built-in page shows.
+export async function generateMetadata(): Promise<Metadata> {
+  return cmsMetadata(await getCmsPage("/careers"), builtInMetadata);
+}
+
+export default async function Page() {
+  const page = await getCmsPage("/careers");
+  return hasSections(page) ? <CmsPageView page={page} /> : <BuiltInPage />;
 }

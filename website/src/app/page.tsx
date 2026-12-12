@@ -16,7 +16,13 @@ import { TrustBadges } from "@/components/marketing/TrustBadges";
 import { CallToAction } from "@/components/marketing/CallToAction";
 import { appUrl, siteConfig } from "@/lib/site";
 
-export const metadata: Metadata = { title: `Home - ${siteConfig.name}` };
+import { CmsPageView, cmsMetadata, hasSections } from "@/components/cms/CmsPage";
+import { getCmsPage } from "@/lib/cms";
+
+const builtInMetadata: Metadata = { title: `Home - ${siteConfig.name}` };
+export async function generateMetadata(): Promise<Metadata> {
+  return cmsMetadata(await getCmsPage("/"), builtInMetadata);
+}
 
 const features = [
   { title: "Sales & POS", description: "Fast and flexible sales, from any device.", icon: ShoppingCart, href: "/products/pos" },
@@ -29,7 +35,13 @@ function CardArrow() {
   return <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-border bg-white text-foreground transition-colors group-hover:border-primary group-hover:text-accent"><ChevronRight size={18} /></span>;
 }
 
-export default function Home() {
+// The published home page from Super Admin › Website; the built-in page below until one is published or when the API is unreachable.
+export default async function Home() {
+  const page = await getCmsPage("/");
+  return hasSections(page) ? <CmsPageView page={page} home /> : <BuiltInHome />;
+}
+
+function BuiltInHome() {
   return <div className="pesaa-landing min-h-screen bg-white text-foreground">
     <LandingHeader />
     <main>

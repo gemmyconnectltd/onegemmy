@@ -41,6 +41,8 @@ from app.modules.tenants.routes import global_router, tenants_router
 from app.modules.traffic.routes import activity_router as traffic_activity_router
 from app.modules.traffic.routes import admin_router as traffic_admin_router
 from app.modules.traffic.routes import public_router as traffic_public_router
+from app.modules.website.routes import public_router as website_public_router
+from app.modules.website.routes import router as website_admin_router
 
 api_router = APIRouter(prefix="/api/v1")
 api_router.include_router(billing_admin_router)
@@ -63,6 +65,8 @@ api_router.include_router(traffic_public_router)
 api_router.include_router(traffic_activity_router)
 api_router.include_router(marketing_router)
 api_router.include_router(marketing_public_router)
+api_router.include_router(website_admin_router)
+api_router.include_router(website_public_router)
 api_router.include_router(currency_admin_router)
 api_router.include_router(ai_router)
 api_router.include_router(imports_router)

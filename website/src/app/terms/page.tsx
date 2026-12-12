@@ -1,12 +1,15 @@
+import { cmsMetadata, hasSections } from "@/components/cms/CmsPage";
+import { getCmsPage } from "@/lib/cms";
+import { RichText } from "@/components/cms/CmsSections";
 import type { Metadata } from "next";
 import { LegalLayout } from "@/components/layout/LegalLayout";
 import { siteConfig } from "@/lib/site";
 
-export const metadata: Metadata = {
+const builtInMetadata: Metadata = {
   title: `Terms of Service - ${siteConfig.name}`,
 };
 
-export default function TermsPage() {
+function BuiltInPage() {
   return (
     <LegalLayout title="Terms of Service" lastUpdated="September 10, 2026">
       <p>
@@ -99,4 +102,17 @@ export default function TermsPage() {
       </p>
     </LegalLayout>
   );
+}
+
+// Super Admin › Website: the published page replaces the built-in one; until then (or when the API is unreachable) the built-in page shows.
+export async function generateMetadata(): Promise<Metadata> {
+  return cmsMetadata(await getCmsPage("/terms"), builtInMetadata);
+}
+
+export default async function Page() {
+  const page = await getCmsPage("/terms");
+  if (!hasSections(page)) return <BuiltInPage />;
+  return <LegalLayout title={page.title} lastUpdated={(page.description ?? "").replace(/^Last updated:\s*/i, "")}>
+    {page.sections.filter(s => s.type === "rich_text").map(s => <RichText key={s.id} blocks={(s.content as { body: never[] }).body} />)}
+  </LegalLayout>;
 }

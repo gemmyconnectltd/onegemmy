@@ -1,3 +1,5 @@
+import { CmsPageView, cmsMetadata, hasSections } from "@/components/cms/CmsPage";
+import { getCmsPage } from "@/lib/cms";
 import { CallToAction } from "@/components/marketing/CallToAction";
 import { PageHero } from "@/components/marketing/PageHero";
 import type { Metadata } from "next";
@@ -7,7 +9,7 @@ import { Footer } from "@/components/layout/Footer";
 import { AppScreenshot } from "@/components/ui/AppScreenshot";
 import { siteConfig } from "@/lib/site";
 
-export const metadata: Metadata = {
+const builtInMetadata: Metadata = {
   title: `Products - ${siteConfig.name}`,
 };
 
@@ -108,7 +110,7 @@ const modules: {
   },
 ];
 
-export default function ProductsPage() {
+function BuiltInPage() {
   return (
     <div className="pesaa-landing marketing-page min-h-screen bg-white text-slate-900">
       <Navbar />
@@ -150,4 +152,14 @@ export default function ProductsPage() {
       <Footer />
     </div>
   );
+}
+
+// Super Admin › Website: the published page replaces the built-in one; until then (or when the API is unreachable) the built-in page shows.
+export async function generateMetadata(): Promise<Metadata> {
+  return cmsMetadata(await getCmsPage("/solutions"), builtInMetadata);
+}
+
+export default async function Page() {
+  const page = await getCmsPage("/solutions");
+  return hasSections(page) ? <CmsPageView page={page} /> : <BuiltInPage />;
 }

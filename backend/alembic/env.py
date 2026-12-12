@@ -88,6 +88,7 @@ from app.modules.messaging import models as messaging_models  # noqa: F401
 from app.modules.admin import models as admin_models  # noqa: F401
 from app.modules.admin.data_management import models as data_management_models  # noqa: F401
 from app.modules.traffic.models import ErpActivity, WebsiteVisit  # noqa: F401
+from app.modules.website import models as website_models  # noqa: F401
 from app.modules.support.models import (  # noqa: F401
     SupportChannel,
     SupportConversation,

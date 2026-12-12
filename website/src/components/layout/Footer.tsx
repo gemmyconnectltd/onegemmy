@@ -1,9 +1,22 @@
 import Link from "next/link";
 import { BrandLogo } from "@/components/ui/BrandLogo";
-import { appUrl, siteConfig } from "@/lib/site";
+import { type CmsMenuItem, cmsHref, getCmsMenus, getCmsSettings, isExternal } from "@/lib/cms";
+import { siteConfig } from "@/lib/site";
 
-export function Footer({ appearance = "light", compact = false }: { appearance?: "dark" | "light"; compact?: boolean }) {
+// Built-in columns, used until menus are published in Super Admin › Website › Navigation.
+const BUILT_IN: { key: string; title: string; items: CmsMenuItem[] }[] = [
+  { key: "footer_product", title: "Product", items: [{ label: "Point of Sale", href: "/products/pos" }, { label: "Inventory", href: "/products/inventory" }, { label: "Accounting", href: "/products/accounting" }, { label: "Sales & CRM", href: "/products/customers" }, { label: "Pricing", href: "/pricing" }] },
+  { key: "footer_company", title: "Company", items: [{ label: "About us", href: "/company#about" }, { label: "Our mission", href: "/company#mission" }, { label: "Our values", href: "/company#values" }, { label: "Careers", href: "/careers" }, { label: "Contact", href: "/contact" }] },
+  { key: "footer_resources", title: "Resources", items: [{ label: "Blog", href: "/resources" }, { label: "Impact", href: "/impact" }, { label: "Sign In", href: "app:/login" }, { label: "Get Started", href: "app:/register" }] },
+  { key: "footer_legal", title: "Legal", items: [{ label: "Privacy Policy", href: "/privacy" }, { label: "Terms of Service", href: "/terms" }, { label: "Security", href: "/security" }] },
+];
+
+export async function Footer({ appearance = "light", compact = false }: { appearance?: "dark" | "light"; compact?: boolean }) {
   const light = appearance === "light";
+  const [menus, settings] = await Promise.all([getCmsMenus(), getCmsSettings()]);
+  const company = settings?.company_name || siteConfig.company;
+  const columns = BUILT_IN.map(c => ({ ...c, items: (menus?.[c.key]?.length ? menus[c.key] : c.items).filter(i => i.visible !== false) })).filter(c => c.items.length);
+  const linkClass = `inline-block py-0.5 ${light ? "hover:text-accent" : "hover:text-white"} transition-colors`;
   return (
     <footer className={`${light ? "bg-white text-slate-800 border-t border-slate-100" : "bg-[var(--brand-navy)] text-white"} ${compact ? "py-7 md:py-8" : light ? "py-10 md:py-12" : "py-12 md:py-16"} ${light ? "" : "px-4 sm:px-6 lg:px-8"}`}>
       <div className={light ? "landing-container" : "max-w-7xl mx-auto"}>
@@ -13,58 +26,27 @@ export function Footer({ appearance = "light", compact = false }: { appearance?:
               <BrandLogo variant={light ? "color" : "white"} height={30} />
             </Link>
             <p className={`${light ? "text-slate-500 text-xs" : "text-white/50 text-sm"} leading-relaxed max-w-sm`}>
-              All-in-one business management platform by {siteConfig.company}.
+              {settings?.tagline || `All-in-one business management platform by ${siteConfig.company}.`}
             </p>
+            {(settings?.email || settings?.phone || settings?.address) && <ul className={`mt-3 space-y-1 ${light ? "text-slate-500 text-xs" : "text-white/50 text-sm"}`}>
+              {settings.email && <li><a href={`mailto:${settings.email}`} className={linkClass}>{settings.email}</a></li>}
+              {settings.phone && <li><a href={`tel:${settings.phone.replace(/\s+/g, "")}`} className={linkClass}>{settings.phone}</a></li>}
+              {settings.address && <li>{settings.address}</li>}
+            </ul>}
+            {!!settings?.socials?.length && <ul className="mt-3 flex flex-wrap gap-3">{settings.socials.map(s => <li key={s.network}><a href={s.url} target="_blank" rel="noopener noreferrer" className={`${linkClass} text-xs font-medium capitalize ${light ? "text-slate-500" : "text-white/60"}`}>{s.network === "x" ? "X" : s.network}</a></li>)}</ul>}
           </div>
-          <div>
-            <h4 className={`font-bold mb-4 ${light ? "text-xs tracking-wide" : "text-sm uppercase tracking-wider"}`}>
-              Product
-            </h4>
+          {columns.map(column => <div key={column.key}>
+            <h4 className={`font-bold mb-4 ${light ? "text-xs tracking-wide" : "text-sm uppercase tracking-wider"}`}>{column.title}</h4>
             <ul className={`space-y-2 ${light ? "text-slate-500 text-xs" : "text-white/50 text-sm"}`}>
-              <li><Link href="/products/pos" className={`inline-block py-0.5 ${light ? "hover:text-accent" : "hover:text-white"} transition-colors`}>Point of Sale</Link></li>
-              <li><Link href="/products/inventory" className={`inline-block py-0.5 ${light ? "hover:text-accent" : "hover:text-white"} transition-colors`}>Inventory</Link></li>
-              <li><Link href="/products/accounting" className={`inline-block py-0.5 ${light ? "hover:text-accent" : "hover:text-white"} transition-colors`}>Accounting</Link></li>
-              <li><Link href="/products/customers" className={`inline-block py-0.5 ${light ? "hover:text-accent" : "hover:text-white"} transition-colors`}>Sales &amp; CRM</Link></li>
-              <li><Link href="/pricing" className={`inline-block py-0.5 ${light ? "hover:text-accent" : "hover:text-white"} transition-colors`}>Pricing</Link></li>
+              {column.items.map(item => <li key={item.label + item.href}>{isExternal(item.href) || item.href.includes("#")
+                ? <a href={cmsHref(item.href)} className={linkClass}>{item.label}</a>
+                : <Link href={item.href} className={linkClass}>{item.label}</Link>}</li>)}
             </ul>
-          </div>
-          <div>
-            <h4 className={`font-bold mb-4 ${light ? "text-xs tracking-wide" : "text-sm uppercase tracking-wider"}`}>
-              Company
-            </h4>
-            <ul className={`space-y-2 ${light ? "text-slate-500 text-xs" : "text-white/50 text-sm"}`}>
-              <li><a href="/company#about" className={`inline-block py-0.5 ${light ? "hover:text-accent" : "hover:text-white"} transition-colors`}>About us</a></li>
-              <li><a href="/company#mission" className={`inline-block py-0.5 ${light ? "hover:text-accent" : "hover:text-white"} transition-colors`}>Our mission</a></li>
-              <li><a href="/company#values" className={`inline-block py-0.5 ${light ? "hover:text-accent" : "hover:text-white"} transition-colors`}>Our values</a></li>
-              <li><a href="/careers" className={`inline-block py-0.5 ${light ? "hover:text-accent" : "hover:text-white"} transition-colors`}>Careers</a></li>
-              <li><a href="/contact" className={`inline-block py-0.5 ${light ? "hover:text-accent" : "hover:text-white"} transition-colors`}>Contact</a></li>
-            </ul>
-          </div>
-          <div>
-            <h4 className={`font-bold mb-4 ${light ? "text-xs tracking-wide" : "text-sm uppercase tracking-wider"}`}>
-              Resources
-            </h4>
-            <ul className={`space-y-2 ${light ? "text-slate-500 text-xs" : "text-white/50 text-sm"}`}>
-              <li><Link href="/resources" className={`inline-block py-0.5 ${light ? "hover:text-accent" : "hover:text-white"} transition-colors`}>Blog</Link></li>
-              <li><a href="/impact" className={`inline-block py-0.5 ${light ? "hover:text-accent" : "hover:text-white"} transition-colors`}>Impact</a></li>
-              <li><a href={appUrl("/login")} className={`inline-block py-0.5 ${light ? "hover:text-accent" : "hover:text-white"} transition-colors`}>Sign In</a></li>
-              <li><a href={appUrl("/register")} className={`inline-block py-0.5 ${light ? "hover:text-accent" : "hover:text-white"} transition-colors`}>Get Started</a></li>
-            </ul>
-          </div>
-          <div>
-            <h4 className={`font-bold mb-4 ${light ? "text-xs tracking-wide" : "text-sm uppercase tracking-wider"}`}>
-              Legal
-            </h4>
-            <ul className={`space-y-2 ${light ? "text-slate-500 text-xs" : "text-white/50 text-sm"}`}>
-              <li><a href="/privacy" className={`inline-block py-0.5 ${light ? "hover:text-accent" : "hover:text-white"} transition-colors`}>Privacy Policy</a></li>
-              <li><a href="/terms" className={`inline-block py-0.5 ${light ? "hover:text-accent" : "hover:text-white"} transition-colors`}>Terms of Service</a></li>
-              <li><a href="/security" className={`inline-block py-0.5 ${light ? "hover:text-accent" : "hover:text-white"} transition-colors`}>Security</a></li>
-            </ul>
-          </div>
+          </div>)}
         </div>
         <div className={`border-t ${light ? "border-slate-100" : "border-white/10"} pt-6 flex flex-col md:flex-row justify-between items-center gap-4`}>
           <p className={`${light ? "text-slate-400 text-[11px]" : "text-white/40 text-sm"}`}>
-            &copy; {new Date().getFullYear()} {siteConfig.company}. All rights reserved.
+            &copy; {new Date().getFullYear()} {settings?.copyright || `${company}. All rights reserved.`}
           </p>
           <p className={`${light ? "text-slate-400 text-[11px]" : "text-white/40 text-sm"}`}>Built with care in Rwanda</p>
         </div>

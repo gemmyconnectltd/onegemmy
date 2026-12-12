@@ -1,5 +1,5 @@
 import type { LucideIcon } from "lucide-react";
-import { BarChart3, Database, Activity, Building2, CreditCard, Crown, Headset, Receipt, RefreshCw, TicketPercent, Wallet, Megaphone, Mail, Send, FileText, Workflow, LineChart, Newspaper, Gauge, MousePointerClick, Share2, LayoutGrid, Smartphone, Inbox, LayoutDashboard, Settings, Ticket, SlidersHorizontal, Users, MailWarning } from "lucide-react";
+import { BarChart3, Database, Activity, Building2, CreditCard, Crown, Headset, Receipt, RefreshCw, TicketPercent, Wallet, Megaphone, Mail, Send, FileText, Workflow, LineChart, Newspaper, Gauge, MousePointerClick, Share2, LayoutGrid, Smartphone, Inbox, LayoutDashboard, Settings, Ticket, SlidersHorizontal, Users, MailWarning, Globe, Files, Menu, Image as ImageIcon, History } from "lucide-react";
 
 export interface NavItem { name: string; href: string; icon: LucideIcon }
 export interface NavGroup { id: string; label: string; items: NavItem[] }
@@ -25,6 +25,10 @@ export const NAV_GROUPS: NavGroup[] = [
     { name: "Traffic", href: "/traffic", icon: MousePointerClick },
     // One entry for the whole Marketing Hub; its eight pages are the second sidebar on every marketing page.
     { name: "Marketing", href: "/marketing", icon: Megaphone },
+  ] },
+  { id: "website", label: "Website", items: [
+    // The public website's content (pesaa.io): pages, menus, images, global content and publishing history.
+    { name: "Website content", href: "/website", icon: Globe },
   ] },
   { id: "operations", label: "Support", items: [
     // One entry for the whole Support area; its pages are the second sidebar on every Support page.
@@ -81,6 +85,21 @@ export function isMarketingActive(pathname: string, href: string): boolean {
   return pathname === href || pathname.startsWith(href + "/");
 }
 
+/** The pages of Website (shown in its second sidebar). */
+export const WEBSITE_NAV = [
+  { name: "Overview", href: "/website", icon: LayoutDashboard },
+  { name: "Pages", href: "/website/pages", icon: Files },
+  { name: "Navigation", href: "/website/navigation", icon: Menu },
+  { name: "Media library", href: "/website/media", icon: ImageIcon },
+  { name: "Global content", href: "/website/content", icon: Settings },
+  { name: "Publishing history", href: "/website/history", icon: History },
+] as const;
+
+export function isWebsiteActive(pathname: string, href: string): boolean {
+  if (href === "/website") return pathname === "/website";
+  return pathname === href || pathname.startsWith(href + "/");
+}
+
 /** The pages inside Plans & Billing (shown as the tab strip). "Billing Settings" is distinct from platform Settings. */
 export const BILLING_NAV = [
   { name: "Overview", href: "/billing-overview", icon: BarChart3 },
@@ -113,6 +132,7 @@ export function isSupportActive(pathname: string, href: string): boolean {
 
 const SECTION_NAVS: { prefix: string; section: string; items: readonly { name: string; href: string; group?: string }[] }[] = [
   { prefix: "/marketing", section: "Marketing", items: MARKETING_NAV },
+  { prefix: "/website", section: "Website", items: WEBSITE_NAV },
   { prefix: "/traffic", section: "Traffic", items: TRAFFIC_NAV },
   { prefix: "/erp-traffic", section: "Traffic", items: TRAFFIC_NAV },
   { prefix: "/support", section: "Customer Support", items: SUPPORT_NAV },

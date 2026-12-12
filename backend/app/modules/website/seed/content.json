@@ -1,0 +1,1812 @@
+{
+ "generated_from": "website/src (built-in content)",
+ "products": [
+  {
+   "id": "product-pos",
+   "title": "Point of Sale",
+   "description": "Record sales, take payments and issue receipts.",
+   "href": "/products/pos",
+   "icon": "ShoppingCart",
+   "image": {
+    "deviceScreen": "/screenshots/pos-current.webp",
+    "src": "/marketing/pesaa-tablet-owner.webp",
+    "alt": "Illustrative pos business scene showing the illustrative Pesaa pos interface on a tablet",
+    "kind": "photo",
+    "position": "50% 50%",
+    "fallback": "/marketing/shop-owner.webp",
+    "fallbackAlt": "Illustrative business owner using a tablet",
+    "fallbackLabel": "Business owner",
+    "fallbackKind": "photo"
+   },
+   "showcase": false
+  },
+  {
+   "id": "product-inventory",
+   "title": "Inventory",
+   "description": "Manage products, stock levels and movements.",
+   "href": "/products/inventory",
+   "icon": "Package",
+   "image": {
+    "deviceScreen": "/screenshots/inventory-menu-current.webp",
+    "src": "/marketing/features/inventory.webp",
+    "alt": "Illustrative inventory business scene showing the illustrative Pesaa inventory interface on a tablet",
+    "kind": "photo",
+    "position": "50% 50%",
+    "fallback": "/marketing/shop-owner.webp",
+    "fallbackAlt": "Illustrative business owner using a tablet",
+    "fallbackLabel": "Business owner",
+    "fallbackKind": "photo"
+   },
+   "showcase": false
+  },
+  {
+   "id": "product-purchases",
+   "title": "Purchases",
+   "description": "Keep suppliers, purchasing and restocking together.",
+   "href": "/products/purchases",
+   "icon": "Truck",
+   "image": {
+    "deviceScreen": "/screenshots/purchases-menu-current.webp",
+    "src": "/marketing/features/purchases.webp",
+    "alt": "Illustrative purchases business scene showing the illustrative Pesaa purchases interface on a tablet",
+    "kind": "photo",
+    "position": "50% 50%",
+    "fallback": "/marketing/shop-owner.webp",
+    "fallbackAlt": "Illustrative business owner using a tablet",
+    "fallbackLabel": "Business owner",
+    "fallbackKind": "photo"
+   },
+   "showcase": false
+  },
+  {
+   "id": "product-expenses",
+   "title": "Expense Management",
+   "description": "Record and organize business expenses.",
+   "href": "/products/expenses",
+   "icon": "Receipt",
+   "image": {
+    "deviceScreen": "/screenshots/expenses-menu-current.webp",
+    "src": "/marketing/features/expenses.webp",
+    "alt": "Illustrative expenses business scene showing the illustrative Pesaa expenses interface on a tablet",
+    "kind": "photo",
+    "position": "50% 50%",
+    "fallback": "/marketing/shop-owner.webp",
+    "fallbackAlt": "Illustrative business owner using a tablet",
+    "fallbackLabel": "Business owner",
+    "fallbackKind": "photo"
+   },
+   "showcase": false
+  },
+  {
+   "id": "product-debts",
+   "title": "Debt Management",
+   "description": "Track customer debts and supplier balances.",
+   "href": "/products/debts",
+   "icon": "HandCoins",
+   "image": {
+    "deviceScreen": "/screenshots/debts-menu-current.webp",
+    "src": "/marketing/features/debts.webp",
+    "alt": "Illustrative debts business scene showing the illustrative Pesaa debts interface on a tablet",
+    "kind": "photo",
+    "position": "50% 50%",
+    "fallback": "/marketing/shop-owner.webp",
+    "fallbackAlt": "Illustrative business owner using a tablet",
+    "fallbackLabel": "Business owner",
+    "fallbackKind": "photo"
+   },
+   "showcase": false
+  },
+  {
+   "id": "product-customers",
+   "title": "Customers",
+   "description": "Keep customer details and sales history together.",
+   "href": "/products/customers",
+   "icon": "Users",
+   "image": {
+    "deviceScreen": "/screenshots/customers-menu-current.webp",
+    "src": "/marketing/features/customers.webp",
+    "alt": "Illustrative customers business scene showing the illustrative Pesaa customers interface on a tablet",
+    "kind": "photo",
+    "position": "50% 50%",
+    "fallback": "/marketing/shop-owner.webp",
+    "fallbackAlt": "Illustrative business owner using a tablet",
+    "fallbackLabel": "Business owner",
+    "fallbackKind": "photo"
+   },
+   "showcase": false
+  },
+  {
+   "id": "product-accounting",
+   "title": "Accounting",
+   "description": "Organize financial records and transactions.",
+   "href": "/products/accounting",
+   "icon": "Calculator",
+   "image": {
+    "deviceScreen": "/screenshots/accounting-menu-current.webp",
+    "src": "/marketing/features/accounting.webp",
+    "alt": "Illustrative accounting business scene showing the illustrative Pesaa accounting interface on a tablet",
+    "kind": "photo",
+    "position": "50% 50%",
+    "fallback": "/marketing/shop-owner.webp",
+    "fallbackAlt": "Illustrative business owner using a tablet",
+    "fallbackLabel": "Business owner",
+    "fallbackKind": "photo"
+   },
+   "showcase": false
+  },
+  {
+   "id": "product-reports",
+   "title": "Reports & Insights",
+   "description": "See business performance and financial trends.",
+   "href": "/products/reports",
+   "icon": "ChartNoAxesCombined",
+   "image": {
+    "deviceScreen": "/screenshots/reports-menu-current.webp",
+    "src": "/marketing/features/reports.webp",
+    "alt": "Illustrative reports business scene showing the illustrative Pesaa reports interface on a tablet",
+    "kind": "photo",
+    "position": "50% 50%",
+    "fallback": "/marketing/shop-owner.webp",
+    "fallbackAlt": "Illustrative business owner using a tablet",
+    "fallbackLabel": "Business owner",
+    "fallbackKind": "photo"
+   },
+   "showcase": false
+  },
+  {
+   "id": "product-services",
+   "title": "Services",
+   "description": "Manage appointments, walk-ins and service delivery.",
+   "href": "/products/services",
+   "icon": "CalendarDays",
+   "image": {
+    "deviceScreen": "/screenshots/services-menu-current.webp",
+    "src": "/marketing/features/services.webp",
+    "alt": "Illustrative services business scene showing the illustrative Pesaa services interface on a tablet",
+    "kind": "photo",
+    "position": "50% 50%",
+    "fallback": "/marketing/shop-owner.webp",
+    "fallbackAlt": "Illustrative business owner using a tablet",
+    "fallbackLabel": "Business owner",
+    "fallbackKind": "photo"
+   },
+   "showcase": false
+  },
+  {
+   "id": "product-manufacturing",
+   "title": "Manufacturing",
+   "description": "Track materials, production and finished goods.",
+   "href": "/products/manufacturing",
+   "icon": "Factory",
+   "image": {
+    "deviceScreen": "/screenshots/manufacturing-menu-current.webp",
+    "src": "/marketing/features/manufacturing.webp",
+    "alt": "Illustrative manufacturing business scene showing the illustrative Pesaa manufacturing interface on a tablet",
+    "kind": "photo",
+    "position": "50% 50%",
+    "fallback": "/marketing/shop-owner.webp",
+    "fallbackAlt": "Illustrative business owner using a tablet",
+    "fallbackLabel": "Business owner",
+    "fallbackKind": "photo"
+   },
+   "showcase": false
+  },
+  {
+   "id": "product-hr",
+   "title": "HR & Staff",
+   "description": "Manage employees, attendance and payroll.",
+   "href": "/products/hr",
+   "icon": "UserRoundCog",
+   "image": {
+    "deviceScreen": "/screenshots/hr-menu-current.webp",
+    "src": "/marketing/features/hr.webp",
+    "alt": "Illustrative hr business scene showing the illustrative Pesaa hr interface on a tablet",
+    "kind": "photo",
+    "position": "50% 50%",
+    "fallback": "/marketing/shop-owner.webp",
+    "fallbackAlt": "Illustrative business owner using a tablet",
+    "fallbackLabel": "Business owner",
+    "fallbackKind": "photo"
+   },
+   "showcase": false
+  },
+  {
+   "id": "product-branches",
+   "title": "Branch Management",
+   "description": "Connect business locations in one account.",
+   "href": "/products/branches",
+   "icon": "Building2",
+   "image": {
+    "deviceScreen": "/screenshots/branches-menu-current.webp",
+    "src": "/marketing/features/branches.webp",
+    "alt": "Illustrative branches business scene showing the illustrative Pesaa branches interface on a tablet",
+    "kind": "photo",
+    "position": "50% 50%",
+    "fallback": "/marketing/shop-owner.webp",
+    "fallbackAlt": "Illustrative business owner using a tablet",
+    "fallbackLabel": "Business owner",
+    "fallbackKind": "photo"
+   },
+   "showcase": false
+  }
+ ],
+ "industries": [
+  {
+   "id": "industry-retail",
+   "title": "Retail Stores",
+   "description": "Connect checkout, products and daily sales.",
+   "href": "/industries/retail",
+   "icon": "Store",
+   "image": {
+    "src": "/marketing/industries/retail.webp",
+    "alt": "Illustrative retail shop owner checking products at her counter",
+    "kind": "photo",
+    "position": "50% 20%",
+    "fallback": "/screenshots/reports-menu-current.webp",
+    "fallbackAlt": "Cropped Pesaa reporting interface with all business data redacted",
+    "fallbackLabel": "Redacted reporting interface"
+   },
+   "showcase": true
+  },
+  {
+   "id": "industry-restaurants",
+   "title": "Restaurants & Cafés",
+   "description": "Handle sales, payments and daily expenses.",
+   "href": "/industries/restaurants",
+   "icon": "Utensils",
+   "image": {
+    "src": "/marketing/industries/restaurants.webp",
+    "alt": "Illustrative chef preparing a meal in a contemporary café kitchen",
+    "kind": "photo",
+    "position": "50% 20%",
+    "fallback": "/screenshots/reports-menu-current.webp",
+    "fallbackAlt": "Cropped Pesaa reporting interface with all business data redacted",
+    "fallbackLabel": "Redacted reporting interface"
+   },
+   "showcase": true
+  },
+  {
+   "id": "industry-pharmacies",
+   "title": "Pharmacies",
+   "description": "Track product batches and expiry dates.",
+   "href": "/industries/pharmacies",
+   "icon": "Pill",
+   "image": {
+    "src": "/marketing/industries/pharmacies.webp",
+    "alt": "Illustrative pharmacist checking medicine boxes in a stocked pharmacy",
+    "kind": "photo",
+    "position": "50% 20%",
+    "fallback": "/screenshots/reports-menu-current.webp",
+    "fallbackAlt": "Cropped Pesaa reporting interface with all business data redacted",
+    "fallbackLabel": "Redacted reporting interface"
+   },
+   "showcase": true
+  },
+  {
+   "id": "industry-wholesale",
+   "title": "Wholesale",
+   "description": "Manage bulk sales, purchasing and customer credit.",
+   "href": "/industries/wholesale",
+   "icon": "Boxes",
+   "image": {
+    "src": "/marketing/industries/wholesale.webp",
+    "alt": "Illustrative wholesale supervisor checking received stock in a warehouse",
+    "kind": "photo",
+    "position": "50% 20%",
+    "fallback": "/screenshots/reports-menu-current.webp",
+    "fallbackAlt": "Cropped Pesaa reporting interface with all business data redacted",
+    "fallbackLabel": "Redacted reporting interface"
+   },
+   "showcase": true
+  },
+  {
+   "id": "industry-service-businesses",
+   "title": "Service Businesses",
+   "description": "Organize bookings, staff and service delivery.",
+   "href": "/industries/service-businesses",
+   "icon": "CalendarDays",
+   "image": {
+    "src": "/marketing/industries/service-businesses.webp",
+    "alt": "Illustrative salon professional styling a customer’s hair",
+    "kind": "photo",
+    "position": "50% 20%",
+    "fallback": "/screenshots/reports-menu-current.webp",
+    "fallbackAlt": "Cropped Pesaa reporting interface with all business data redacted",
+    "fallbackLabel": "Redacted reporting interface"
+   },
+   "showcase": true
+  },
+  {
+   "id": "industry-hardware",
+   "title": "Hardware & Building Materials",
+   "description": "Keep product stock and supplier purchases organized.",
+   "href": "/industries/hardware",
+   "icon": "Wrench",
+   "image": {
+    "src": "/marketing/industries/hardware.webp",
+    "alt": "Illustrative hardware shop owner organizing tools and building supplies",
+    "kind": "photo",
+    "position": "50% 20%",
+    "fallback": "/screenshots/reports-menu-current.webp",
+    "fallbackAlt": "Cropped Pesaa reporting interface with all business data redacted",
+    "fallbackLabel": "Redacted reporting interface"
+   },
+   "showcase": true
+  },
+  {
+   "id": "industry-supermarkets",
+   "title": "Supermarkets & Minimarts",
+   "description": "Speed up checkout and monitor product stock.",
+   "href": "/industries/supermarkets",
+   "icon": "ShoppingBasket",
+   "image": {
+    "src": "/marketing/industries/supermarkets.webp",
+    "alt": "Illustrative supermarket employee arranging fresh produce",
+    "kind": "photo",
+    "position": "50% 20%",
+    "fallback": "/screenshots/reports-menu-current.webp",
+    "fallbackAlt": "Cropped Pesaa reporting interface with all business data redacted",
+    "fallbackLabel": "Redacted reporting interface"
+   },
+   "showcase": true
+  },
+  {
+   "id": "industry-automotive",
+   "title": "Automotive",
+   "description": "Manage parts inventory, purchases and sales.",
+   "href": "/industries/automotive",
+   "icon": "Car",
+   "image": {
+    "src": "/marketing/industries/automotive.webp",
+    "alt": "Illustrative automotive technician inspecting a car engine",
+    "kind": "photo",
+    "position": "50% 20%",
+    "fallback": "/screenshots/reports-menu-current.webp",
+    "fallbackAlt": "Cropped Pesaa reporting interface with all business data redacted",
+    "fallbackLabel": "Redacted reporting interface"
+   },
+   "showcase": true
+  },
+  {
+   "id": "industry-electronics",
+   "title": "Electronics & Appliances",
+   "description": "Track variants, serial numbers and product sales.",
+   "href": "/industries/electronics",
+   "icon": "Monitor",
+   "image": {
+    "src": "/marketing/industries/electronics.webp",
+    "alt": "Illustrative electronics store owner organizing products",
+    "kind": "photo",
+    "position": "50% 20%",
+    "fallback": "/screenshots/reports-menu-current.webp",
+    "fallbackAlt": "Cropped Pesaa reporting interface with all business data redacted",
+    "fallbackLabel": "Redacted reporting interface"
+   },
+   "showcase": true
+  },
+  {
+   "id": "industry-manufacturing",
+   "title": "Manufacturing",
+   "description": "Connect raw materials, work orders and output.",
+   "href": "/industries/manufacturing",
+   "icon": "Factory",
+   "image": {
+    "src": "/marketing/industries/manufacturing.webp",
+    "alt": "Illustrative factory supervisor inspecting production and finished goods",
+    "kind": "photo",
+    "position": "50% 20%",
+    "fallback": "/screenshots/reports-menu-current.webp",
+    "fallbackAlt": "Cropped Pesaa reporting interface with all business data redacted",
+    "fallbackLabel": "Redacted reporting interface"
+   },
+   "showcase": true
+  },
+  {
+   "id": "industry-hospitality",
+   "title": "Hospitality",
+   "description": "Organize sales, staff and operating expenses.",
+   "href": "/industries/hospitality",
+   "icon": "Hotel",
+   "image": {
+    "src": "/marketing/industries/hospitality.webp",
+    "alt": "Illustrative hotel receptionist welcoming a guest",
+    "kind": "photo",
+    "position": "50% 20%",
+    "fallback": "/screenshots/reports-menu-current.webp",
+    "fallbackAlt": "Cropped Pesaa reporting interface with all business data redacted",
+    "fallbackLabel": "Redacted reporting interface"
+   },
+   "showcase": true
+  },
+  {
+   "id": "industry-agriculture",
+   "title": "Agriculture Input Stores",
+   "description": "Manage stock, suppliers and seasonal sales.",
+   "href": "/industries/agriculture",
+   "icon": "Sprout",
+   "image": {
+    "src": "/marketing/industries/agriculture.webp",
+    "alt": "Illustrative agriculture supply merchant checking seedlings and farm supplies",
+    "kind": "photo",
+    "position": "50% 20%",
+    "fallback": "/screenshots/reports-menu-current.webp",
+    "fallbackAlt": "Cropped Pesaa reporting interface with all business data redacted",
+    "fallbackLabel": "Redacted reporting interface"
+   },
+   "showcase": true
+  },
+  {
+   "id": "industry-other",
+   "title": "Other Businesses",
+   "description": "Find the modules that fit your operations.",
+   "href": "/industries/other",
+   "icon": "ArrowUpRight",
+   "image": {
+    "src": "/marketing/business-owner-banner.webp",
+    "alt": "Illustrative business owner standing in a shop",
+    "kind": "photo",
+    "position": "50% 35%",
+    "fallback": "/screenshots/reports-menu-current.webp",
+    "fallbackAlt": "Cropped Pesaa reporting interface with all business data redacted",
+    "fallbackLabel": "Redacted reporting interface"
+   },
+   "showcase": false
+  }
+ ],
+ "business_needs": [
+  {
+   "id": "need-payments",
+   "title": "Sell and get paid",
+   "description": "Make checkout and payment recording simpler.",
+   "href": "/products/pos",
+   "icon": "CreditCard",
+   "image": {
+    "src": "/screenshots/pos-menu-current.webp",
+    "alt": "Pesaa point of sale with a product cart and payment options; data redacted",
+    "kind": "screenshot",
+    "fallback": "/screenshots/reports-menu-current.webp",
+    "fallbackAlt": "Cropped Pesaa reporting interface with all business data redacted",
+    "fallbackLabel": "Redacted reporting interface"
+   },
+   "showcase": false
+  },
+  {
+   "id": "need-inventory",
+   "title": "Manage inventory",
+   "description": "Know your products and available stock.",
+   "href": "/products/inventory",
+   "icon": "Package",
+   "image": {
+    "src": "/screenshots/inventory-menu-current.webp",
+    "alt": "Pesaa inventory overview with product stock and valuation; data redacted",
+    "kind": "screenshot",
+    "fallback": "/screenshots/reports-menu-current.webp",
+    "fallbackAlt": "Cropped Pesaa reporting interface with all business data redacted",
+    "fallbackLabel": "Redacted reporting interface"
+   },
+   "showcase": false
+  },
+  {
+   "id": "need-expenses",
+   "title": "Control expenses",
+   "description": "Keep spending organized and visible.",
+   "href": "/products/expenses",
+   "icon": "Receipt",
+   "image": {
+    "src": "/screenshots/expenses-menu-current.webp",
+    "alt": "Pesaa expense list with identifying fields redacted",
+    "kind": "screenshot",
+    "fallback": "/screenshots/reports-menu-current.webp",
+    "fallbackAlt": "Cropped Pesaa reporting interface with all business data redacted",
+    "fallbackLabel": "Redacted reporting interface"
+   },
+   "showcase": false
+  },
+  {
+   "id": "need-credit",
+   "title": "Manage customer credit",
+   "description": "Follow unpaid sales and customer balances.",
+   "href": "/products/debts",
+   "icon": "HandCoins",
+   "image": {
+    "src": "/screenshots/debts-menu-current.webp",
+    "alt": "Pesaa debt overview showing customer and supplier balances; data redacted",
+    "kind": "screenshot",
+    "fallback": "/screenshots/reports-menu-current.webp",
+    "fallbackAlt": "Cropped Pesaa reporting interface with all business data redacted",
+    "fallbackLabel": "Redacted reporting interface"
+   },
+   "showcase": false
+  },
+  {
+   "id": "need-performance",
+   "title": "Understand business performance",
+   "description": "Turn financial records into useful reports.",
+   "href": "/products/reports",
+   "icon": "ChartNoAxesCombined",
+   "image": {
+    "src": "/screenshots/reports-menu-current.webp",
+    "alt": "Pesaa daily branch report with sales, collections and expenses; data redacted",
+    "kind": "screenshot",
+    "fallback": "/screenshots/reports-menu-current.webp",
+    "fallbackAlt": "Cropped Pesaa reporting interface with all business data redacted",
+    "fallbackLabel": "Redacted reporting interface"
+   },
+   "showcase": false
+  },
+  {
+   "id": "need-locations",
+   "title": "Manage multiple locations",
+   "description": "Bring your branches into one account.",
+   "href": "/products/branches",
+   "icon": "MapPin",
+   "image": {
+    "src": "/screenshots/branches-menu-current.webp",
+    "alt": "Pesaa branch management interface with identifying fields redacted",
+    "kind": "screenshot",
+    "fallback": "/screenshots/reports-menu-current.webp",
+    "fallbackAlt": "Cropped Pesaa reporting interface with all business data redacted",
+    "fallbackLabel": "Redacted reporting interface"
+   },
+   "showcase": false
+  }
+ ],
+ "resources": [
+  {
+   "id": "resource-blog",
+   "title": "Blog & Resources",
+   "description": "Practical insights for running your business.",
+   "href": "/resources",
+   "icon": "BookOpen",
+   "image": null,
+   "showcase": false
+  },
+  {
+   "id": "resource-guide",
+   "title": "Inventory Guide",
+   "description": "Understand stock counts and daily movements.",
+   "href": "/resources/stock-count-vs-shelf",
+   "icon": "FileText",
+   "image": null,
+   "showcase": false
+  },
+  {
+   "id": "resource-support",
+   "title": "Contact Support",
+   "description": "Talk to the Pesaa team about your business.",
+   "href": "/contact",
+   "icon": "LifeBuoy",
+   "image": null,
+   "showcase": false
+  },
+  {
+   "id": "resource-security",
+   "title": "Security",
+   "description": "Learn about access controls and data protection.",
+   "href": "/security",
+   "icon": "ShieldCheck",
+   "image": null,
+   "showcase": false
+  }
+ ],
+ "details": {
+  "product-pos": {
+   "headline": "Make every checkout feel simple.",
+   "intro": "Keep the counter moving with a cart, payment selection and receipt in one flow.",
+   "steps": [
+    [
+     "Build the cart",
+     "Find products and adjust quantities before charging."
+    ],
+    [
+     "Record the payment",
+     "Choose the supported payment method and record the amount received."
+    ],
+    [
+     "Keep the sale connected",
+     "Review the transaction in sales history alongside its customer and stock records."
+    ]
+   ],
+   "related": [
+    "product-inventory",
+    "product-customers",
+    "product-reports"
+   ],
+   "note": "Available workflows depend on your company’s enabled modules and your permissions."
+  },
+  "product-inventory": {
+   "headline": "Know what you have. Plan what comes next.",
+   "intro": "Bring products, variants and stock movements into a clearer daily workflow.",
+   "steps": [
+    [
+     "Organize your catalog",
+     "Keep product details and variants together."
+    ],
+    [
+     "Follow stock movements",
+     "Review receipts, sales and adjustments with their references."
+    ],
+    [
+     "Review stock value",
+     "Use stock reports to understand quantities and inventory value."
+    ]
+   ],
+   "related": [
+    "product-purchases",
+    "product-manufacturing",
+    "product-reports"
+   ],
+   "note": "Available workflows depend on your company’s enabled modules and your permissions."
+  },
+  "product-purchases": {
+   "headline": "From supplier to shelf, stay in control.",
+   "intro": "Keep purchasing decisions, supplier records and received goods connected.",
+   "steps": [
+    [
+     "Prepare the purchase",
+     "Select a supplier, items, quantities and unit costs."
+    ],
+    [
+     "Review before receiving",
+     "Check the purchase details and expected delivery."
+    ],
+    [
+     "Follow the balance",
+     "Review purchase history and unpaid supplier amounts."
+    ]
+   ],
+   "related": [
+    "product-inventory",
+    "product-debts",
+    "product-expenses"
+   ],
+   "note": "Available workflows depend on your company’s enabled modules and your permissions."
+  },
+  "product-expenses": {
+   "headline": "See where your business money goes.",
+   "intro": "Record day-to-day spending with the context your team needs to review it.",
+   "steps": [
+    [
+     "Record the essentials",
+     "Capture the date, category, amount and payment method."
+    ],
+    [
+     "Keep the evidence",
+     "Attach a receipt and include a reference or notes."
+    ],
+    [
+     "Review your spending",
+     "Filter expense records and review category totals for a selected period."
+    ]
+   ],
+   "related": [
+    "product-accounting",
+    "product-reports",
+    "product-purchases"
+   ],
+   "note": "Available workflows depend on your company’s enabled modules and your permissions."
+  },
+  "product-debts": {
+   "headline": "Give every unpaid balance a clear next step.",
+   "intro": "Keep customer receivables and supplier payables visible without mixing their workflows.",
+   "steps": [
+    [
+     "Review what is outstanding",
+     "See original amounts, payments and remaining balances."
+    ],
+    [
+     "Follow due dates",
+     "Identify overdue items and upcoming collections."
+    ],
+    [
+     "Record repayments",
+     "Keep payment history connected to the underlying sale or purchase."
+    ]
+   ],
+   "related": [
+    "product-customers",
+    "product-purchases",
+    "product-reports"
+   ],
+   "note": "Available workflows depend on your company’s enabled modules and your permissions."
+  },
+  "product-customers": {
+   "headline": "Remember the customer behind every sale.",
+   "intro": "Keep customer details and transaction history accessible to the people who need them.",
+   "steps": [
+    [
+     "Build a useful directory",
+     "Keep contact details in a shared customer record."
+    ],
+    [
+     "Review sales history",
+     "Find the transactions connected to a customer."
+    ],
+    [
+     "Understand outstanding credit",
+     "Review unpaid balances before extending further credit."
+    ]
+   ],
+   "related": [
+    "product-pos",
+    "product-debts",
+    "product-reports"
+   ],
+   "note": "Available workflows depend on your company’s enabled modules and your permissions."
+  },
+  "product-accounting": {
+   "headline": "Bring daily activity into financial focus.",
+   "intro": "Review financial records and reports alongside the operations that create them.",
+   "steps": [
+    [
+     "Keep records organized",
+     "Work with accounts, journals and transaction references."
+    ],
+    [
+     "Review financial activity",
+     "Follow income and expenses from the accounting workspace."
+    ],
+    [
+     "Use the reports",
+     "Review financial statements for the reporting period you need."
+    ]
+   ],
+   "related": [
+    "product-expenses",
+    "product-reports",
+    "product-debts"
+   ],
+   "note": "Available workflows depend on your company’s enabled modules and your permissions."
+  },
+  "product-reports": {
+   "headline": "A clearer view of every business day.",
+   "intro": "Use reports to review activity by period and, where supported, by authorized branch.",
+   "steps": [
+    [
+     "Choose the scope",
+     "Set the date range and the branch you are authorized to review."
+    ],
+    [
+     "Review the day",
+     "Bring sales, collections and operating expenses into focus."
+    ],
+    [
+     "Share the report",
+     "Use available report exports for review outside the workspace."
+    ]
+   ],
+   "related": [
+    "product-branches",
+    "product-accounting",
+    "product-inventory"
+   ],
+   "note": "Available workflows depend on your company’s enabled modules and your permissions."
+  },
+  "product-services": {
+   "headline": "Keep service work moving.",
+   "intro": "Connect your service catalog, bookings and delivery in a shared workspace.",
+   "steps": [
+    [
+     "Define your services",
+     "Maintain the services your team provides."
+    ],
+    [
+     "Organize the work",
+     "Review appointments and walk-in activity."
+    ],
+    [
+     "Follow delivery",
+     "Keep service records accessible as work progresses."
+    ]
+   ],
+   "related": [
+    "product-customers",
+    "product-hr",
+    "product-expenses"
+   ],
+   "note": "Available workflows depend on your company’s enabled modules and your permissions."
+  },
+  "product-manufacturing": {
+   "headline": "Connect materials to finished goods.",
+   "intro": "For businesses with manufacturing enabled, organize production alongside inventory.",
+   "steps": [
+    [
+     "Prepare production",
+     "Define materials and work orders for the job."
+    ],
+    [
+     "Record output",
+     "Track production, material consumption and wastage."
+    ],
+    [
+     "Review stock effects",
+     "Follow the movements associated with production records."
+    ]
+   ],
+   "related": [
+    "product-inventory",
+    "product-purchases",
+    "product-reports"
+   ],
+   "note": "Available workflows depend on your company’s enabled modules and your permissions."
+  },
+  "product-hr": {
+   "headline": "Bring your people operations together.",
+   "intro": "Keep staff records, attendance and payroll workflows in the same business workspace.",
+   "steps": [
+    [
+     "Organize staff records",
+     "Keep employee information available to authorized users."
+    ],
+    [
+     "Review attendance",
+     "Follow attendance and leave records."
+    ],
+    [
+     "Prepare payroll",
+     "Use the available payroll workflow with appropriate access controls."
+    ]
+   ],
+   "related": [
+    "product-branches",
+    "product-expenses",
+    "product-reports"
+   ],
+   "note": "Available workflows depend on your company’s enabled modules and your permissions."
+  },
+  "product-branches": {
+   "headline": "One business. A clearer view of each location.",
+   "intro": "Organize locations and user access as your business grows beyond a single branch.",
+   "steps": [
+    [
+     "Set up locations",
+     "Maintain the branches your company operates."
+    ],
+    [
+     "Assign access",
+     "Give users access to the branches their responsibilities require."
+    ],
+    [
+     "Review branch activity",
+     "Use supported branch filters to compare operational activity."
+    ]
+   ],
+   "related": [
+    "product-reports",
+    "product-hr",
+    "product-inventory"
+   ],
+   "note": "Available workflows depend on your company’s enabled modules and your permissions."
+  },
+  "industry-retail": {
+   "headline": "Run the shop with less back-and-forth.",
+   "intro": "Keep checkout, stock and customer balances connected through the trading day.",
+   "steps": [
+    [
+     "Open with a stock check",
+     "Review available products and items that need attention."
+    ],
+    [
+     "Trade from one workspace",
+     "Record sales and connect them to customer records."
+    ],
+    [
+     "Close with a clearer view",
+     "Review the day’s sales and operating expenses."
+    ]
+   ],
+   "related": [
+    "product-pos",
+    "product-inventory",
+    "product-debts"
+   ],
+   "note": "Choose the modules that fit your operations. Access and available workflows depend on company setup and permissions."
+  },
+  "industry-restaurants": {
+   "headline": "Bring clarity to the business behind every meal.",
+   "intro": "Organize sales, ingredient purchases and day-to-day spending with a shared business record.",
+   "steps": [
+    [
+     "Prepare for the day",
+     "Review products and supplier purchases."
+    ],
+    [
+     "Record sales as you serve",
+     "Keep payment and sales records together."
+    ],
+    [
+     "Review operating costs",
+     "Track purchasing and expenses alongside daily activity."
+    ]
+   ],
+   "related": [
+    "product-pos",
+    "product-purchases",
+    "product-expenses"
+   ],
+   "note": "Choose the modules that fit your operations. Access and available workflows depend on company setup and permissions."
+  },
+  "industry-pharmacies": {
+   "headline": "Keep product records close to daily sales.",
+   "intro": "Organize the business side of a pharmacy with inventory, purchasing and sales records.",
+   "steps": [
+    [
+     "Organize stock",
+     "Maintain products and supported batch and expiry information."
+    ],
+    [
+     "Plan replenishment",
+     "Review supplier purchasing and stock availability."
+    ],
+    [
+     "Review sales",
+     "Follow daily sales and customer payment records."
+    ]
+   ],
+   "related": [
+    "product-inventory",
+    "product-purchases",
+    "product-pos"
+   ],
+   "note": "Pesaa supports business operations. It does not replace specialized clinical, hotel reservation or industry compliance systems."
+  },
+  "industry-wholesale": {
+   "headline": "Keep volume, suppliers and customer credit connected.",
+   "intro": "Bring bulk purchasing, stock visibility and outstanding balances into one workflow.",
+   "steps": [
+    [
+     "Plan purchasing",
+     "Review suppliers, quantities and unit costs."
+    ],
+    [
+     "Track goods",
+     "Follow available stock and recorded movements."
+    ],
+    [
+     "Follow collections",
+     "Review customer balances and payment history."
+    ]
+   ],
+   "related": [
+    "product-purchases",
+    "product-inventory",
+    "product-debts"
+   ],
+   "note": "Choose the modules that fit your operations. Access and available workflows depend on company setup and permissions."
+  },
+  "industry-service-businesses": {
+   "headline": "More organized service. Less administrative chasing.",
+   "intro": "Keep your service catalog, customer records and business expenses together.",
+   "steps": [
+    [
+     "Define the offering",
+     "Maintain the services your team delivers."
+    ],
+    [
+     "Coordinate customer work",
+     "Review bookings and service records."
+    ],
+    [
+     "Review the business",
+     "Keep expenses and customer information accessible."
+    ]
+   ],
+   "related": [
+    "product-services",
+    "product-customers",
+    "product-expenses"
+   ],
+   "note": "Choose the modules that fit your operations. Access and available workflows depend on company setup and permissions."
+  },
+  "industry-hardware": {
+   "headline": "Keep a wide catalog under control.",
+   "intro": "Organize product stock, purchasing costs and sales for hardware and building supplies.",
+   "steps": [
+    [
+     "Maintain the catalog",
+     "Keep product details and variants organized."
+    ],
+    [
+     "Restock with context",
+     "Review supplier purchase records and unit costs."
+    ],
+    [
+     "Follow sales",
+     "Record transactions and review the stock they affect."
+    ]
+   ],
+   "related": [
+    "product-inventory",
+    "product-purchases",
+    "product-pos"
+   ],
+   "note": "Choose the modules that fit your operations. Access and available workflows depend on company setup and permissions."
+  },
+  "industry-supermarkets": {
+   "headline": "Keep the trading floor and back office connected.",
+   "intro": "Bring everyday checkout, replenishment and spending into one business workspace.",
+   "steps": [
+    [
+     "Prepare the shelves",
+     "Review product availability."
+    ],
+    [
+     "Keep checkout moving",
+     "Build carts and record customer payments."
+    ],
+    [
+     "Review the day",
+     "Follow sales and operating expenses."
+    ]
+   ],
+   "related": [
+    "product-pos",
+    "product-inventory",
+    "product-expenses"
+   ],
+   "note": "Choose the modules that fit your operations. Access and available workflows depend on company setup and permissions."
+  },
+  "industry-automotive": {
+   "headline": "Give parts stock a clearer business record.",
+   "intro": "Manage the purchasing and selling of parts with connected product and supplier records.",
+   "steps": [
+    [
+     "Organize parts",
+     "Maintain product details and variants."
+    ],
+    [
+     "Follow supplier activity",
+     "Review purchasing and stock receipts."
+    ],
+    [
+     "Keep customer context",
+     "Connect customer records to their sales history."
+    ]
+   ],
+   "related": [
+    "product-inventory",
+    "product-purchases",
+    "product-customers"
+   ],
+   "note": "Choose the modules that fit your operations. Access and available workflows depend on company setup and permissions."
+  },
+  "industry-electronics": {
+   "headline": "Stay close to your products and margins.",
+   "intro": "Organize electronics stock, purchase costs and customer sales in one workspace.",
+   "steps": [
+    [
+     "Maintain product detail",
+     "Use supported variants and serial information."
+    ],
+    [
+     "Review purchasing",
+     "Check supplier unit costs before receiving goods."
+    ],
+    [
+     "Follow the customer",
+     "Review customer records and transaction history."
+    ]
+   ],
+   "related": [
+    "product-inventory",
+    "product-purchases",
+    "product-customers"
+   ],
+   "note": "Choose the modules that fit your operations. Access and available workflows depend on company setup and permissions."
+  },
+  "industry-manufacturing": {
+   "headline": "From raw materials to a clearer production day.",
+   "intro": "Use manufacturing alongside inventory when the module is enabled for your company.",
+   "steps": [
+    [
+     "Prepare work orders",
+     "Plan the materials and production work."
+    ],
+    [
+     "Record production",
+     "Follow material consumption, output and wastage."
+    ],
+    [
+     "Review activity",
+     "Use stock records and available reports to check the result."
+    ]
+   ],
+   "related": [
+    "product-manufacturing",
+    "product-inventory",
+    "product-reports"
+   ],
+   "note": "Choose the modules that fit your operations. Access and available workflows depend on company setup and permissions."
+  },
+  "industry-hospitality": {
+   "headline": "A clearer business view behind the guest experience.",
+   "intro": "Organize business sales, staff and expenses alongside your existing hospitality operations.",
+   "steps": [
+    [
+     "Keep spending visible",
+     "Record day-to-day operating costs."
+    ],
+    [
+     "Organize your team",
+     "Maintain staff and attendance records."
+    ],
+    [
+     "Review the books",
+     "Follow financial records and reports."
+    ]
+   ],
+   "related": [
+    "product-expenses",
+    "product-hr",
+    "product-accounting"
+   ],
+   "note": "Pesaa supports business operations. It does not replace specialized clinical, hotel reservation or industry compliance systems."
+  },
+  "industry-other": {
+   "headline": "Build a workspace around how you operate.",
+   "intro": "Choose the relevant Pesaa modules for your products, services, people and locations.",
+   "steps": [
+    [
+     "Start with your workflow",
+     "Identify the operations your team needs to manage."
+    ],
+    [
+     "Choose relevant modules",
+     "Discuss the features that fit your business."
+    ],
+    [
+     "Grow deliberately",
+     "Add locations and access as responsibilities expand."
+    ]
+   ],
+   "related": [
+    "product-inventory",
+    "product-services",
+    "product-branches"
+   ],
+   "note": "Choose the modules that fit your operations. Access and available workflows depend on company setup and permissions."
+  },
+  "industry-agriculture": {
+   "headline": "Keep seasonal stock and supplier activity connected.",
+   "intro": "Organize the business side of an agriculture input store, from purchasing and stock records to customer sales.",
+   "steps": [
+    [
+     "Prepare for seasonal demand",
+     "Review product availability and supplier purchases."
+    ],
+    [
+     "Keep stock organized",
+     "Maintain product details, categories and supported batch information."
+    ],
+    [
+     "Review daily activity",
+     "Follow sales, customer balances and operating expenses."
+    ]
+   ],
+   "related": [
+    "product-inventory",
+    "product-purchases",
+    "product-reports"
+   ],
+   "note": "Choose modules and permissions for your operations. Pesaa business records do not replace specialist agricultural advice or regulatory compliance systems."
+  }
+ },
+ "media": {
+  "/marketing/business-owner-banner.webp": "/marketing/business-owner-banner.webp?v=117619050c6c",
+  "/marketing/cafe-owner.webp": "/marketing/cafe-owner.webp?v=febd8577120b",
+  "/marketing/features/accounting.webp": "/marketing/features/accounting.webp?v=a724924851c3",
+  "/marketing/features/branches.webp": "/marketing/features/branches.webp?v=b76983c04b5d",
+  "/marketing/features/customers.webp": "/marketing/features/customers.webp?v=69829b3e41f5",
+  "/marketing/features/debts.webp": "/marketing/features/debts.webp?v=8c57a08e9201",
+  "/marketing/features/expenses.webp": "/marketing/features/expenses.webp?v=1ed691f178df",
+  "/marketing/features/hr.webp": "/marketing/features/hr.webp?v=8d49f9fbc05f",
+  "/marketing/features/inventory.webp": "/marketing/features/inventory.webp?v=4b0cf4216524",
+  "/marketing/features/manufacturing.webp": "/marketing/features/manufacturing.webp?v=f79e33dcbff1",
+  "/marketing/features/purchases.webp": "/marketing/features/purchases.webp?v=fdb3ec508a90",
+  "/marketing/features/reports.webp": "/marketing/features/reports.webp?v=fb14ae783884",
+  "/marketing/features/services.webp": "/marketing/features/services.webp?v=0535da3d1929",
+  "/marketing/industries/agriculture.webp": "/marketing/industries/agriculture.webp?v=fe241f68f5f3",
+  "/marketing/industries/automotive.webp": "/marketing/industries/automotive.webp?v=99a0d94d9938",
+  "/marketing/industries/electronics.webp": "/marketing/industries/electronics.webp?v=356625c6b009",
+  "/marketing/industries/hardware.webp": "/marketing/industries/hardware.webp?v=50f7584a08e8",
+  "/marketing/industries/hospitality.webp": "/marketing/industries/hospitality.webp?v=0f5eeca6179a",
+  "/marketing/industries/manufacturing.webp": "/marketing/industries/manufacturing.webp?v=01e09b921513",
+  "/marketing/industries/pharmacies.webp": "/marketing/industries/pharmacies.webp?v=9737d8cdc21c",
+  "/marketing/industries/restaurants.webp": "/marketing/industries/restaurants.webp?v=b05c097a811f",
+  "/marketing/industries/retail.webp": "/marketing/industries/retail.webp?v=12798c7bbbf0",
+  "/marketing/industries/service-businesses.webp": "/marketing/industries/service-businesses.webp?v=0d222423ee7c",
+  "/marketing/industries/supermarkets.webp": "/marketing/industries/supermarkets.webp?v=13e0097d3f48",
+  "/marketing/industries/wholesale.webp": "/marketing/industries/wholesale.webp?v=f24e26319670",
+  "/marketing/pesaa-tablet-owner.webp": "/marketing/pesaa-tablet-owner.webp?v=fc1c96e33742",
+  "/marketing/pharmacy-owner.webp": "/marketing/pharmacy-owner.webp?v=2ea36f4d2d6c",
+  "/marketing/service-owner.webp": "/marketing/service-owner.webp?v=d952191f31cf",
+  "/marketing/shop-owner.webp": "/marketing/shop-owner.webp?v=39bb0caae309",
+  "/marketing/wholesale-owner.webp": "/marketing/wholesale-owner.webp?v=3c681d6fdf9d",
+  "/screenshots/accounting-current.webp": "/screenshots/accounting-current.webp?v=d1a64572305c",
+  "/screenshots/accounting-menu-current.webp": "/screenshots/accounting-menu-current.webp?v=969c81bb1303",
+  "/screenshots/accounting.png": "/screenshots/accounting.png?v=16c765b7d938",
+  "/screenshots/branches-menu-current.webp": "/screenshots/branches-menu-current.webp?v=b6ee57439f8d",
+  "/screenshots/crm-current.webp": "/screenshots/crm-current.webp?v=e77f56f7b4ab",
+  "/screenshots/customers-menu-current.webp": "/screenshots/customers-menu-current.webp?v=8ff7190d37a2",
+  "/screenshots/dashboard-current.webp": "/screenshots/dashboard-current.webp?v=f14b0868b1d6",
+  "/screenshots/dashboard.png": "/screenshots/dashboard.png?v=892d9bd39077",
+  "/screenshots/debts-menu-current.webp": "/screenshots/debts-menu-current.webp?v=6a247236ff4f",
+  "/screenshots/expenses-menu-current.webp": "/screenshots/expenses-menu-current.webp?v=c97076011bf1",
+  "/screenshots/hr-current.webp": "/screenshots/hr-current.webp?v=04bdce1a2dec",
+  "/screenshots/hr-menu-current.webp": "/screenshots/hr-menu-current.webp?v=810cba3eef49",
+  "/screenshots/inventory-current.webp": "/screenshots/inventory-current.webp?v=a097f4169677",
+  "/screenshots/inventory-electronics.png": "/screenshots/inventory-electronics.png?v=e6db4dfcf4a4",
+  "/screenshots/inventory-menu-current.webp": "/screenshots/inventory-menu-current.webp?v=177b4bd6d255",
+  "/screenshots/inventory.png": "/screenshots/inventory.png?v=779d3b1d970b",
+  "/screenshots/manufacturing-current.webp": "/screenshots/manufacturing-current.webp?v=40492edfb871",
+  "/screenshots/manufacturing-menu-current.webp": "/screenshots/manufacturing-menu-current.webp?v=41734beec09f",
+  "/screenshots/mobile-home-current.webp": "/screenshots/mobile-home-current.webp?v=228b06e2dc35",
+  "/screenshots/mobile-home.png": "/screenshots/mobile-home.png?v=103c07391320",
+  "/screenshots/mobile-pos-current.webp": "/screenshots/mobile-pos-current.webp?v=6d6c130a6cc2",
+  "/screenshots/mobile-pos.png": "/screenshots/mobile-pos.png?v=35b9d60b79b4",
+  "/screenshots/mobile-reports-current.webp": "/screenshots/mobile-reports-current.webp?v=6d81b881ff6a",
+  "/screenshots/mobile-stats.png": "/screenshots/mobile-stats.png?v=efaa8f65311f",
+  "/screenshots/mobile-transactions-current.webp": "/screenshots/mobile-transactions-current.webp?v=6ca3276ff4fc",
+  "/screenshots/mobile-transactions.png": "/screenshots/mobile-transactions.png?v=37c02d0ac408",
+  "/screenshots/pos-current.webp": "/screenshots/pos-current.webp?v=3324aec4e11d",
+  "/screenshots/pos-menu-current.webp": "/screenshots/pos-menu-current.webp?v=25b424e3d146",
+  "/screenshots/pos-terminal.png": "/screenshots/pos-terminal.png?v=dcfcb2325dbc",
+  "/screenshots/purchases-current.webp": "/screenshots/purchases-current.webp?v=8ca892c6d5e2",
+  "/screenshots/purchases-menu-current.webp": "/screenshots/purchases-menu-current.webp?v=bd93f4a5f1be",
+  "/screenshots/reports-menu-current.webp": "/screenshots/reports-menu-current.webp?v=5c1fcf616212",
+  "/screenshots/sales-pipeline.png": "/screenshots/sales-pipeline.png?v=aa339b08f5f2",
+  "/screenshots/services-menu-current.webp": "/screenshots/services-menu-current.webp?v=bb52f5e9278d"
+ },
+ "posts": [
+  {
+   "slug": "stock-count-vs-shelf",
+   "image": "/marketing/shop-owner.webp",
+   "icon": "Package",
+   "category": "Inventory",
+   "readTime": "4 min read",
+   "title": "Why your stock count and your shelf never agree — and how to fix it",
+   "excerpt": "If the number in your notebook and the number on the shelf are always a little off, the problem usually isn't theft or carelessness — it's timing.",
+   "body": [
+    "If the number in your notebook and the number on the shelf are always a little off, the problem usually isn't theft or carelessness — it's timing. A sale gets rung up, but the stock count gets updated later, by hand, if at all. Every gap between the sale and the update is a chance for the two numbers to drift apart.",
+    "The fix isn't stricter counting — it's removing the manual step. When a sale, a purchase receipt, or a return updates stock automatically, at the moment it happens, there's no window for drift to creep in. The count on the screen is the count on the shelf, because nothing else ever touches it.",
+    "This is also why a return that doesn't put stock back is worse than no return process at all: it looks like the item vanished. A correct return has to restore inventory the same way a sale removes it — automatically, not as a follow-up task someone might forget."
+   ]
+  },
+  {
+   "slug": "vat-inclusive-vs-exclusive-pricing",
+   "image": "/marketing/wholesale-owner.webp",
+   "icon": "Calculator",
+   "category": "Accounting",
+   "readTime": "5 min read",
+   "title": "VAT-inclusive vs. VAT-exclusive pricing: what small shops get wrong",
+   "excerpt": "Most shop owners price things the way customers think about them — but the accounting side can quietly disagree, and that's where the trouble starts.",
+   "body": [
+    "Most shop owners price things the way customers think about them: \"this costs 45,000.\" That price already includes VAT — it's VAT-inclusive. The tax isn't added on top at checkout; it's extracted from the price you already charged.",
+    "The mistake happens when the accounting side treats that same price as VAT-exclusive and adds tax again — turning a 45,000 sale into a 51,864 charge that was never actually collected from anyone. The customer paid 45,000. The books should reflect exactly that, with the VAT portion (about 6,864 at 18%) recorded as tax collected, not tacked on afterward.",
+    "The rule of thumb: decide once, for the whole business, whether your prices include tax or not — and make sure every screen, receipt, and report agrees. The moment one part of the system treats a price as inclusive and another treats it as exclusive, your revenue and your tax filings will quietly stop matching reality."
+   ]
+  },
+  {
+   "slug": "cost-of-three-different-apps",
+   "image": "/marketing/cafe-owner.webp",
+   "icon": "Layers3",
+   "category": "Operations",
+   "readTime": "3 min read",
+   "title": "The real cost of running sales, stock, and books in three different apps",
+   "excerpt": "Separate tools for the register, the warehouse, and the accounts feel free — the real cost shows up later, in re-typing and in numbers that quietly stop matching.",
+   "body": [
+    "Separate tools for the register, the warehouse, and the accounts feel free because each one is cheap or already familiar. The real cost shows up later, as the time spent re-entering the same sale three times, and the discrepancies that appear whenever one of those manual re-entries gets skipped or mistyped.",
+    "Every hand-off between systems is a place for the story to change: a sale that reduced stock in one app might never have told the accounting app it happened at all. Multiply that by every sale, every day, and \"a few minutes of extra typing\" becomes a set of books nobody fully trusts.",
+    "One system doesn't have to mean one giant, complicated tool. It means one place where a sale is a sale — it reduces the right stock, it appears in the right report, and it doesn't need anyone to tell the other two apps about it."
+   ]
+  },
+  {
+   "slug": "cash-mobile-money-card-bookkeeping",
+   "image": "/marketing/pharmacy-owner.webp",
+   "icon": "Wallet",
+   "category": "Accounting",
+   "readTime": "4 min read",
+   "title": "Cash, mobile money, or card: what actually changes in your books",
+   "excerpt": "A sale is a sale, but where the money landed matters — treating every payment method the same is what makes your books stop meaning anything.",
+   "body": [
+    "A sale is a sale, but where the money landed matters for your books. Cash in the drawer, money in a mobile wallet, and a card settlement into the bank are three different assets — and a bookkeeping system that records all of them as \"Accounts Receivable\" is quietly telling you that you're still owed money for a sale you were already paid for.",
+    "Done correctly, a fully-paid cash sale increases Cash. A fully-paid mobile money sale increases the Mobile Money account. Only a sale where payment hasn't happened yet — an invoice, a tab, a delivery-on-credit — should touch Accounts Receivable.",
+    "This distinction is what makes your Cash Flow statement and your bank reconciliation actually mean something. If every sale defaults to the same account regardless of how it was paid, those reports stop reflecting where your money really is."
+   ]
+  }
+ ],
+ "legal": {
+  "/privacy": {
+   "title": "Privacy Policy",
+   "lastUpdated": "September 14, 2026",
+   "blocks": [
+    {
+     "type": "paragraph",
+     "text": "Pesaa (\"we\", \"us\", or \"our\") respects your privacy and is committed to protecting personal data.",
+     "items": []
+    },
+    {
+     "type": "paragraph",
+     "text": "This Privacy Policy explains how we collect, use, store, share, and protect personal information when you access or use Pesaa, our business management platform, including our website, web application, mobile applications, and related services.",
+     "items": []
+    },
+    {
+     "type": "paragraph",
+     "text": "By using Pesaa, you acknowledge the practices described in this Privacy Policy.",
+     "items": []
+    },
+    {
+     "type": "heading",
+     "text": "1. About Pesaa",
+     "items": []
+    },
+    {
+     "type": "paragraph",
+     "text": "Pesaa is a business management platform, based in Rwanda.",
+     "items": []
+    },
+    {
+     "type": "paragraph",
+     "text": "Businesses can use Pesaa to manage activities such as sales, customers, inventory, expenses, accounting records, employees, reporting, and other business information.",
+     "items": []
+    },
+    {
+     "type": "paragraph",
+     "text": "Because Pesaa is a multi-tenant platform, each business operates within its own account and workspace.",
+     "items": []
+    },
+    {
+     "type": "heading",
+     "text": "2. Our role when processing data",
+     "items": []
+    },
+    {
+     "type": "paragraph",
+     "text": "The role Pesaa plays depends on the type of information involved.",
+     "items": []
+    },
+    {
+     "type": "paragraph",
+     "text": "For information you provide directly to us when creating an account, communicating with us, or using our services, Pesaa determines how that information is processed.",
+     "items": []
+    },
+    {
+     "type": "paragraph",
+     "text": "When a business uses Pesaa to store information about its customers, employees, suppliers, transactions, or other business activities, we generally process that information on behalf of that business and according to its instructions.",
+     "items": []
+    },
+    {
+     "type": "paragraph",
+     "text": "If your personal information has been entered into Pesaa by a business that you interact with, you should normally contact that business first if you wish to access, correct, or delete that information.",
+     "items": []
+    },
+    {
+     "type": "heading",
+     "text": "3. Information we collect",
+     "items": []
+    },
+    {
+     "type": "paragraph",
+     "text": "Depending on how you use Pesaa, we may collect:",
+     "items": []
+    },
+    {
+     "type": "list",
+     "text": "",
+     "items": [
+      "**Account and profile information**, including your name, email address, phone number, business name, role, and account credentials.",
+      "**Business information**, including customer records, products, inventory, sales, invoices, expenses, suppliers, employees, accounting information, and other information entered into the platform.",
+      "**Technical and usage information**, such as IP address, device type, browser type, operating system, login activity, timestamps, application activity, and diagnostic information.",
+      "**Communications**, including information you provide when contacting our support, sales, or other teams.",
+      "**Payment and subscription information**, where applicable, including information required to manage subscriptions, billing, and payment status. Payment information may also be processed by third-party payment providers."
+     ]
+    },
+    {
+     "type": "paragraph",
+     "text": "We only seek to collect information reasonably necessary to provide, secure, support, and improve our services.",
+     "items": []
+    },
+    {
+     "type": "heading",
+     "text": "4. How we use information",
+     "items": []
+    },
+    {
+     "type": "paragraph",
+     "text": "We may use information to:",
+     "items": []
+    },
+    {
+     "type": "list",
+     "text": "",
+     "items": [
+      "provide and operate Pesaa;",
+      "create and manage user and business accounts;",
+      "authenticate users and protect accounts;",
+      "process subscriptions and service-related transactions;",
+      "provide customer support;",
+      "maintain separation between business accounts;",
+      "detect fraud, misuse, unauthorized access, and security threats;",
+      "monitor reliability and improve platform performance;",
+      "develop and improve Pesaa features;",
+      "communicate important service, security, and account updates;",
+      "comply with applicable legal and regulatory obligations; and",
+      "protect the rights, property, and security of Pesaa, our customers, and users."
+     ]
+    },
+    {
+     "type": "paragraph",
+     "text": "Where we use aggregated or anonymized information for analytics or product improvement, we aim to ensure that the information does not directly identify an individual.",
+     "items": []
+    },
+    {
+     "type": "paragraph",
+     "text": "**We do not sell personal information or customer business data.**",
+     "items": []
+    },
+    {
+     "type": "heading",
+     "text": "5. Business customer data",
+     "items": []
+    },
+    {
+     "type": "paragraph",
+     "text": "Businesses using Pesaa remain responsible for the personal information they collect and enter into the platform.",
+     "items": []
+    },
+    {
+     "type": "paragraph",
+     "text": "A business using Pesaa should ensure that it has an appropriate legal basis or authorization to collect and process information about its customers, employees, suppliers, and other individuals.",
+     "items": []
+    },
+    {
+     "type": "paragraph",
+     "text": "Pesaa processes such information as necessary to provide the Pesaa service and according to the applicable agreement with the business.",
+     "items": []
+    },
+    {
+     "type": "paragraph",
+     "text": "We do not use one business's confidential business data for the benefit of another business.",
+     "items": []
+    },
+    {
+     "type": "heading",
+     "text": "6. Data separation and security",
+     "items": []
+    },
+    {
+     "type": "paragraph",
+     "text": "Pesaa is designed to keep each business's data logically separated from the data of other businesses using the platform.",
+     "items": []
+    },
+    {
+     "type": "paragraph",
+     "text": "We use reasonable administrative, technical, and organizational safeguards designed to protect information against unauthorized access, loss, misuse, alteration, or disclosure.",
+     "items": []
+    },
+    {
+     "type": "paragraph",
+     "text": "These measures may include access controls, authentication, encryption where appropriate, monitoring, backups, and security practices within our infrastructure.",
+     "items": []
+    },
+    {
+     "type": "paragraph",
+     "text": "However, no online service or method of electronic storage can guarantee absolute security.",
+     "items": []
+    },
+    {
+     "type": "paragraph",
+     "text": "Users are also responsible for maintaining the confidentiality of their account credentials and for notifying us if they suspect unauthorized access to their account.",
+     "items": []
+    },
+    {
+     "type": "heading",
+     "text": "7. When we share information",
+     "items": []
+    },
+    {
+     "type": "paragraph",
+     "text": "We may share information with trusted service providers that help us operate Pesaa, such as providers of cloud infrastructure, communications, analytics, security, customer support, and payment services.",
+     "items": []
+    },
+    {
+     "type": "paragraph",
+     "text": "These providers should only receive information reasonably necessary to perform services on our behalf and are expected to handle it appropriately.",
+     "items": []
+    },
+    {
+     "type": "paragraph",
+     "text": "We may also disclose information where required to:",
+     "items": []
+    },
+    {
+     "type": "list",
+     "text": "",
+     "items": [
+      "comply with applicable law, regulation, court order, or lawful government request;",
+      "investigate fraud, security incidents, or misuse;",
+      "enforce our agreements or protect our legal rights;",
+      "protect users or the public from harm; or",
+      "support a merger, acquisition, restructuring, financing, or transfer of all or part of our business, subject to appropriate safeguards."
+     ]
+    },
+    {
+     "type": "paragraph",
+     "text": "We do not sell customer databases to advertisers or data brokers.",
+     "items": []
+    },
+    {
+     "type": "heading",
+     "text": "8. Data retention",
+     "items": []
+    },
+    {
+     "type": "paragraph",
+     "text": "We retain personal and business information for as long as reasonably necessary to provide Pesaa and fulfill the purposes described in this Privacy Policy.",
+     "items": []
+    },
+    {
+     "type": "paragraph",
+     "text": "When an account is closed or data is no longer required, we may delete or anonymize it within a reasonable period, subject to backup cycles and any legal, regulatory, tax, accounting, fraud-prevention, or security requirements that require us to retain certain information for longer.",
+     "items": []
+    },
+    {
+     "type": "heading",
+     "text": "9. Your rights and choices",
+     "items": []
+    },
+    {
+     "type": "paragraph",
+     "text": "Depending on applicable law and the circumstances, you may have rights relating to your personal information, including the ability to request access, correction, deletion, or other appropriate action concerning your information.",
+     "items": []
+    },
+    {
+     "type": "paragraph",
+     "text": "Account holders may be able to manage certain information directly through Pesaa.",
+     "items": []
+    },
+    {
+     "type": "paragraph",
+     "text": "You may also contact us at [info@pesaa.io](mailto:info@pesaa.io).",
+     "items": []
+    },
+    {
+     "type": "paragraph",
+     "text": "If your information was collected and entered into Pesaa by a business using our platform, please contact that business first. Because that business controls its records, we may need to refer your request to it.",
+     "items": []
+    },
+    {
+     "type": "paragraph",
+     "text": "We may need to verify your identity before processing certain requests.",
+     "items": []
+    },
+    {
+     "type": "heading",
+     "text": "10. Cookies and similar technologies",
+     "items": []
+    },
+    {
+     "type": "paragraph",
+     "text": "Our websites and applications may use cookies or similar technologies where necessary to maintain sessions, remember preferences, improve functionality, understand service usage, and protect accounts.",
+     "items": []
+    },
+    {
+     "type": "paragraph",
+     "text": "Where required by applicable law, we will provide appropriate choices regarding non-essential cookies.",
+     "items": []
+    },
+    {
+     "type": "heading",
+     "text": "11. International data processing",
+     "items": []
+    },
+    {
+     "type": "paragraph",
+     "text": "Pesaa is based in Rwanda, while some of the technology and service providers supporting Pesaa may operate infrastructure in other countries.",
+     "items": []
+    },
+    {
+     "type": "paragraph",
+     "text": "As a result, information may be processed or stored outside the country in which it was originally collected.",
+     "items": []
+    },
+    {
+     "type": "paragraph",
+     "text": "Where required, we take reasonable steps to ensure that appropriate protections are applied when personal information is transferred internationally.",
+     "items": []
+    },
+    {
+     "type": "heading",
+     "text": "12. Children's privacy",
+     "items": []
+    },
+    {
+     "type": "paragraph",
+     "text": "Pesaa is designed primarily for businesses and their authorized users and is not intended for children to create independent business accounts.",
+     "items": []
+    },
+    {
+     "type": "paragraph",
+     "text": "If we become aware that personal information relating to a child has been collected in circumstances where appropriate authorization was required but not obtained, we will take appropriate steps in accordance with applicable law.",
+     "items": []
+    },
+    {
+     "type": "heading",
+     "text": "13. Third-party services",
+     "items": []
+    },
+    {
+     "type": "paragraph",
+     "text": "Pesaa may integrate with or contain links to third-party services.",
+     "items": []
+    },
+    {
+     "type": "paragraph",
+     "text": "Those services may have their own privacy policies and data-handling practices. This Privacy Policy does not govern how independent third parties process information outside Pesaa.",
+     "items": []
+    },
+    {
+     "type": "paragraph",
+     "text": "We encourage users to review the privacy policies of relevant third-party services.",
+     "items": []
+    },
+    {
+     "type": "heading",
+     "text": "14. Changes to this Privacy Policy",
+     "items": []
+    },
+    {
+     "type": "paragraph",
+     "text": "We may update this Privacy Policy as Pesaa evolves or as legal, regulatory, security, or operational requirements change.",
+     "items": []
+    },
+    {
+     "type": "paragraph",
+     "text": "When we make changes, we will update the \"Last updated\" date at the top of this page.",
+     "items": []
+    },
+    {
+     "type": "paragraph",
+     "text": "If changes materially affect how we process personal information, we may provide additional notice through Pesaa, by email, or through another appropriate communication channel.",
+     "items": []
+    },
+    {
+     "type": "heading",
+     "text": "15. Contact us",
+     "items": []
+    },
+    {
+     "type": "paragraph",
+     "text": "If you have questions, concerns, or requests regarding this Privacy Policy or how Pesaa handles personal information, please contact:",
+     "items": []
+    },
+    {
+     "type": "paragraph",
+     "text": "**Pesaa**Kigali, RwandaEmail: [info@pesaa.io](mailto:info@pesaa.io)Website: [https://pesaa.io](https://pesaa.io)",
+     "items": []
+    }
+   ]
+  },
+  "/terms": {
+   "title": "Terms of Service",
+   "lastUpdated": "September 10, 2026",
+   "blocks": [
+    {
+     "type": "paragraph",
+     "text": "These Terms of Service (\"Terms\") govern your access to and use of Pesaa (\"we\", \"us\"). By creating an account or using Pesaa, you agree to these Terms on behalf of yourself and, if applicable, the business you represent (\"you\", your \"tenant\").",
+     "items": []
+    },
+    {
+     "type": "heading",
+     "text": "1. Your account",
+     "items": []
+    },
+    {
+     "type": "paragraph",
+     "text": "You must provide accurate information when creating an account and keep your login credentials secure. You are responsible for all activity that happens under your account and your tenant.",
+     "items": []
+    },
+    {
+     "type": "heading",
+     "text": "2. Your data",
+     "items": []
+    },
+    {
+     "type": "paragraph",
+     "text": "You retain ownership of all business data you enter into Pesaa — your customers, sales, inventory, accounting, and employee records. We process that data only to provide the service to you, as described in our [Privacy Policy](/privacy). You are responsible for the accuracy and legality of the data you enter, and for having the right to store any customer or employee information you add.",
+     "items": []
+    },
+    {
+     "type": "heading",
+     "text": "3. Plans and billing",
+     "items": []
+    },
+    {
+     "type": "paragraph",
+     "text": "Pesaa offers a free plan and paid plans with additional users, modules, and support. If you choose a paid plan, we will confirm pricing and billing terms with you before charging. You can change or cancel your plan at any time; downgrading may reduce access to certain modules or user seats.",
+     "items": []
+    },
+    {
+     "type": "heading",
+     "text": "4. Acceptable use",
+     "items": []
+    },
+    {
+     "type": "paragraph",
+     "text": "You agree not to:",
+     "items": []
+    },
+    {
+     "type": "list",
+     "text": "",
+     "items": [
+      "Use Pesaa for any unlawful purpose, or to store data you don't have the right to store.",
+      "Attempt to access another tenant's data or bypass account or tenant isolation controls.",
+      "Interfere with or disrupt the platform's infrastructure, or attempt to reverse-engineer it.",
+      "Resell or provide access to Pesaa to third parties outside your own business without our agreement."
+     ]
+    },
+    {
+     "type": "heading",
+     "text": "5. Availability",
+     "items": []
+    },
+    {
+     "type": "paragraph",
+     "text": "We work to keep Pesaa available and reliable, but the service is provided on an \"as is\" and \"as available\" basis. We may need to modify, suspend, or update features from time to time, and we'll try to give notice of changes that materially affect you.",
+     "items": []
+    },
+    {
+     "type": "heading",
+     "text": "6. Suspension and termination",
+     "items": []
+    },
+    {
+     "type": "paragraph",
+     "text": "You may stop using Pesaa and close your account at any time. We may suspend or terminate accounts that violate these Terms, misuse the platform, or fail to pay for a paid plan, after reasonable notice where practical.",
+     "items": []
+    },
+    {
+     "type": "heading",
+     "text": "7. Limitation of liability",
+     "items": []
+    },
+    {
+     "type": "paragraph",
+     "text": "To the maximum extent permitted by law, Pesaa is not liable for indirect, incidental, or consequential damages arising from your use of Pesaa. Nothing in these Terms limits liability that cannot be limited under applicable law.",
+     "items": []
+    },
+    {
+     "type": "heading",
+     "text": "8. Changes to these Terms",
+     "items": []
+    },
+    {
+     "type": "paragraph",
+     "text": "We may update these Terms as the product evolves. We'll update the date at the top of this page when we do, and where changes are material, we'll let tenant owners know directly.",
+     "items": []
+    },
+    {
+     "type": "heading",
+     "text": "9. Governing law",
+     "items": []
+    },
+    {
+     "type": "paragraph",
+     "text": "These Terms are governed by the laws of Rwanda, where Pesaa is based, without regard to conflict-of-law rules.",
+     "items": []
+    },
+    {
+     "type": "heading",
+     "text": "10. Contact",
+     "items": []
+    },
+    {
+     "type": "paragraph",
+     "text": "Questions about these Terms can be sent to [info@pesaa.io](mailto:info@pesaa.io).",
+     "items": []
+    }
+   ]
+  }
+ }
+}

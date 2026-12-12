@@ -3,6 +3,9 @@ import { Comfortaa, Geist, Geist_Mono } from "next/font/google";
 import "./globals.css";
 import { siteConfig } from "@/lib/site";
 import { VisitTracker } from "@/components/marketing/VisitTracker";
+import { SiteContentProvider } from "@/components/cms/SiteContent";
+import { CmsAnchor } from "@/components/cms/CmsSections";
+import { getCmsMenus, getCmsSettings } from "@/lib/cms";
 
 const geistSans = Geist({ variable: "--font-geist-sans", subsets: ["latin"] });
 const geistMono = Geist_Mono({ variable: "--font-geist-mono", subsets: ["latin"] });
@@ -45,10 +48,18 @@ export const metadata: Metadata = {
   robots: { index: true, follow: true },
 };
 
-export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
+const TONES = { info: "bg-[var(--brand-navy)] text-white", success: "bg-primary text-white", warning: "bg-amber-100 text-amber-900" } as const;
+
+export default async function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
+  // Menus and the announcement bar from Super Admin › Website (null until published: the built-in navigation then shows).
+  const [menus, settings] = await Promise.all([getCmsMenus(), getCmsSettings()]);
+  const announcement = settings?.announcement?.enabled && settings.announcement.text ? settings.announcement : null;
   return (
     <html lang="en" className={`${geistSans.variable} ${geistMono.variable} ${comfortaa.variable} h-full antialiased`}>
-      <body className="min-h-full flex flex-col">{children}<VisitTracker /></body>
+      <body className="min-h-full flex flex-col">
+        {announcement && <p role="note" className={`px-4 py-2 text-center text-xs font-semibold ${TONES[announcement.tone ?? "info"]}`}>{announcement.text}{announcement.link && <> <CmsAnchor href={announcement.link.href} className="underline underline-offset-2">{announcement.link.label}</CmsAnchor></>}</p>}
+        <SiteContentProvider menus={menus} settings={settings}>{children}</SiteContentProvider><VisitTracker />
+      </body>
     </html>
   );
 }

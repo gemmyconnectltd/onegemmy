@@ -1,3 +1,5 @@
+import { CmsPageView, cmsMetadata, hasSections } from "@/components/cms/CmsPage";
+import { getCmsPage } from "@/lib/cms";
 import { PageHero } from "@/components/marketing/PageHero";
 import type { Metadata } from "next";
 import { Mail, MapPin } from "lucide-react";
@@ -6,11 +8,11 @@ import { Footer } from "@/components/layout/Footer";
 import { ContactForm } from "@/components/marketing/ContactForm";
 import { siteConfig } from "@/lib/site";
 
-export const metadata: Metadata = {
+const builtInMetadata: Metadata = {
   title: `Contact - ${siteConfig.name}`,
 };
 
-export default function ContactPage() {
+function BuiltInPage() {
   return (
     <div className="pesaa-landing marketing-page min-h-screen bg-white text-slate-900">
       <Navbar />
@@ -59,4 +61,14 @@ export default function ContactPage() {
       <Footer />
     </div>
   );
+}
+
+// Super Admin › Website: the published page replaces the built-in one; until then (or when the API is unreachable) the built-in page shows.
+export async function generateMetadata(): Promise<Metadata> {
+  return cmsMetadata(await getCmsPage("/contact"), builtInMetadata);
+}
+
+export default async function Page() {
+  const page = await getCmsPage("/contact");
+  return hasSections(page) ? <CmsPageView page={page} /> : <BuiltInPage />;
 }

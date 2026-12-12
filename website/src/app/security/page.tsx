@@ -1,9 +1,11 @@
+import { CmsPageView, cmsMetadata, hasSections } from "@/components/cms/CmsPage";
+import { getCmsPage } from "@/lib/cms";
 import type { Metadata } from "next";
 import { ShieldCheck, KeyRound, Building2, Lock, Mail } from "lucide-react";
 import { LegalLayout } from "@/components/layout/LegalLayout";
 import { siteConfig } from "@/lib/site";
 
-export const metadata: Metadata = {
+const builtInMetadata: Metadata = {
   title: `Security - ${siteConfig.name}`,
 };
 
@@ -34,7 +36,7 @@ const practices = [
   },
 ];
 
-export default function SecurityPage() {
+function BuiltInPage() {
   return (
     <LegalLayout title="Security" lastUpdated="September 10, 2026">
       <p>
@@ -85,4 +87,14 @@ export default function SecurityPage() {
       </p>
     </LegalLayout>
   );
+}
+
+// Super Admin › Website: the published page replaces the built-in one; until then (or when the API is unreachable) the built-in page shows.
+export async function generateMetadata(): Promise<Metadata> {
+  return cmsMetadata(await getCmsPage("/security"), builtInMetadata);
+}
+
+export default async function Page() {
+  const page = await getCmsPage("/security");
+  return hasSections(page) ? <CmsPageView page={page} /> : <BuiltInPage />;
 }

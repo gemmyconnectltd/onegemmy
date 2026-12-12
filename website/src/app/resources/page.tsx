@@ -6,38 +6,47 @@ import { Clock } from "lucide-react";
 import { Navbar } from "@/components/ui/Navbar";
 import { Footer } from "@/components/layout/Footer";
 import { siteConfig } from "@/lib/site";
-import { blogPosts } from "@/lib/blogPosts";
+import { getPostCards } from "@/lib/cmsPosts";
+import { getCmsPage } from "@/lib/cms";
+import { CmsSections } from "@/components/cms/CmsSections";
+import { cmsMetadata, hasSections } from "@/components/cms/CmsPage";
 
-export const metadata: Metadata = {
+const builtInMetadata: Metadata = {
   title: `Resources - ${siteConfig.name}`,
 };
 
-export default function ResourcesPage() {
+export async function generateMetadata(): Promise<Metadata> {
+  return cmsMetadata(await getCmsPage("/resources"), builtInMetadata);
+}
+
+export default async function ResourcesPage() {
+  const [posts, page] = await Promise.all([getPostCards(), getCmsPage("/resources")]);
   return (
     <div className="pesaa-landing marketing-page min-h-screen bg-white text-slate-900">
       <Navbar />
       <main>
 
-      <PageHero eyebrow="Resources for your business" title={<>Insights on Sales, Inventory, and Financial Operations</>} description={<>Practical guidance for business owners, drawn directly from building this platform.</>} image="/marketing/cafe-owner.webp" imageAlt="Illustrative café owner at work" />
+      {hasSections(page) ? <CmsSections page={page} /> : <PageHero eyebrow="Resources for your business" title={<>Insights on Sales, Inventory, and Financial Operations</>} description={<>Practical guidance for business owners, drawn directly from building this platform.</>} image="/marketing/cafe-owner.webp" imageAlt="Illustrative café owner at work" />}
 
       {/* Article cards */}
       <section className="landing-section px-5 sm:px-8">
         <div className="max-w-[1176px] mx-auto">
           <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-6">
-            {blogPosts.map((post) => (
+            {posts.map((post) => (
               <Link
                 key={post.slug}
                 href={`/resources/${post.slug}`}
                 className="group bg-card border border-border rounded-2xl overflow-hidden flex flex-col hover:border-[var(--primary)]/40 hover:shadow-md transition-all"
               >
                 <div className="relative aspect-[16/10] bg-surface">
-                  <Image
+                  {post.image && <Image
                     src={post.image}
-                    alt={post.title}
+                    alt={post.imageAlt}
+                    unoptimized={post.image.startsWith("http")}
                     fill
                     sizes="(min-width: 640px) 50vw, 100vw"
                     className="object-cover"
-                  />
+                  />}
                 </div>
                 <div className="p-6 flex flex-col flex-1">
                   <div className="flex items-center gap-2 mb-3">

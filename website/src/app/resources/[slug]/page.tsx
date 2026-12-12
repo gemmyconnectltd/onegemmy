@@ -8,23 +8,35 @@ import { Navbar } from "@/components/ui/Navbar";
 import { Footer } from "@/components/layout/Footer";
 import { siteConfig } from "@/lib/site";
 import { blogPosts, getBlogPost } from "@/lib/blogPosts";
+import { getCmsPage, mediaAlt, mediaUrl } from "@/lib/cms";
+import { getPostCards } from "@/lib/cmsPosts";
+import { RichText, proseClass } from "@/components/cms/CmsSections";
+import { cmsMetadata } from "@/components/cms/CmsPage";
 
-export function generateStaticParams() {
-  return blogPosts.map((post) => ({ slug: post.slug }));
+export async function generateStaticParams() {
+  return (await getPostCards()).map((post) => ({ slug: post.slug }));
 }
 
 export async function generateMetadata({ params }: { params: Promise<{ slug: string }> }): Promise<Metadata> {
   const { slug } = await params;
   const post = getBlogPost(slug);
-  return { title: post ? `${post.title} - ${siteConfig.name}` : `Resources - ${siteConfig.name}` };
+  const fallback: Metadata = { title: post ? `${post.title} - ${siteConfig.name}` : `Resources - ${siteConfig.name}` };
+  return cmsMetadata(await getCmsPage(`/resources/${slug}`), fallback);
 }
 
 export default async function BlogPostPage({ params }: { params: Promise<{ slug: string }> }) {
   const { slug } = await params;
-  const post = getBlogPost(slug);
-  if (!post) notFound();
+  const cms = await getCmsPage(`/resources/${slug}`);
+  const builtIn = cms ? undefined : getBlogPost(slug);
+  if (!cms && !builtIn) notFound();
+  const post = cms
+    ? { slug, title: cms.title, category: cms.meta.category ?? "", readTime: cms.meta.read_time ?? "", image: mediaUrl(cms.meta.image, cms), imageAlt: mediaAlt(cms.meta.image, cms) || cms.title }
+    : { ...builtIn!, imageAlt: builtIn!.title };
+  const body = cms
+    ? cms.sections.filter((s) => s.type === "rich_text").map((s) => <RichText key={s.id} blocks={(s.content as { body: never[] }).body} className={proseClass} />)
+    : builtIn!.body.map((p, i) => <p key={i} className="text-muted leading-relaxed text-[15px]">{p}</p>);
 
-  const related = blogPosts.filter((p) => p.slug !== post.slug).slice(0, 2);
+  const related = (cms ? await getPostCards() : blogPosts).filter((p) => p.slug !== post.slug).slice(0, 2);
 
   return (
     <div className="pesaa-landing marketing-page min-h-screen bg-white text-slate-900">
@@ -38,18 +50,16 @@ export default async function BlogPostPage({ params }: { params: Promise<{ slug:
       {/* Cover image */}
       <section className="px-5 sm:px-8 relative">
         <div className="max-w-3xl mx-auto">
-          <div className="relative aspect-[16/9] rounded-2xl overflow-hidden shadow-lg border border-border">
-            <Image src={post.image} alt={post.title} fill sizes="(min-width: 768px) 768px, 100vw" className="object-cover" />
-          </div>
+          {post.image && <div className="relative aspect-[16/9] rounded-2xl overflow-hidden shadow-lg border border-border">
+            <Image src={post.image} alt={post.imageAlt} fill sizes="(min-width: 768px) 768px, 100vw" className="object-cover" unoptimized={post.image.startsWith("http")} />
+          </div>}
         </div>
       </section>
 
       {/* Article body */}
       <section className="pt-12 pb-16 px-5 sm:px-8">
         <article className="max-w-3xl mx-auto space-y-5">
-          {post.body.map((p, i) => (
-            <p key={i} className="text-muted leading-relaxed text-[15px]">{p}</p>
-          ))}
+          {body}
         </article>
       </section>
 

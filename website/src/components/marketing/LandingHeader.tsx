@@ -6,7 +6,8 @@ import { usePathname } from "next/navigation";
 import { ArrowRight, Check, ChevronDown, Globe, Menu, X } from "lucide-react";
 import { BrandLogo } from "@/components/ui/BrandLogo";
 import { MegaMenuContent, MegaMenuSection, ProductMenuFooter } from "./MegaMenu";
-import { marketingMenus, type MarketingMenu } from "@/lib/navigation";
+import type { MarketingMenu } from "@/lib/navigation";
+import { useMarketingMenus } from "@/components/cms/SiteContent";
 import { appUrl, siteConfig } from "@/lib/site";
 
 type Disclosure = MarketingMenu;
@@ -14,6 +15,7 @@ function Brand({ onNavigate }: { onNavigate: () => void }) {
   return <Link href="/" onClick={onNavigate} aria-label={`${siteConfig.name} home`} className="inline-flex shrink-0 items-center rounded-lg"><BrandLogo height={32} priority className="h-7 w-auto sm:h-8" /></Link>;
 }
 export function LandingHeader() {
+  const menus = useMarketingMenus();
   const pathname = usePathname();
   const [dropdown, setDropdown] = useState<Disclosure | null>(null);
   const [resourceLeft, setResourceLeft] = useState(16);
@@ -93,7 +95,7 @@ export function LandingHeader() {
     });
   }
   const triggerClass = "inline-flex min-h-11 items-center gap-1.5 rounded-lg px-2 text-sm font-medium text-muted transition-colors hover:bg-primary/5 hover:text-accent aria-expanded:text-accent";
-  const activeMenu = marketingMenus.find(menu => menu.key === dropdown);
+  const activeMenu = menus.find(menu => menu.key === dropdown);
   function closeMobile() { setMobileOpen(false); setExpanded(null); mobileTrigger.current?.focus(); }
 
   return <header ref={header} className="marketing-header relative z-40 border-b border-border bg-white" onBlur={event => {
@@ -102,7 +104,7 @@ export function LandingHeader() {
     <div className="landing-container flex h-[72px] items-center justify-between gap-2 lg:gap-4">
       <Brand onNavigate={close} />
       <nav aria-label="Main navigation" className="hidden items-center gap-4 lg:flex">
-        {marketingMenus.map(menu => <button key={menu.key} type="button" data-disclosure={menu.key} aria-expanded={dropdown === menu.key} aria-controls={`mega-${menu.key}`} onKeyDown={event => triggerKey(event, menu.key)} onClick={event => { if (menu.key === "resources") positionResources(event.currentTarget); setDropdown(current => current === menu.key ? null : menu.key); }} className={triggerClass}>{menu.label}<ChevronDown size={14} aria-hidden="true" className={`transition-transform ${dropdown === menu.key ? "rotate-180" : ""}`} /></button>)}
+        {menus.map(menu => <button key={menu.key} type="button" data-disclosure={menu.key} aria-expanded={dropdown === menu.key} aria-controls={`mega-${menu.key}`} onKeyDown={event => triggerKey(event, menu.key)} onClick={event => { if (menu.key === "resources") positionResources(event.currentTarget); setDropdown(current => current === menu.key ? null : menu.key); }} className={triggerClass}>{menu.label}<ChevronDown size={14} aria-hidden="true" className={`transition-transform ${dropdown === menu.key ? "rotate-180" : ""}`} /></button>)}
         <Link href="/pricing" onClick={close} aria-current={pathname === "/pricing" ? "page" : undefined} className={`${triggerClass} aria-[current=page]:text-accent`}>Pricing</Link>
         <Link href="/company" onClick={close} aria-current={pathname === "/company" ? "page" : undefined} className={`${triggerClass} aria-[current=page]:text-accent`}>About</Link>
       </nav>
@@ -127,7 +129,7 @@ export function LandingHeader() {
     </div></div></div>}
     <dialog ref={dialog} id="mobile-navigation" aria-label="Main navigation" onCancel={event => { event.preventDefault(); closeMobile(); }} onClick={event => { if (event.target === event.currentTarget) { const bounds = event.currentTarget.getBoundingClientRect(); if (event.clientX < bounds.left || event.clientX > bounds.right) closeMobile(); } }} className="marketing-mobile-drawer m-0 ml-auto h-dvh max-h-dvh w-full max-w-md border-l border-border bg-white p-0 text-foreground">
       <div className="flex h-full flex-col"><div className="flex shrink-0 items-center justify-between border-b border-border p-5"><Brand onNavigate={closeMobile} /><button ref={closeButton} type="button" aria-label="Close menu" onClick={closeMobile} className="flex h-11 w-11 items-center justify-center rounded-lg border border-border"><X size={21} aria-hidden="true" /></button></div>
-        <nav aria-label="Mobile main navigation" className="min-h-0 flex-1 overflow-y-auto p-4">{marketingMenus.map(menu => <div key={menu.key} className="border-b border-border"><button type="button" aria-expanded={expanded === menu.key} aria-controls={`mobile-${menu.key}`} onClick={() => setExpanded(current => current === menu.key ? null : menu.key)} className="flex min-h-14 w-full items-center justify-between rounded-lg px-3 text-left text-base font-semibold hover:bg-primary/5">{menu.label}<ChevronDown size={16} aria-hidden="true" className={`transition-transform ${expanded === menu.key ? "rotate-180" : ""}`} /></button>{expanded === menu.key && <div id={`mobile-${menu.key}`} className="space-y-5 pb-4 pt-3">{menu.sections.map(section => <MegaMenuSection key={section.title} section={section} onNavigate={closeMobile} compact />)}{menu.key === "product" && <ProductMenuFooter onNavigate={closeMobile} />}</div>}</div>)}<Link href="/pricing" onClick={closeMobile} className="flex min-h-14 items-center rounded-lg px-3 font-semibold hover:bg-primary/5">Pricing</Link><Link href="/company" onClick={closeMobile} className="flex min-h-14 items-center rounded-lg px-3 font-semibold hover:bg-primary/5">About</Link><p lang="en" className="flex min-h-11 items-center gap-2 px-3 text-sm text-muted"><Globe size={16} aria-hidden="true" />English<Check size={14} aria-label="Current language" /></p></nav>
+        <nav aria-label="Mobile main navigation" className="min-h-0 flex-1 overflow-y-auto p-4">{menus.map(menu => <div key={menu.key} className="border-b border-border"><button type="button" aria-expanded={expanded === menu.key} aria-controls={`mobile-${menu.key}`} onClick={() => setExpanded(current => current === menu.key ? null : menu.key)} className="flex min-h-14 w-full items-center justify-between rounded-lg px-3 text-left text-base font-semibold hover:bg-primary/5">{menu.label}<ChevronDown size={16} aria-hidden="true" className={`transition-transform ${expanded === menu.key ? "rotate-180" : ""}`} /></button>{expanded === menu.key && <div id={`mobile-${menu.key}`} className="space-y-5 pb-4 pt-3">{menu.sections.map(section => <MegaMenuSection key={section.title} section={section} onNavigate={closeMobile} compact />)}{menu.key === "product" && <ProductMenuFooter onNavigate={closeMobile} />}</div>}</div>)}<Link href="/pricing" onClick={closeMobile} className="flex min-h-14 items-center rounded-lg px-3 font-semibold hover:bg-primary/5">Pricing</Link><Link href="/company" onClick={closeMobile} className="flex min-h-14 items-center rounded-lg px-3 font-semibold hover:bg-primary/5">About</Link><p lang="en" className="flex min-h-11 items-center gap-2 px-3 text-sm text-muted"><Globe size={16} aria-hidden="true" />English<Check size={14} aria-label="Current language" /></p></nav>
         <div className="flex shrink-0 gap-3 border-t border-border bg-white p-5"><a href={appUrl("/login")} className="landing-secondary flex-1 text-sm">Sign in</a><a href={appUrl("/register")} className="landing-button flex-1 text-sm">Get started<ArrowRight size={16} aria-hidden="true" /></a></div>
       </div>
     </dialog>
