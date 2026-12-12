@@ -118,6 +118,11 @@ async def add_section(page_id: uuid.UUID, data: schemas.SectionCreate, db: DbSes
     return success_response(data=(await service.add_section(db, user, page_id, data)).model_dump(mode="json"), message="Section added", status_code=201)
 
 
+@router.post("/pages/{page_id}/load-built-in")
+async def load_built_in(page_id: uuid.UUID, db: DbSession, user: SuperUser):
+    return success_response(data=(await service.load_built_in(db, user, page_id)).model_dump(mode="json"), message="Built-in content loaded (draft)")
+
+
 @router.patch("/pages/{page_id}/sections/{section_id}")
 async def update_section(page_id: uuid.UUID, section_id: uuid.UUID, data: schemas.SectionUpdate, db: DbSession, user: SuperUser):
     return success_response(data=(await service.update_section(db, user, page_id, section_id, data)).model_dump(mode="json"), message="Section saved")

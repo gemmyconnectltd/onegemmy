@@ -20,7 +20,7 @@ export const SECTION_TYPES: Record<string, { label: string; help: string; icon: 
 };
 
 const COMPONENT_LABEL: Record<string, string> = {
-  industry_showcase: "Industry showcase", global_reach: "Global reach", global_reach_strip: "Global reach strip", trust_band: "Trust band (RRA, security, call to action)",
+  product_directory: "All products (cards)", industry_directory: "All industries (cards)", industry_showcase: "Industry showcase", global_reach: "Global reach", global_reach_strip: "Global reach strip", trust_band: "Trust band (RRA, security, call to action)",
   trust_badges: "Trust badges", plan_comparison: "Plan comparison", pricing_plans: "Pricing plans", feature_showcase: "Feature tabs", product_demo: "Product demo", contact_form_component: "Contact form",
 };
 

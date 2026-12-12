@@ -12,6 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.modules.website import schemas, service
 from app.modules.website.models import WebsitePage, WebsiteRevision, WebsiteSection
+from app.modules.website.seed_system import SYSTEM_SECTIONS
 
 SEED = Path(__file__).parent / "seed" / "content.json"
 
@@ -86,6 +87,18 @@ def _nav_menu(items: list[dict]) -> list[dict]:
     return [{"label": i["title"], "href": i["href"], "description": i.get("description") or "", "icon": i.get("icon")} for i in items]
 
 
+async def _fill_empty(db: AsyncSession, path: str, sections: list[tuple[str, str, dict]]) -> bool:
+    """A built-in page imported before its content was: give it today's sections as a draft. Never touches a page that has
+    sections or has ever been published (someone has worked on it)."""
+    page = (await db.execute(select(WebsitePage).where(WebsitePage.path == path))).scalar_one_or_none()
+    if page is None or not sections or page.sections or page.published_revision_id is not None:
+        return False
+    for position, (name, type_, content) in enumerate(sections):
+        db.add(WebsiteSection(page_id=page.id, type=type_, title=name, content=schemas.validate_section(type_, content), position=position))
+    await db.commit()
+    return True
+
+
 async def _make_page(db: AsyncSession, path: str, group: str, title: str, *, description: str | None = None, meta: dict | None = None,
                      sections: list[tuple[str, str, dict]] = (), kind: str = "system", publish: bool = True) -> bool:
     if (await db.execute(select(WebsitePage.id).where(WebsitePage.path == path))).first():
@@ -131,8 +144,11 @@ async def import_builtin_content(db: AsyncSession) -> dict:
                             sections=[("Policy text", "rich_text", {"body": doc["blocks"]})]):
             made.append(path)
     for path, title in DRAFT_SYSTEM:
-        if await _make_page(db, path, "page", title, publish=False):
+        sections = SYSTEM_SECTIONS.get(path, [])
+        if await _make_page(db, path, "page", title, sections=sections, publish=False):
             made.append(f"{path} (draft)")
+        elif await _fill_empty(db, path, sections):
+            made.append(f"{path} (draft, content added)")
 
     published = []
     if not (await db.execute(select(WebsiteRevision.id).where(WebsiteRevision.entity_type == "menus").limit(1))).first():

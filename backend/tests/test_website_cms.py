@@ -142,6 +142,12 @@ async def test_the_website_own_pages_keep_their_address_and_stay_published(db):
             assert (await c.post(f"{ADMIN}/pages/{home.id}/unpublish")).status_code == 422
             assert (await c.post(f"{ADMIN}/pages/{home.id}/archive")).status_code == 422
             assert "/" in [r["path"] for r in (await c.get(f"{PUBLIC}/sitemap")).json()["data"]]
+            # An empty built-in page can load today's content as draft sections, once; anchors keep links like /company#about working.
+            company = await service.create_page(db, who["user"], schemas.PageCreate(path="/company", title="Company"), kind="system")
+            loaded = (await c.post(f"{ADMIN}/pages/{company.id}/load-built-in")).json()["data"]
+            assert loaded["status"] == "draft" and "about" in [s["content"].get("anchor") for s in loaded["sections"]]
+            assert (await c.post(f"{ADMIN}/pages/{company.id}/load-built-in")).status_code == 409
+            assert (await c.post(f"{ADMIN}/pages/{home.id}/load-built-in")).status_code == 422
     finally:
         app.dependency_overrides.clear()
 

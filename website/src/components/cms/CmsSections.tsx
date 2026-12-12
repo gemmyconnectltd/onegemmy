@@ -3,7 +3,7 @@
 import type { ReactNode } from "react";
 import Image from "next/image";
 import Link from "next/link";
-import { ArrowRight, ChevronRight, CircleCheck, Receipt, ShoppingCart, TrendingUp, Truck } from "lucide-react";
+import { ArrowRight, Check, ChevronRight, CircleCheck, Receipt, ShoppingCart, TrendingUp, Truck } from "lucide-react";
 import { BusinessProductImage } from "@/components/marketing/BusinessProductImage";
 import { CallToAction } from "@/components/marketing/CallToAction";
 import { ContactForm } from "@/components/marketing/ContactForm";
@@ -24,6 +24,8 @@ function CmsIcon({ icon, ...props }: { icon?: string | null } & LucideProps) {
   return createElement(cmsIcon(icon), props);
 }
 import { fetchPricing } from "@/lib/pricing";
+import { getPlatformStats, MIN_BUSINESSES_TO_SHOW } from "@/lib/publicStats";
+import { industries, products } from "@/lib/navigation";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 type Content = Record<string, any>;
@@ -122,7 +124,8 @@ function PageHeroSection({ c, page, first }: { c: Content; page: CmsPage; first:
 }
 
 function MediaSplit({ c, page }: { c: Content; page: CmsPage }) {
-  const text = <div><>{c.eyebrow && <Eyebrow>{c.eyebrow}</Eyebrow>}</><h2 className="landing-title max-w-[370px]"><Lines text={c.heading} /></h2>{c.description && <p className="landing-description max-w-[380px]">{c.description}</p>}{c.cta && <div className="mt-6 flex flex-wrap items-center gap-3"><Button link={c.cta} /></div>}{c.note && <p className="mt-3 text-xs text-muted">{c.note}</p>}</div>;
+  const checklist = !!c.bullets?.length && c.bullets.every((b: Content) => !b.description);
+  const text = <div><>{c.eyebrow && <Eyebrow>{c.eyebrow}</Eyebrow>}</><h2 className="landing-title max-w-[370px]"><Lines text={c.heading} /></h2>{c.description && <p className="landing-description max-w-[380px]">{c.description}</p>}{checklist && c.variant !== "phones" && <ul className="mt-5 space-y-3">{c.bullets.map((b: Content) => <li key={b.title} className="flex items-center gap-2.5 text-sm text-foreground/80"><Check size={18} className="shrink-0 text-accent" aria-hidden />{b.title}</li>)}</ul>}{c.cta && <div className="mt-6 flex flex-wrap items-center gap-3"><Button link={c.cta} /></div>}{c.note && <p className="mt-3 text-xs text-muted">{c.note}</p>}</div>;
   if (c.variant === "phones") {
     const [left, right] = c.images || [];
     return <section className="overflow-hidden bg-primary/5 py-8 lg:py-10"><div className="landing-container grid items-center gap-8 lg:grid-cols-[1fr_0.85fr_0.7fr]">
@@ -139,7 +142,7 @@ function MediaSplit({ c, page }: { c: Content; page: CmsPage }) {
     : <div className="relative aspect-[4/3] overflow-hidden rounded-lg bg-surface"><Img media={c.image} page={page} fill sizes="(min-width: 1024px) 50vw, 100vw" className="object-cover" /></div>;
   return <section className="landing-container grid scroll-mt-6 items-center gap-8 py-10 lg:grid-cols-[0.8fr_1.2fr] lg:gap-12 lg:py-12">
     {c.image_side === "left" ? <>{picture}{text}</> : <>{text}{picture}</>}
-    {!!c.bullets?.length && <ul className="grid gap-3 sm:grid-cols-2 lg:col-span-2">{c.bullets.map((b: Content) => { return <li key={b.title} className="landing-card flex items-start gap-3 p-4"><CmsIcon icon={b.icon} size={20} className="mt-0.5 shrink-0 text-accent" /><div><p className="text-sm font-semibold">{b.title}</p><p className="mt-1 text-sm text-muted">{b.description}</p></div></li>; })}</ul>}
+    {!!c.bullets?.length && !checklist && <ul className="grid gap-3 sm:grid-cols-2 lg:col-span-2">{c.bullets.map((b: Content) => { return <li key={b.title} className="landing-card flex items-start gap-3 p-4"><CmsIcon icon={b.icon} size={20} className="mt-0.5 shrink-0 text-accent" /><div><p className="text-sm font-semibold">{b.title}</p><p className="mt-1 text-sm text-muted">{b.description}</p></div></li>; })}</ul>}
   </section>;
 }
 
@@ -160,9 +163,19 @@ function FeatureGrid({ c, page }: { c: Content; page: CmsPage }) {
   </section>;
 }
 
-function Stats({ c }: { c: Content }) {
+/** A figure set to "live:<key>" shows the platform's real count; the business count stays hidden until it is meaningful. */
+async function Stats({ c }: { c: Content }) {
+  const live = (c.items || []).some((s: Content) => String(s.source ?? "").startsWith("live:")) ? await getPlatformStats() : null;
+  const items = (c.items || []).flatMap((s: Content) => {
+    const key = String(s.source ?? "").startsWith("live:") ? String(s.source).slice(5) : null;
+    if (!key) return [s];
+    const value = live?.[key as keyof typeof live];
+    if (typeof value !== "number" || (key === "businesses" && value < MIN_BUSINESSES_TO_SHOW)) return [];
+    return [{ ...s, value: value.toLocaleString("en-US") }];
+  });
+  if (!items.length) return null;
   return <section className="landing-container landing-section">{c.heading && <h2 className="landing-title mb-2 text-center">{c.heading}</h2>}{c.description && <p className="landing-description mx-auto mb-8 text-center">{c.description}</p>}
-    <dl className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">{(c.items || []).map((s: Content) => <div key={s.label} className="landing-card p-6 text-center"><dt className="text-sm font-semibold text-foreground">{s.label}</dt><dd className="mt-2 text-3xl font-extrabold tracking-tight text-accent">{s.value}</dd>{s.description && <dd className="mt-2 text-sm text-muted">{s.description}</dd>}</div>)}</dl>
+    <dl className={`grid gap-4 sm:grid-cols-2 ${items.length === 3 ? "lg:grid-cols-3" : "lg:grid-cols-4"}`}>{items.map((s: Content) => <div key={s.label} className="landing-card p-6 text-center"><dt className="text-sm font-semibold text-foreground">{s.label}</dt><dd className="mt-2 text-3xl font-extrabold tracking-tight text-accent">{s.value}</dd>{s.description && <dd className="mt-2 text-sm text-muted">{s.description}</dd>}</div>)}</dl>
   </section>;
 }
 
@@ -228,9 +241,15 @@ async function Pricing({ c }: { c: Content }) {
   </section>;
 }
 
+/** Every product or industry page, as cards (the built-in /products and /industries listing). */
+function Directory({ industry }: { industry: boolean }) {
+  return <section className="landing-container grid gap-4 py-10 sm:grid-cols-2 lg:grid-cols-3">{(industry ? industries : products).map(item => { const Icon = item.icon; return <Link key={item.id} href={item.href} className="rounded-lg border border-border bg-white p-6 transition-colors hover:border-primary"><Icon size={24} className="mb-5 text-accent" /><h2 className="text-lg font-semibold text-foreground">{item.title}</h2><p className="mt-2 text-sm leading-6 text-muted">{item.description}</p><span className="mt-5 inline-flex items-center gap-2 text-sm font-medium text-accent">Explore {industry ? "industry" : "product"}<ArrowRight size={15} /></span></Link>; })}</section>;
+}
+
 async function Component({ c }: { c: Content }) {
   switch (c.name) {
     case "industry_showcase": return <IndustryShowcase />;
+    case "product_directory": case "industry_directory": return <Directory industry={c.name === "industry_directory"} />;
     case "global_reach": return <GlobalReach />;
     case "global_reach_strip": return <GlobalReach variant="strip" />;
     case "trust_badges": return <section className="landing-container py-8"><TrustBadges /></section>;
@@ -252,8 +271,15 @@ export function CmsSections({ page, skip = [] }: { page: CmsPage; skip?: string[
   const firstHeroId = sections.find(s => s.type === "hero")?.id;
   return <>{sections.map((section: CmsSection) => {
     const c = section.content as Content;
+    const block = renderSection(section, c, page, section.id === firstHeroId);
+    // An anchor lets links such as /company#about land on the section.
+    return c.anchor ? <div key={section.id} id={String(c.anchor)} className="scroll-mt-20">{block}</div> : block;
+  })}</>;
+}
+
+function renderSection(section: CmsSection, c: Content, page: CmsPage, firstHero: boolean): ReactNode {
     switch (section.type) {
-      case "hero": return c.variant === "home" ? <HomeHero key={section.id} c={c} page={page} /> : <PageHeroSection key={section.id} c={c} page={page} first={section.id === firstHeroId} />;
+      case "hero": return c.variant === "home" ? <HomeHero key={section.id} c={c} page={page} /> : <PageHeroSection key={section.id} c={c} page={page} first={firstHero} />;
       case "media_split": return <MediaSplit key={section.id} c={c} page={page} />;
       case "feature_grid": return <FeatureGrid key={section.id} c={c} page={page} />;
       case "stats": return <Stats key={section.id} c={c} />;
@@ -268,5 +294,4 @@ export function CmsSections({ page, skip = [] }: { page: CmsPage; skip?: string[
       case "steps": return <StepsSection key={section.id} c={c} />;
       default: return null;
     }
-  })}</>;
 }

@@ -8,7 +8,8 @@ export const siteConfig = {
   // Where "open the customer app" style links go (the product, a separate deployment).
   appUrl: (process.env.NEXT_PUBLIC_APP_URL || "http://localhost:3000").replace(/\/+$/, ""),
   // The public website (pesaa.io): Website › Preview opens drafts there, and page links point there.
-  websiteUrl: (process.env.NEXT_PUBLIC_WEBSITE_URL || "http://localhost:3002").replace(/\/+$/, ""),
+  // Production builds default to pesaa.io; set NEXT_PUBLIC_WEBSITE_URL for staging or another domain.
+  websiteUrl: (process.env.NEXT_PUBLIC_WEBSITE_URL || (process.env.NODE_ENV === "production" ? "https://pesaa.io" : "http://localhost:3002")).replace(/\/+$/, ""),
 };
 
 export type Theme = "light" | "dark";

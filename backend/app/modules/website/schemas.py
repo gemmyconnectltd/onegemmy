@@ -86,7 +86,12 @@ RichText = Annotated[list[Block], Field(max_length=200)]
 
 # ── Section types ────────────────────────────────────────────────────────────
 
-class Hero(Strict):
+class Section(Strict):
+    """Every section can carry an anchor, so links like /company#about land on it."""
+    anchor: Annotated[str, Field(max_length=60, pattern=r"^[a-z0-9-]*$")] = ""
+
+
+class Hero(Section):
     eyebrow: Short = ""
     heading: Short
     subtitle: Short = ""
@@ -113,7 +118,7 @@ class FeatureItem(Strict):
     _href = field_validator("href")(lambda cls, v: check_href(v) if v else v)
 
 
-class FeatureGrid(Strict):
+class FeatureGrid(Section):
     eyebrow: Short = ""
     heading: Short = ""
     description: Medium = ""
@@ -130,7 +135,7 @@ class Bullet(Strict):
     _icon = field_validator("icon")(lambda cls, v: _icon(v))
 
 
-class MediaSplit(Strict):
+class MediaSplit(Section):
     eyebrow: Short = ""
     heading: Short
     description: Medium = ""
@@ -152,7 +157,7 @@ class Stat(Strict):
     source: Annotated[str, Field(pattern=r"^(manual|live:[a-z_]+)$")] = "manual"
 
 
-class Stats(Strict):
+class Stats(Section):
     heading: Short = ""
     description: Medium = ""
     items: Annotated[list[Stat], Field(max_length=12)] = []
@@ -167,7 +172,7 @@ class Testimonial(Strict):
     visible: bool = True
 
 
-class Testimonials(Strict):
+class Testimonials(Section):
     heading: Short = ""
     items: Annotated[list[Testimonial], Field(max_length=40)] = []
 
@@ -179,13 +184,13 @@ class FaqItem(Strict):
     visible: bool = True
 
 
-class Faq(Strict):
+class Faq(Section):
     heading: Short = ""
     description: Medium = ""
     items: Annotated[list[FaqItem], Field(max_length=100)] = []
 
 
-class Cta(Strict):
+class Cta(Section):
     heading: Short
     description: Medium = ""
     primary_cta: Link | None = None
@@ -203,12 +208,12 @@ class Logo(Strict):
     _href = field_validator("href")(lambda cls, v: check_href(v) if v else v)
 
 
-class LogoStrip(Strict):
+class LogoStrip(Section):
     heading: Short = ""
     items: Annotated[list[Logo], Field(max_length=40)] = []
 
 
-class RichTextSection(Strict):
+class RichTextSection(Section):
     heading: Short = ""
     body: RichText
 
@@ -218,7 +223,7 @@ class Step(Strict):
     description: Medium = ""
 
 
-class Steps(Strict):
+class Steps(Section):
     """The body of a product or industry page: headline, intro, steps, related pages and a note."""
     headline: Short
     intro: Medium = ""
@@ -237,7 +242,7 @@ class ContactDetail(Strict):
     _href = field_validator("href")(lambda cls, v: check_href(v) if v else v)
 
 
-class ContactForm(Strict):
+class ContactForm(Section):
     """Words around the contact form only: the form's fields, checks and spam protection stay in the website and the API."""
     heading: Short = ""
     description: Medium = ""
@@ -248,7 +253,7 @@ class ContactForm(Strict):
     error_message: Medium = ""
 
 
-class PricingIntro(Strict):
+class PricingIntro(Section):
     """Words around the plans. The plans and prices themselves always come from billing (GET /public/pricing)."""
     eyebrow: Short = ""
     heading: Short = ""
@@ -256,11 +261,11 @@ class PricingIntro(Strict):
     notes: Annotated[list[Medium], Field(max_length=12)] = []
 
 
-COMPONENTS = ("industry_showcase", "global_reach", "global_reach_strip", "trust_band", "trust_badges", "plan_comparison", "pricing_plans",
+COMPONENTS = ("product_directory", "industry_directory", "industry_showcase", "global_reach", "global_reach_strip", "trust_band", "trust_badges", "plan_comparison", "pricing_plans",
               "feature_showcase", "product_demo", "contact_form_component")
 
 
-class Component(Strict):
+class Component(Section):
     """A part of the website that is still built in code (it shows live data or an interactive design): placed, ordered, shown or
     hidden here, with an optional heading."""
     name: Literal[COMPONENTS]  # type: ignore[valid-type]

@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
-import { Archive, ArrowDown, ArrowLeft, ArrowUp, CircleDot, Copy, ExternalLink, Eye, EyeOff, GripVertical, Lock, Monitor, PanelRightClose, Plus, RefreshCw, RotateCcw, Send, Smartphone, Trash2, Undo2 } from "lucide-react";
+import { Archive, ArrowDown, Download, ArrowLeft, ArrowUp, CircleDot, Copy, ExternalLink, Eye, EyeOff, GripVertical, Lock, Monitor, PanelRightClose, Plus, RefreshCw, RotateCcw, Send, Smartphone, Trash2, Undo2 } from "lucide-react";
 import { websiteApi, type JsonSchema, type WebPage, type WebRevision, type WebSection } from "@/lib/api";
 import { errorText, usePageRevisions, useSectionTypes, useWebPage, useWebsiteMutation } from "@/lib/website/hooks";
 import { PageHeader } from "@/components/ui/PageHeader";
@@ -158,7 +158,10 @@ function SectionsEditor({ page, run, busy, onDelete }: { page: WebPage; run: Run
   return (
     <div>
       {!page.sections.length ? (
-        <div className="rounded-xl border border-dashed border-border bg-card"><EmptyState title="This page has no sections yet" description="Sections are the blocks a page is made of: a hero, text, images, questions…" action={!disabled ? <Button onClick={() => setAddAt(0)}><Plus size={14} /> Add the first section</Button> : undefined} /></div>
+        <div className="rounded-xl border border-dashed border-border bg-card">{page.kind === "system"
+          ? <EmptyState icon={Download} title="This page still shows its built-in content" description="Load what pesaa.io shows today as editable sections. Nothing changes on the website until you publish."
+            action={!disabled ? <span className="flex flex-wrap justify-center gap-2"><Button onClick={() => run(() => websiteApi.loadBuiltIn(page.id), "Built-in content loaded as a draft. Edit it, preview, then publish.")}><Download size={14} /> Load the built-in content</Button><Button variant="outline" onClick={() => setAddAt(0)}><Plus size={14} /> Start from scratch</Button></span> : undefined} />
+          : <EmptyState title="This page has no sections yet" description="Sections are the blocks a page is made of: a hero, text, images, questions…" action={!disabled ? <Button onClick={() => setAddAt(0)}><Plus size={14} /> Add the first section</Button> : undefined} />}</div>
       ) : (
         <ol aria-label="Sections, in page order">
           {page.sections.map((s, i) => {

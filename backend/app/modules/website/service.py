@@ -229,6 +229,24 @@ async def add_section(db: AsyncSession, user, page_id: uuid.UUID, data: schemas.
     return await get_page(db, page.id)
 
 
+async def load_built_in(db: AsyncSession, user, page_id: uuid.UUID) -> schemas.PageRead:
+    """Give an empty built-in page today's content from the website as draft sections (nothing else is touched)."""
+    from app.modules.website.seed_system import SYSTEM_SECTIONS
+    page = await _page(db, page_id, lock=True)
+    sections = SYSTEM_SECTIONS.get(page.path)
+    if page.kind != "system" or not sections:
+        raise ValidationError("This page has no built-in content to load")
+    if page.sections:
+        raise ConflictError("This page already has sections. Delete them first to load the built-in content.")
+    for position, (name, type_, content) in enumerate(sections):
+        db.add(WebsiteSection(page_id=page.id, type=type_, title=name, content=schemas.validate_section(type_, content), position=position, updated_by=user.id))
+    page.updated_by = user.id
+    await db.flush()
+    await _audit(db, user, "built_in_loaded", "page", page.id, f"Built-in content loaded into {page.path} (draft)", {"sections": len(sections)})
+    await db.commit()
+    return await get_page(db, page.id)
+
+
 async def update_section(db: AsyncSession, user, page_id: uuid.UUID, section_id: uuid.UUID, data: schemas.SectionUpdate) -> schemas.PageRead:
     page = await _page(db, page_id, lock=True)
     section = await _section(db, page.id, section_id)

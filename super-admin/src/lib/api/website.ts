@@ -61,6 +61,7 @@ export const websiteApi = {
   revisions: (id: string) => request<SingleResponse<WebRevision[]>>(`${B}/pages/${id}/revisions`),
   revision: (id: string, version: number) => request<SingleResponse<WebRevision>>(`${B}/pages/${id}/revisions/${version}`),
   restoreRevision: (id: string, version: number, publish: boolean, note?: string) => request<SingleResponse<WebPage>>(`${B}/pages/${id}/revisions/restore`, body({ version, publish, note: note || null })),
+  loadBuiltIn: (id: string) => request<SingleResponse<WebPage>>(`${B}/pages/${id}/load-built-in`, { method: "POST" }),
   previewToken: (id: string) => request<SingleResponse<{ token: string; expires_in_minutes: number }>>(`${B}/pages/${id}/preview`, { method: "POST" }),
 
   addSection: (pageId: string, d: { type: string; title?: string; content?: Record<string, unknown>; position?: number }) => request<SingleResponse<WebPage>>(`${B}/pages/${pageId}/sections`, body(d)),

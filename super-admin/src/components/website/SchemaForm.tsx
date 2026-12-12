@@ -17,13 +17,14 @@ const LABELS: Record<string, string> = {
   image_side: "Image side", variant: "Layout", icon: "Icon (Lucide name, e.g. ShoppingCart)", visible: "Show on the website", source: "Source",
   question: "Question", answer: "Answer", quote: "Quote", name: "Name", role: "Role", company: "Company", caption: "Caption",
   steps: "Steps", related: "Related pages (paths, one per line)", intro: "Introduction", headline: "Headline", notes: "Notes (one per line)",
-  details: "Contact details", images: "Images", bullets: "Highlights", screen: "Screen shown in the device", background: "Background", text: "Text",
+  details: "Contact details", anchor: "Anchor (optional)", images: "Images", bullets: "Highlights", screen: "Screen shown in the device", background: "Background", text: "Text",
 };
 const HINTS: Record<string, string> = {
   href: "/page, /page#part, app:/register (the app), https://…, mailto: or tel:",
   text: "Use **bold**, *italic* and [link text](/page). No HTML.",
   heading: "Start a new line with Enter where the design breaks the heading.",
-  source: "manual, or live:<key> for a figure the website fills in",
+  source: "manual, or live:businesses, live:modules, live:currencies, live:countries for a figure the website fills in",
+  anchor: "Lets a link jump here: /page#anchor. Lowercase letters, numbers and dashes.",
 };
 const ENUM_LABELS: Record<string, string> = {
   paragraph: "Paragraph", heading: "Heading", list: "Bulleted list", quote: "Quote", page: "Standard", home: "Home page", cards: "Cards",
