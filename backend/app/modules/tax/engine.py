@@ -46,10 +46,11 @@ class TaxedLine:
     taxable_base: Decimal  # the amount before VAT
     tax: Decimal
     gross: Decimal  # what the customer pays for the line
+    rule_version_id: str | None = None  # the approved rule version that set the rate (standard-rated lines)
 
     def dump(self) -> dict:
         return {"ref": self.ref, "treatment": self.treatment, "tax_code": self.tax_code, "rate": str(self.rate),
-                "taxable_base": str(self.taxable_base), "tax": str(self.tax), "gross": str(self.gross)}
+                "taxable_base": str(self.taxable_base), "tax": str(self.tax), "gross": str(self.gross), "rule_version_id": self.rule_version_id}
 
 
 @dataclass
@@ -72,7 +73,8 @@ def rate_for(treatment: str, standard_rate: Decimal) -> Decimal:
     return Decimal(standard_rate) if treatment == STANDARD else ZERO
 
 
-def calculate(lines: list[TaxLine], *, registered: bool, standard_rate: Decimal, mode: str = INCLUSIVE) -> TaxResult:
+def calculate(lines: list[TaxLine], *, registered: bool, standard_rate: Decimal, mode: str = INCLUSIVE,
+              rule_version_id: str | None = None) -> TaxResult:
     """Tax each line on its own (so a cart can mix 18%, 0%, exempt and out-of-scope items) and add the lines up.
 
     Inclusive pricing: the amount already contains VAT; VAT = amount x rate / (100 + rate) and the total does not change.
@@ -111,7 +113,8 @@ def calculate(lines: list[TaxLine], *, registered: bool, standard_rate: Decimal,
     for i, (ln, amount, treatment) in enumerate(prepared):
         tax, rate = taxes[i], rate_for(treatment, rate_std)
         base, gross = (amount - tax, amount) if mode == INCLUSIVE else (amount, amount + tax)
-        out.append(TaxedLine(ln.ref, treatment, ln.tax_code if registered else None, rate, base, tax, gross))
+        out.append(TaxedLine(ln.ref, treatment, ln.tax_code if registered else None, rate, base, tax, gross,
+                             rule_version_id if treatment == STANDARD else None))
     result = TaxResult(mode=mode, registered=registered, lines=out)
     for ln in out:
         result.net += ln.taxable_base
@@ -152,3 +155,100 @@ def reverse(taxable_base: Decimal, tax: Decimal, gross: Decimal, returned_gross:
     share = min(returned_gross / gross, Decimal(1))
     tax_back = money(Decimal(str(tax)) * share)
     return returned_gross - tax_back, tax_back
+
+
+# ── Other tax types: one rule applied to one base ──────────────────────────────────────────────────────────────────────────
+# The same engine prices withholding, PAYE, RSSB, excise and any configured tax from an approved rule version. Pure: the
+# caller loads the version effective on the transaction date (rules.py) and stores the result with the version's id.
+
+PERCENTAGE, BRACKETS, FIXED = "percentage", "brackets", "fixed"
+
+
+@dataclass
+class Rule:
+    code: str
+    method: str = PERCENTAGE
+    rate: Decimal = ZERO  # percent, or the fixed amount per unit
+    brackets: list[dict] | None = None  # progressive bands: [{"upto": 30000, "rate": 0}, …, {"upto": None, "rate": 30}]
+    compound: bool = False  # charged on the base plus the taxes before it
+    version_id: str | None = None
+
+
+@dataclass
+class RuleResult:
+    code: str
+    base: Decimal
+    rate: Decimal
+    tax: Decimal
+    version_id: str | None
+
+    def dump(self) -> dict:
+        return {"code": self.code, "base": str(self.base), "rate": str(self.rate), "tax": str(self.tax), "rule_version_id": self.version_id}
+
+
+def progressive(amount: Decimal, brackets: list[dict]) -> Decimal:
+    """Tax on an amount over progressive bands: each band's rate applies only to the part of the amount inside that band.
+    Bands are in ascending order; the last band has "upto": None."""
+    amount = money(amount)
+    if amount <= 0:
+        return ZERO
+    tax, floor = ZERO, ZERO
+    for band in brackets:
+        upto = band.get("upto")
+        ceiling = Decimal(str(upto)) if upto is not None else None
+        if ceiling is not None and ceiling <= floor:
+            raise ValueError("Tax bands must be in ascending order")
+        top = amount if ceiling is None else min(amount, ceiling)
+        if top > floor:
+            tax += (top - floor) * Decimal(str(band.get("rate", 0))) / 100
+        if ceiling is None or amount <= ceiling:
+            break
+        floor = ceiling
+    return money(tax)
+
+
+def apply_rule(base: Decimal, rule: Rule, quantity: Decimal = Decimal(1)) -> RuleResult:
+    """The tax one rule charges on a base (exclusive: the tax is on top of the base)."""
+    base = money(base)
+    if rule.method == BRACKETS:
+        if not rule.brackets:
+            raise ValueError(f"Rule {rule.code} has no bands")
+        tax = progressive(base, rule.brackets)
+        effective = (tax * 100 / base).quantize(Decimal("0.0001")) if base > 0 else ZERO
+        return RuleResult(rule.code, base, effective, tax, rule.version_id)
+    if rule.method == FIXED:
+        return RuleResult(rule.code, base, Decimal(rule.rate), money(Decimal(rule.rate) * Decimal(quantity)), rule.version_id)
+    rate = Decimal(str(rule.rate))
+    if not rate.is_finite() or rate < 0 or rate >= 1000:
+        raise ValueError(f"Rule {rule.code} has an invalid rate")
+    return RuleResult(rule.code, base, rate, money(base * rate / 100), rule.version_id)
+
+
+def apply_rules(amount: Decimal, rules: list[Rule], *, mode: str = EXCLUSIVE, quantity: Decimal = Decimal(1)) -> dict:
+    """Several taxes on one line, in order. Exclusive: each tax is on the amount (compound ones on the amount plus the taxes
+    before them). Inclusive (percentage rules only): the amount already contains every tax; the base is found by removing them.
+    Used for previews and for taxes other than VAT; VAT on documents always goes through `calculate`."""
+    amount = money(amount)
+    if mode == INCLUSIVE:
+        if any(r.method != PERCENTAGE for r in rules):
+            raise ValueError("Inclusive pricing works with percentage rules only")
+        # Gross is linear in the base: run the rules on a base of 1 to find the multiplier, then divide.
+        multiplier, taxes_so_far = Decimal(1), Decimal(0)
+        for r in rules:
+            t = Decimal(str(r.rate)) / 100 * (1 + taxes_so_far if r.compound else 1)
+            taxes_so_far += t
+            multiplier += t
+        base = money(amount / multiplier)
+    else:
+        base = amount
+    results: list[RuleResult] = []
+    running_total = base
+    for r in rules:
+        result = apply_rule(running_total if r.compound else base, r, quantity)
+        results.append(result)
+        running_total += result.tax
+    tax = sum((x.tax for x in results), ZERO)
+    if mode == INCLUSIVE and results:  # keep gross exactly the amount: the rounding cent goes to the last tax
+        results[-1].tax += amount - base - tax
+        tax = amount - base
+    return {"mode": mode, "base": str(base), "tax": str(tax), "gross": str(base + tax), "taxes": [x.dump() for x in results]}

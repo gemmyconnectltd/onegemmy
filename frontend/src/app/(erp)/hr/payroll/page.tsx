@@ -153,6 +153,8 @@ export default function PayrollPage() {
                 <th className="p-4 font-semibold text-right">Base Salary</th>
                 <th className="p-4 font-semibold text-right">Bonus</th>
                 <th className="p-4 font-semibold text-right">Deductions</th>
+                <th className="p-4 font-semibold text-right">PAYE</th>
+                <th className="p-4 font-semibold text-right">RSSB (employee / employer)</th>
                 <th className="p-4 font-semibold text-right">Net Pay</th>
                 <th className="p-4 font-semibold">Status</th>
                 <th className="p-4 text-right">Actions</th>
@@ -170,7 +172,12 @@ export default function PayrollPage() {
                   </td>
                   <td className="p-4 text-right text-sm text-foreground">{fmt(p.base_salary)}</td>
                   <td className="p-4 text-right text-sm text-emerald-600">{p.bonus ? fmt(p.bonus) : "—"}</td>
-                  <td className="p-4 text-right text-sm text-red-500">{fmt(p.deductions)}</td>
+                  <td className="p-4 text-right text-sm text-red-500">{fmt(p.deductions)}
+                    {p.statutory_status === "calculated" && <p className="text-xs text-muted">Other: {fmt(p.other_deductions ?? 0)}</p>}</td>
+                  {p.statutory_status === "calculated" ? <>
+                    <td className="p-4 text-right text-sm text-foreground">{fmt(p.paye ?? 0)}</td>
+                    <td className="p-4 text-right text-sm text-foreground">{fmt(p.rssb_employee ?? 0)} / {fmt(p.rssb_employer ?? 0)}</td>
+                  </> : <td colSpan={2} className="p-4 text-right text-xs text-muted" title="PAYE and RSSB are worked out only once their rules are approved in Tax Management">Not configured</td>}
                   <td className="p-4 text-right text-sm font-bold text-foreground">{fmt(p.net_pay)}</td>
                   <td className="p-4"><StatusBadge status={p.status} /></td>
                   <td className="p-4">
@@ -219,12 +226,12 @@ export default function PayrollPage() {
             <Field label="Bonus">
               <Input type="number" value={form.bonus} onChange={(e) => setForm({ ...form, bonus: e.target.value })} placeholder="0" />
             </Field>
-            <Field label="Deductions">
+            <Field label="Other deductions" hint="PAYE and RSSB are added automatically once approved in Tax Management">
               <Input type="number" value={form.deductions} onChange={(e) => setForm({ ...form, deductions: e.target.value })} placeholder="0" />
             </Field>
           </div>
           <p className="text-xs text-muted">
-            Net pay: <span className="font-bold text-foreground">{fmt((Number(form.base_salary) || 0) + (Number(form.bonus) || 0) - (Number(form.deductions) || 0))}</span>
+            Net pay before statutory deductions: <span className="font-bold text-foreground">{fmt((Number(form.base_salary) || 0) + (Number(form.bonus) || 0) - (Number(form.deductions) || 0))}</span>
           </p>
           <FormFooter submitLabel={"Add Entry"} busy={createPayroll.isPending} busyLabel="Saving…" onCancel={() => setShowForm(false)} disabled={createPayroll.isPending} />
         </form>

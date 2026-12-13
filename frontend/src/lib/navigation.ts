@@ -1,11 +1,11 @@
 import type React from "react";
 import type { LucideIcon } from "lucide-react";
 import { tillManagementEnabled } from "./features";
-import { Activity, ArrowLeftRight, Award, Banknote, BarChart2, BookOpen, Boxes, Building2, CalendarClock, CalendarDays, ChartColumnIncreasing, ClipboardCheck, ClipboardList, Clock, CreditCard, Crown, DollarSign, Factory, FileText, Gauge, Hammer, HandCoins, Handshake, Landmark, Layers, LayoutDashboard, LifeBuoy, ListChecks, ListOrdered, Mail, Megaphone, Package, PackagePlus, Receipt, ReceiptText, RotateCcw, ScanLine, Settings, ShieldCheck, ShoppingBag, ShoppingCart, Sparkles, Star, Tag, Target, TrendingUp, Truck, UserCheck, UserCog, UserPlus, Users, Wallet, Warehouse } from "lucide-react";
+import { Activity, ArrowLeftRight, Award, Banknote, BarChart2, BookOpen, Boxes, Building2, CalendarClock, CalendarDays, ChartColumnIncreasing, ClipboardCheck, ClipboardList, Clock, CreditCard, Crown, DollarSign, Factory, FileText, Gauge, Hammer, HandCoins, Handshake, Landmark, Layers, LayoutDashboard, LifeBuoy, ListChecks, ListOrdered, Mail, Megaphone, Package, PackagePlus, Receipt, ReceiptText, RotateCcw, Scale, ScanLine, Settings, ShieldCheck, ShoppingBag, ShoppingCart, Sparkles, Star, Tag, Target, TrendingUp, Truck, UserCheck, UserCog, UserPlus, Users, Wallet, Warehouse } from "lucide-react";
 
 export type ModuleKey =
   | "debts" | "expenses" | "sales" | "services" | "accounting" | "hr" | "crm" | "procurement" | "cash"
-  | "manufacturing" | "customers" | "inventory" | "reports" | "settings" | "repairs";
+  | "manufacturing" | "customers" | "inventory" | "reports" | "settings" | "repairs" | "tax";
 
 
 export interface NavConfigItem {
@@ -35,7 +35,21 @@ export const ACCOUNTING_NAV = [
   { href: "/accounting/cash-bank", label: "Cash & Bank", icon: Landmark, group: "Money in and out", requires: "banking:read" },
   { href: "/accounting/assets", label: "Fixed Assets", icon: Building2, group: "Assets and payroll", requires: "fixed_assets:read" },
   { href: "/accounting/payroll", label: "Payroll", icon: Wallet, group: "Assets and payroll", requires: "payroll:read" },
-  { href: "/accounting/tax", label: "Tax Management", icon: ReceiptText, group: "Compliance and reports", requires: "tax:read" },
+];
+
+/** Tax Management (Finance): its own module. Each tab needs its own tax_* permission; the server checks the same ones. */
+export const TAX_NAV = [
+  { href: "/tax", label: "Overview", icon: LayoutDashboard, exact: true, requires: "tax_ledger:read" },
+  { href: "/tax/profile", label: "Tax Profile", icon: Building2, requires: "tax_settings:read" },
+  { href: "/tax/rules", label: "Rules & Codes", icon: ListChecks, requires: "tax_rules:read" },
+  { href: "/tax/classification", label: "Product Classification", icon: Tag, requires: "tax_rules:read" },
+  { href: "/tax/ledger", label: "Tax Ledger", icon: ListOrdered, requires: "tax_ledger:read" },
+  { href: "/tax/payments", label: "Tax Payments", icon: Landmark, requires: "tax_payments:read" },
+  { href: "/tax/periods", label: "Tax Periods", icon: CalendarDays, requires: "tax_returns:read" },
+  { href: "/tax/returns", label: "Returns & Filings", icon: FileText, requires: "tax_returns:read" },
+  { href: "/tax/reconciliation", label: "Reconciliation", icon: Scale, requires: "tax_reconciliation:read" },
+  { href: "/tax/reports", label: "Reports", icon: BarChart2, requires: "tax_ledger:read" },
+  { href: "/tax/settings", label: "Settings", icon: Settings, requires: "tax_settings:read" },
 ];
 
 export const DEBT_NAV = [
@@ -79,6 +93,7 @@ export const MODULE_NAV: Record<ModuleKey, NavConfigItem[]> = {
   accounting: ACCOUNTING_NAV.map(item => ({ ...item, nameKey: item.label, label: item.label })),
   debts: DEBT_NAV.map(item => ({ ...item, nameKey: item.label, label: item.label })),
   cash: CASH_NAV.map(item => ({ ...item, nameKey: item.label })),
+  tax: TAX_NAV.map(item => ({ ...item, nameKey: item.label })),
   hr: [
     { nameKey: "employees",   href: "/hr",              icon: Users, exact: true },
     { nameKey: "departments", href: "/hr/departments",  icon: Building2 },
@@ -222,6 +237,7 @@ export const PRIMARY_NAV_GROUPS: PrimaryNavGroup[] = [
     { name: "Expenses", href: "/expenses", icon: Receipt, feature: "accounting", module: "expenses" },
     { name: "Debt Management", href: "/debts", icon: ArrowLeftRight, feature: "accounting", module: "debts" },
     { name: CASH_MODULE_NAME, href: "/cash-management", icon: Banknote, feature: "accounting", module: "cash" },
+    { name: "Tax Management", href: "/tax", icon: ReceiptText, feature: "accounting", module: "tax" },
     { name: "Accounting", href: "/accounting", icon: HandCoins, feature: "accounting", module: "accounting" },
   ] },
   { id: "people", label: "People", items: [
@@ -264,6 +280,7 @@ export const MODULE_TITLES: Record<ModuleKey, { title: string; icon: LucideIcon;
   expenses: { title: "Expenses", icon: Receipt, blurb: "Spending and categories" },
   debts: { title: "Debt Management", icon: ArrowLeftRight, blurb: "Who owes whom" },
   cash: { title: CASH_MODULE_NAME, icon: Banknote, blurb: tillManagementEnabled ? "Tills, cash collections, deposits and reconciliation" : "Till cash until it is banked or explained" },
+  tax: { title: "Tax Management", icon: ReceiptText, blurb: "Rules, ledger, obligations, returns and payments" },
   accounting: { title: "Accounting", icon: HandCoins, blurb: "Books, banking and tax" },
   hr: { title: "HR", icon: UserCog, blurb: "Team, attendance and payroll" },
   crm: { title: "CRM", icon: Megaphone, blurb: "Contacts and campaigns" },

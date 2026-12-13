@@ -87,6 +87,8 @@ const MODULE_RESOURCES: Record<string, string[]> = {
   ],
   // Its own module: cashiers who bank their till cash use it without seeing Accounting.
   cash: ["cash_deposits", "banking"],
+  // Tax Management: its own tax_* permissions (backend tenants/service/role.py TAX_ACTIONS).
+  tax: ["tax_rules", "tax_returns", "tax_payments", "tax_reconciliation", "tax_adjustments", "tax_settings", "tax_ledger"],
   procurement: ["vendors", "requisitions", "rfq", "purchase_orders", "goods_receipt", "contracts"],
   hr: ["employees", "organization", "recruitment", "attendance", "leave", "payroll", "performance"],
   customers: ["leads", "accounts", "contacts", "opportunities", "activities", "campaigns", "tickets"],

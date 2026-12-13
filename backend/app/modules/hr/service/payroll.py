@@ -36,11 +36,14 @@ async def create_payroll(db: AsyncSession, tenant_id: uuid.UUID, data: PayrollCr
         employee_id=data.employee_id,
         base_salary=data.base_salary,
         bonus=data.bonus,
+        other_deductions=data.deductions,
         deductions=data.deductions,
         net_pay=round(data.base_salary + data.bonus - data.deductions, 2),
         period=data.period,
         status="Pending",
     )
+    from app.modules.tax.integration import price_payroll
+    await price_payroll(db, tenant_id, obj)  # PAYE and RSSB from the approved rules in force at the end of the period
     obj = await repo.save(obj)
     await db.commit()
     obj = await repo.get_by_id_for_tenant(tenant_id, obj.id)
@@ -55,8 +58,9 @@ async def update_payroll(db: AsyncSession, tenant_id: uuid.UUID, id: uuid.UUID, 
     if obj.status != "Pending":
         raise ValidationError(f"Only pending payroll entries can be edited (current: {obj.status})")
     for field, value in data.model_dump(exclude_unset=True).items():
-        setattr(obj, field, value)
-    obj.net_pay = round(obj.base_salary + obj.bonus - obj.deductions, 2)
+        setattr(obj, "other_deductions" if field == "deductions" else field, value)
+    from app.modules.tax.integration import price_payroll
+    await price_payroll(db, tenant_id, obj)
     await repo.save(obj)
     await db.commit()
     obj = await repo.get_by_id_for_tenant(tenant_id, id)

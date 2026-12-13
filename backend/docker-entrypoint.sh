@@ -15,6 +15,7 @@ uv run alembic upgrade head
   echo "Data repair: starting (idempotent)"
   if uv run python -m scripts.backfill_manufacturing_round2; then echo "Data repair: done"; else echo "Data repair: FAILED (the server keeps running)"; fi
   uv run python -m scripts.import_website_content || echo "Website content import: FAILED (the website keeps its built-in content)"
+  uv run python -m scripts.backfill_tax_ledger || echo "Tax setup: FAILED (Tax Management sets each business up when first opened)"
 ) &
 
 echo "Starting server..."

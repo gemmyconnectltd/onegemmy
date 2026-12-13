@@ -27,6 +27,13 @@ from app.modules.accounting.service.tax import (
 router = APIRouter(tags=["Accounting - Tax Management"])
 
 
+def _retired() -> None:
+    """The old tax settings, calculations and payments are read-only: Tax Management (/tenants/tax/*) replaces them, and their
+    records were moved there (settings as codes pending review, payments as legacy payments)."""
+    from app.core.exceptions import AppError
+    raise AppError("This screen is read-only now: use Tax Management for tax rules, calculations and payments", status_code=410)
+
+
 def _require_tenant(user) -> None:
     from app.modules.accounting.service.workspace import allow
     allow(user, "tax")
@@ -117,49 +124,19 @@ async def list_tax_configs(db: DbSession, current_user: CurrentUser):
 @router.post("/accounting/tax/configs")
 async def create_tax_config(db: DbSession, current_user: CurrentUser, data: TaxConfigCreate):
     """Create a tax configuration"""
-    _require_tenant(current_user)
-    from app.modules.accounting.service.workspace import allow
-    allow(current_user, "tax", "create")
-    config = await service.tax.create_tax_config(db, current_user.tenant_id, data)
-    return success_response(data=config.model_dump(), message="Tax configuration created", status_code=201)
+    _retired()
 
 
 @router.patch("/accounting/tax/configs/{config_id}")
 async def update_tax_config(db: DbSession, current_user: CurrentUser, config_id: str, data: TaxConfigUpdate):
     """Update a tax configuration"""
-    _require_tenant(current_user)
-    import uuid
-
-    from app.modules.accounting.service.workspace import allow
-    allow(current_user, "tax", "update")
-    config = await service.tax.update_tax_config(db, current_user.tenant_id, uuid.UUID(config_id), data)
-    return success_response(data=config.model_dump(), message="Tax configuration updated")
-
-
-# ── Tax Calculation Endpoints ──────────────────────────────────────────────────
-
-@router.get("/accounting/tax/calculations")
-async def list_tax_calculations(
-    db: DbSession,
-    current_user: CurrentUser,
-    tax_type: str | None = Query(None),
-    period: str | None = Query(None),
-    status: str | None = Query(None),
-):
-    """List tax calculations"""
-    _require_tenant(current_user)
-    calculations = await service.tax.list_tax_calculations(db, current_user.tenant_id, tax_type, period, status)
-    return success_response(data=[c.model_dump() for c in calculations], message="Tax calculations retrieved")
+    _retired()
 
 
 @router.post("/accounting/tax/calculations")
 async def create_tax_calculation(db: DbSession, current_user: CurrentUser, data: TaxCalculationCreate):
     """Create a tax calculation record"""
-    _require_tenant(current_user)
-    from app.modules.accounting.service.workspace import allow
-    allow(current_user, "tax", "create")
-    calculation = await service.tax.create_tax_calculation(db, current_user.tenant_id, data)
-    return success_response(data=calculation.model_dump(), message="Tax calculation created", status_code=201)
+    _retired()
 
 
 @router.get("/accounting/tax/summary/{period}")
@@ -188,8 +165,4 @@ async def list_tax_payments(
 @router.post("/accounting/tax/payments")
 async def create_tax_payment(db: DbSession, current_user: CurrentUser, data: TaxPaymentCreate):
     """Record a tax payment"""
-    _require_tenant(current_user)
-    from app.modules.accounting.service.workspace import allow
-    allow(current_user, "tax", "create")
-    payment = await service.tax.create_tax_payment(db, current_user.tenant_id, data, current_user.id)
-    return success_response(data=payment.model_dump(), message="Tax payment recorded", status_code=201)
+    _retired()

@@ -85,6 +85,8 @@ async def create_expense(db: AsyncSession, tenant_id: uuid.UUID, user_id: uuid.U
         **fields,
     )
     await _stamp_currency(db, tenant_id, obj, data.currency_code, data.exchange_rate)
+    from app.modules.tax.integration import price_expense
+    await price_expense(db, tenant_id, obj)
     obj = await repo.save(obj)
     await record_audit(
         db,
@@ -126,6 +128,8 @@ async def bulk_create_expenses(
                 **item.model_dump(exclude={"currency_code", "exchange_rate", "allow_duplicate"}),
             )
             await _stamp_currency(db, tenant_id, obj, item.currency_code, item.exchange_rate)
+            from app.modules.tax.integration import price_expense
+            await price_expense(db, tenant_id, obj)
             obj = await repo.save(obj)
             await record_audit(
                 db,
@@ -164,6 +168,8 @@ async def update_expense(db: AsyncSession, tenant_id: uuid.UUID, id: uuid.UUID, 
     # Anything that changes the money (amount, date, currency, rate) re-derives the base value.
     if {"amount", "expense_date"} & updates.keys() or new_currency is not None or new_rate is not None:
         await _stamp_currency(db, tenant_id, obj, new_currency, new_rate)
+    from app.modules.tax.integration import price_expense
+    await price_expense(db, tenant_id, obj)
     await repo.save(obj)
     await db.commit()
     obj = await repo.get_by_id_for_tenant(tenant_id, id)
@@ -199,6 +205,10 @@ async def approve_expense(db: AsyncSession, tenant_id: uuid.UUID, id: uuid.UUID,
         obj.base_amount = to_base_amount(obj.amount, obj.currency_code, base_ccy, obj.exchange_rate)
     base_amount = obj.base_amount
     obj.account_id = await _expense_account(db, tenant_id, obj)
+    # Tax is final at approval: the rates in force on the expense date, frozen on the expense.
+    from app.modules.tax.integration import expense_base_taxes, price_expense
+    await price_expense(db, tenant_id, obj)
+    input_vat, withholding = expense_base_taxes(obj)
     await repo.save(obj)
 
     # bump budget spent (budgets are in the tenant's base currency)
@@ -216,6 +226,7 @@ async def approve_expense(db: AsyncSession, tenant_id: uuid.UUID, id: uuid.UUID,
     await create_expense_transaction(
         db, tenant_id, user_id, obj.id, float(base_amount), obj.reference, obj.account_id,
         payment_method=obj.payment_method, payment_date=obj.expense_date, branch_id=obj.branch_id, on_credit=obj.on_credit,
+        input_vat=input_vat, withholding=withholding,
     )
 
     await record_audit(

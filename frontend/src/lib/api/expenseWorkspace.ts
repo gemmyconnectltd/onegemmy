@@ -6,6 +6,8 @@ export interface ExpenseRecord extends AccountingExpense {
   reference_number: string | null; receipt_name: string | null; receipt_type: string | null;
   reversal_reason?: string | null; reversed_at?: string | null;
   on_credit?: boolean; paid_at?: string | null; refunded_amount?: string | number;
+  tax_code?: string | null; tax_treatment?: string | null; tax_rate?: string | null; taxable_amount?: string | null; tax_amount?: string | null;
+  vat_recoverable?: boolean | null; supplier_invoice_number?: string | null; withholding_code?: string | null; withholding_rate?: string | null; withholding_amount?: string | null;
   created_at?: string; updated_at?: string;
 }
 export interface ExpenseFilters { search?: string; category?: string; payment_method?: string; status?: string; from_date?: string; to_date?: string; }
@@ -13,7 +15,8 @@ export interface ExpensePage { items: ExpenseRecord[]; total: number; page: numb
 export interface ExpenseCategory { id: string; name: string; description: string | null; is_active: boolean; account_id?: string | null; account_name?: string | null; }
 export interface CategoryPage { items: ExpenseCategory[]; total: number; page: number; page_size: number; }
 export interface ExpenseDetail { record: ExpenseRecord; supplier: string | null; history: { action: string; summary: string; actor: string | null; date: string }[]; history_total: number; }
-export interface ExpenseInput { title: string; amount: string; expense_date: string; category: string; notes: string | null; payment_method: string; reference_number: string | null; supplier_id: string | null; client_reference?: string; on_credit?: boolean; allow_duplicate?: boolean; }
+export interface ExpenseInput { title: string; amount: string; expense_date: string; category: string; notes: string | null; payment_method: string; reference_number: string | null; supplier_id: string | null; client_reference?: string; on_credit?: boolean; allow_duplicate?: boolean;
+  tax_code?: string | null; vat_recoverable?: boolean | null; supplier_invoice_number?: string | null; withholding_code?: string | null; }
 export interface RecurringExpense { id: string; title: string; amount: string; category: string; frequency: "weekly" | "monthly"; next_date: string; is_active: boolean; on_credit: boolean; payment_method: string; }
 const base = "/tenants/expense-management";
 const clean = (filters: ExpenseFilters) => Object.fromEntries(Object.entries(filters).filter(([, value]) => value));

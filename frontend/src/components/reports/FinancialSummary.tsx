@@ -15,7 +15,7 @@ const FORMAL = [
   { href: "/accounting/reports", title: "Profit & loss, balance sheet, cash flow", text: "Formal statements from posted accounting entries." },
   { href: "/accounting/receivables", title: "Accounts receivable", text: "Who owes you, with ageing." },
   { href: "/accounting/payables", title: "Accounts payable", text: "What you owe suppliers." },
-  { href: "/accounting/tax", title: "Tax summary", text: "VAT collected and paid." },
+  { href: "/tax/reports", title: "Tax reports", text: "VAT, withholding, payroll taxes, liabilities and filings." },
 ];
 
 export function FinancialSummary() {

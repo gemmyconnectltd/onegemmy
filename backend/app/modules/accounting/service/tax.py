@@ -134,10 +134,13 @@ def calculate_vat(amount: Decimal, inclusive: bool = True, rate: Decimal | None 
 
 
 async def get_effective_vat_rate(db: AsyncSession, tenant_id: uuid.UUID) -> Decimal:
-    """The tenant's configured VAT rate (accounting_tax_configs, tax_type="vat"),
-    falling back to the standard 18% reference rate if the tenant hasn't set
-    one up yet. This is the single place sale/return posting should resolve
-    the rate from — never hardcode it at the call site."""
+    """The standard VAT rate in force today: the approved VAT rule in Tax Management when the business has one, else the
+    tenant's old VAT setting (accounting_tax_configs, tax_type="vat"), else the 18% reference rate. This is the single place
+    sale/return posting should resolve the rate from — never hardcode it at the call site."""
+    from app.modules.tax.rules import vat_standard
+    found = await vat_standard(db, tenant_id)
+    if found is not None:
+        return found[0]
     config = await get_tax_config(db, tenant_id, "vat")
     return Decimal(str(config.rate)) if config is not None else TAX_RATES["vat"]
 

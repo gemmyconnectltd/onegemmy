@@ -49,6 +49,22 @@ class Expense(UUIDPKMixin, TenantScopedMixin, TimestampMixin, DocumentCurrencyMi
         UUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL"), nullable=True
     )
 
+    # Tax on the supplier's invoice (Tax Management), in the expense's currency. `amount` stays what the expense costs in total
+    # (VAT included); recoverable VAT is booked to Input VAT, non-recoverable VAT stays in the expense. Withholding tax is held
+    # back from the supplier and owed to the authority: the supplier is paid amount − withholding_amount.
+    tax_code: Mapped[str | None] = mapped_column(String(30))
+    tax_treatment: Mapped[str | None] = mapped_column(String(20))
+    tax_rate: Mapped[Decimal | None] = mapped_column(Numeric(9, 4))
+    taxable_amount: Mapped[Decimal | None] = mapped_column(Numeric(14, 2))
+    tax_amount: Mapped[Decimal | None] = mapped_column(Numeric(14, 2))
+    vat_recoverable: Mapped[bool | None] = mapped_column(Boolean)
+    tax_rule_version_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True))
+    supplier_invoice_number: Mapped[str | None] = mapped_column(String(100))
+    withholding_code: Mapped[str | None] = mapped_column(String(30))
+    withholding_rate: Mapped[Decimal | None] = mapped_column(Numeric(9, 4))
+    withholding_amount: Mapped[Decimal | None] = mapped_column(Numeric(14, 2))
+    withholding_rule_version_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True))
+
     # Booked now, paid later: the credit goes to Accounts Payable until "paid" is recorded.
     on_credit: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, server_default="false")
     paid_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)

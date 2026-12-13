@@ -23,6 +23,14 @@ class ExpenseCreate(BaseModel):
     order_id: uuid.UUID | None = None
     on_credit: bool = False  # booked now, paid later
     allow_duplicate: bool = False  # confirm an expense that looks like one already recorded
+    # Tax on the supplier's invoice (Tax Management): the VAT code (VAT is inside `amount`), whether that VAT is reclaimed
+    # (default: the code's setting, never when the business is not VAT-registered) and a withholding code. The server works
+    # out the amounts from the approved rates in force on `expense_date`.
+    tax_code: str | None = Field(default=None, max_length=30)
+    vat_recoverable: bool | None = None
+    supplier_invoice_number: str | None = Field(default=None, max_length=100)
+    withholding_code: str | None = Field(default=None, max_length=30)
+
     # Foreign-currency expense (e.g. an international supplier invoice). Omit for the tenant's base
     # currency. `exchange_rate` = units of base currency per 1 `currency_code`; omit to use the rate in
     # force on `expense_date`.
@@ -63,6 +71,13 @@ class ExpenseUpdate(BaseModel):
     account_id: uuid.UUID | None = None
     currency_code: str | None = Field(default=None, min_length=3, max_length=3)
     exchange_rate: Decimal | None = Field(default=None, gt=0)
+    # Tax on the supplier's invoice (Tax Management): the VAT code (VAT is inside `amount`), whether that VAT is reclaimed
+    # (default: the code's setting, never when the business is not VAT-registered) and a withholding code. The server works
+    # out the amounts from the approved rates in force on `expense_date`.
+    tax_code: str | None = Field(default=None, max_length=30)
+    vat_recoverable: bool | None = None
+    supplier_invoice_number: str | None = Field(default=None, max_length=100)
+    withholding_code: str | None = Field(default=None, max_length=30)
 
 
     @field_validator("title", "category")
@@ -108,6 +123,16 @@ class ExpenseRead(BaseModel):
     on_credit: bool = False
     paid_at: datetime | None = None
     refunded_amount: Decimal = Decimal(0)
+    tax_code: str | None = None
+    tax_treatment: str | None = None
+    tax_rate: Decimal | None = None
+    taxable_amount: Decimal | None = None
+    tax_amount: Decimal | None = None
+    vat_recoverable: bool | None = None
+    supplier_invoice_number: str | None = None
+    withholding_code: str | None = None
+    withholding_rate: Decimal | None = None
+    withholding_amount: Decimal | None = None
     created_at: datetime | None = None
     updated_at: datetime | None = None
 

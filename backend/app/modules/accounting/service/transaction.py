@@ -375,7 +375,8 @@ async def create_sale_transaction(
     db.add(TransactionLine(transaction_id=txn.id, account_id=rev_id, type="credit", amount=net_revenue, description="Sales Revenue"))
 
     if tax > 0:
-        vat_id = await _posting_account(db, tenant_id, "2100", "VAT Payable")
+        from app.modules.tax.accounts import account_id as tax_account
+        vat_id = await tax_account(db, tenant_id, "output_vat")  # 2100 VAT Payable unless the business mapped another account
         db.add(TransactionLine(transaction_id=txn.id, account_id=vat_id, type="credit", amount=round(tax, 2), description="VAT Payable"))
 
     if cogs > 0:
@@ -399,8 +400,12 @@ async def create_expense_transaction(
     payment_date: date | None = None,
     branch_id: uuid.UUID | None = None,
     on_credit: bool = False,
+    input_vat: Decimal = Decimal(0),
+    withholding: Decimal = Decimal(0),
 ) -> None:
-    """Auto-called when expense is Approved. Debit Expense account, Credit Cash (or Accounts Payable when it is paid later)."""
+    """Auto-called when expense is Approved. Debit Expense account, Credit Cash (or Accounts Payable when it is paid later).
+    Recoverable VAT on the supplier's invoice is debited to Input VAT instead of the expense; withholding tax held back from the
+    supplier is credited to Withholding Tax Payable and only the rest is paid (or owed)."""
     code, method_label = _PAYMENT_METHOD_ACCOUNTS.get(payment_method.lower(), ("1000", "Cash"))
     if on_credit:
         code, method_label = "2000", "Accounts Payable"
@@ -421,10 +426,23 @@ async def create_expense_transaction(
         branch_id=branch_id,
         description=f"Expense {reference}",
         created_by=user_id,
+        expense_id=expense_id,
     )
     txn = await repo.save(txn)
-    db.add(TransactionLine(transaction_id=txn.id, account_id=exp_id,  type="debit",  amount=amount, description="Expense"))
-    db.add(TransactionLine(transaction_id=txn.id, account_id=cash_id, type="credit", amount=amount, description=method_label))
+    total = Decimal(str(amount))
+    input_vat, withholding = Decimal(str(input_vat or 0)), Decimal(str(withholding or 0))
+    if input_vat < 0 or withholding < 0 or ((input_vat or withholding) and input_vat + withholding >= total):
+        raise ValidationError("The expense's tax is more than the expense")
+    db.add(TransactionLine(transaction_id=txn.id, account_id=exp_id,  type="debit",  amount=total - input_vat, description="Expense"))
+    if input_vat:
+        from app.modules.tax.accounts import account_id as tax_account
+        db.add(TransactionLine(transaction_id=txn.id, account_id=await tax_account(db, tenant_id, "input_vat"), type="debit", amount=input_vat,
+                               description="Input VAT Recoverable"))
+    db.add(TransactionLine(transaction_id=txn.id, account_id=cash_id, type="credit", amount=total - withholding, description=method_label))
+    if withholding:
+        from app.modules.tax.accounts import account_id as tax_account
+        db.add(TransactionLine(transaction_id=txn.id, account_id=await tax_account(db, tenant_id, "withholding_payable"), type="credit",
+                               amount=withholding, description="Withholding Tax Payable"))
 
 
 async def post_journal(
@@ -536,12 +554,14 @@ async def create_return_transaction(
                 cost += Decimal(str(quantity)) * Decimal(str(unit_cost or 0))
     if refund == 0 and cost == 0 and held == 0:
         return  # a return recorded with no items and no refund moves no money and no stock: there is nothing to post
+    from app.modules.tax.accounts import account_code as tax_code
+    vat_code = await tax_code(db, tenant_id, "output_vat")
     await post_journal(
         db, tenant_id, user_id, type="return", description=f"Return {return_number}", return_id=return_id,
         posting_date=ret.return_date if ret is not None else None, branch_id=order.branch_id if order is not None else None,
         client_reference=f"return:{return_id}",
         lines=[("4000", "Sales Revenue", "debit", refund - vat, "Revenue Reversal"),
-               ("2100", "VAT Payable", "debit", vat, "VAT Reversal"),
+               (vat_code, "VAT Payable", "debit", vat, "VAT Reversal"),
                ("1100", "Accounts Receivable", "credit", refund, "Accounts Receivable"),
                ("1200", "Inventory", "debit", cost, "Inventory returned to stock"),
                ("1230", "Finished Goods on Hold (QC)", "debit", held, "Returned goods in quarantine"),
@@ -612,7 +632,8 @@ async def create_purchase_transaction(
     expenses = expense_allocations or {}
     # Recoverable input VAT is an asset (Input VAT Recoverable, 1150), not part of the goods' cost. Without that account
     # it stays in the cost, as before.
-    vat_id = await _get_account_by_code(db, tenant_id, "1150") if input_vat and input_vat > 0 else None
+    from app.modules.tax.accounts import account_id as tax_account
+    vat_id = await tax_account(db, tenant_id, "input_vat") if input_vat and input_vat > 0 else None
     input_vat = Decimal(str(input_vat)) if vat_id else Decimal(0)
     inventory_amount = Decimal(str(total)) - input_vat - sum(expenses.values(), Decimal(0))
     if inventory_amount < 0:
@@ -860,7 +881,8 @@ async def backfill_sale_transactions(
         db.add(TransactionLine(transaction_id=txn.id, account_id=ar_id,  type="debit",  amount=float(order.total), description="Accounts Receivable"))
         db.add(TransactionLine(transaction_id=txn.id, account_id=rev_id, type="credit", amount=net_revenue, description="Sales Revenue"))
         if order_tax > 0:
-            vat_id = await _get_account_by_code(db, tenant_id, "2100")
+            from app.modules.tax.accounts import account_id as tax_account
+            vat_id = await tax_account(db, tenant_id, "output_vat")
             if vat_id:
                 db.add(TransactionLine(transaction_id=txn.id, account_id=vat_id, type="credit", amount=round(order_tax, 2), description="VAT Payable"))
         count += 1
@@ -892,7 +914,8 @@ async def create_supplier_return_transaction(db: AsyncSession, tenant_id: uuid.U
         branch_id=branch_id, created_by=user_id))
     # Goods received with recoverable input VAT carry that VAT in 1150, not in Inventory: it moves with them.
     vat = Decimal(str(getattr(returned, "base_input_vat", None) or 0))
-    vat_id = await _get_account_by_code(db, tenant_id, "1150") if vat and event != "refund" else None
+    from app.modules.tax.accounts import account_id as tax_account
+    vat_id = await tax_account(db, tenant_id, "input_vat") if vat and event != "refund" else None
     if not vat_id:
         vat = Decimal(0)
     if event == "create":

@@ -24,5 +24,9 @@ EVENTS: dict[str, dict] = {
     "transfer.updated": {"category": "inventory", "label": "Stock dispatched, received or cancelled", "severity": "info", "email": False,
                          "roles": ["Operations Manager", "Branch Manager"], "note": "Branch Managers of both branches."},
     "pricing.branch_changed": {"category": "pricing", "label": "Branch price changed", "severity": "info", "email": False, "roles": [OWNER, "Operations Manager"]},
+    "tax.approval": {"category": "finance", "label": "Tax rule, payment, adjustment or return waiting for approval", "severity": "warning", "email": True,
+                     "roles": [OWNER, "Finance Manager", "Financial Controller"]},
+    "tax.deadline": {"category": "finance", "label": "Tax filing or payment due soon or overdue", "severity": "warning", "email": True,
+                     "roles": [OWNER, "Finance Manager", "Accountant", "Tax Officer"], "note": "Days before the deadline are set in Tax Management → Settings."},
     "cash.review": {"category": "finance", "label": "Retained cash waiting for review", "severity": "warning", "email": False, "roles": []},
 }

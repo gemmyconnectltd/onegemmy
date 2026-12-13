@@ -17,7 +17,7 @@ from app.modules.tenants.models import Branch, FeatureFlag, Permission, Role, Us
 from app.modules.tenants.service.feature import ENABLED, NOT_INCLUDED, resolve_modules
 
 ACTION_LABELS = {"read": "View", "create": "Create", "update": "Update", "delete": "Delete", "approve": "Approve"}
-ACTION_ORDER = ("read", "create", "update", "delete", "approve", "activate", "apply", "promotions", "coupons", "analytics", "settings", "manage", "release", "backdate", "assign_salesperson")
+ACTION_ORDER = ("read", "create", "update", "delete", "approve", "activate", "apply", "promotions", "coupons", "analytics", "settings", "manage", "release", "backdate", "assign_salesperson", "file", "reverse", "export")
 WRITE_ACTIONS = ("create", "update", "delete", "approve")
 BUSINESS = "business"  # resources that belong to no ERP module (people, roles, branches, billing ...)
 
@@ -43,10 +43,13 @@ def resource_home() -> dict[str, str]:
 
 # Resource names are the stable permission identifiers; people read these instead.
 _LABELS = {"pos": "Point of sale", "rfq": "Requests for quotation", "bom": "Bills of materials", "mrp": "Material planning", "tax": "Tax", "hr": "HR",
-           "credit": "Credit sales", "discounts": "Discounts & promotions", "cash_deposits": "Cash management"}
+           "credit": "Credit sales", "discounts": "Discounts & promotions", "cash_deposits": "Cash management",
+           "tax_rules": "Tax rules & codes", "tax_returns": "Tax returns", "tax_payments": "Tax payments", "tax_reconciliation": "Tax reconciliation",
+           "tax_adjustments": "Tax adjustments", "tax_settings": "Tax settings", "tax_ledger": "Tax ledger"}
 
 # What a permission really allows, where the plain action word would not say it ("Credit sales: Create" is selling on credit).
 _ACTION_LABELS = {
+    ("tax_returns", "file"): "Record filing", ("tax_payments", "reverse"): "Reverse", ("tax_ledger", "export"): "Export",
     ("credit", "create"): "Sell on credit", ("credit", "approve"): "Approve over the limit", ("credit", "read"): "View credit",
     ("credit", "update"): "Change credit limit",
     ("discounts", "apply"): "Apply at checkout", ("discounts", "activate"): "Turn rules on/off", ("discounts", "promotions"): "Manage promotions",
@@ -61,7 +64,8 @@ _ACTION_LABELS = {
     ("cash_deposits", "approve"): "Review retained cash", ("cash_deposits", "update"): "Set the cash retention policy",
 }
 # Resources that belong to no module's access list but are used inside one: shown there, where people look for them.
-_SHOWN_UNDER = {"credit": "sales", "cost_prices": "inventory", "cash_deposits": "accounting", "deliveries": "sales"}
+_SHOWN_UNDER = {"credit": "sales", "cost_prices": "inventory", "cash_deposits": "accounting", "deliveries": "sales",
+                **{r: "accounting" for r in ("tax_rules", "tax_returns", "tax_payments", "tax_reconciliation", "tax_adjustments", "tax_settings", "tax_ledger")}}
 
 
 def _label(resource: str) -> str:

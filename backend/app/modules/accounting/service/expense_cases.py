@@ -89,6 +89,8 @@ async def pay(db: AsyncSession, user: User, expense_id: uuid.UUID, payment_metho
         raise ConflictError("This expense is already paid")
     code, label = METHOD_ACCOUNTS.get(payment_method.strip().lower(), ("1000", "Cash"))
     amount = Decimal(str(obj.base_amount if obj.base_amount is not None else obj.amount))
+    from app.modules.tax.integration import expense_base_taxes
+    amount -= expense_base_taxes(obj)[1]  # withholding tax was held back: the supplier is owed the rest
     txn = await post_journal(
         db, user.tenant_id, user.id, type="payment", description=f"Payment of {obj.reference} ({label})", posting_date=paid_on, branch_id=obj.branch_id,
         client_reference=f"exppay:{obj.id}", lines=[("2000", "Accounts Payable", "debit", amount, "Accounts Payable"), (code, label, "credit", amount, f"Paid from {label}")])

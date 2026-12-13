@@ -18,6 +18,7 @@ class TaxContext:
     registered: bool
     mode: str
     standard_rate: Decimal
+    rule_version_id: uuid.UUID | None = None  # the approved VAT version that set the standard rate (None: the old VAT setting)
 
 
 async def context(db: AsyncSession, tenant_id: uuid.UUID, on: date | None = None) -> TaxContext:
@@ -32,8 +33,14 @@ async def context(db: AsyncSession, tenant_id: uuid.UUID, on: date | None = None
         return TaxContext(True, engine.INCLUSIVE, await get_effective_vat_rate(db, tenant_id))
     enabled, since, mode = row
     registered = bool(True if enabled is None else enabled) and (since is None or on is None or on >= since)
-    rate = await get_effective_vat_rate(db, tenant_id) if registered else Decimal(0)
-    return TaxContext(registered, mode or engine.INCLUSIVE, Decimal(str(rate)))
+    if not registered:
+        return TaxContext(False, mode or engine.INCLUSIVE, Decimal(0))
+    # The approved VAT rule in force that day (Tax Management); without one, the business's VAT setting as before.
+    from app.modules.tax.rules import vat_standard
+    found = await vat_standard(db, tenant_id, on)
+    if found is not None:
+        return TaxContext(True, mode or engine.INCLUSIVE, found[0], found[1])
+    return TaxContext(True, mode or engine.INCLUSIVE, Decimal(str(await get_effective_vat_rate(db, tenant_id))))
 
 
 async def treatments(db: AsyncSession, tenant_id: uuid.UUID, items: list[tuple[uuid.UUID | None, uuid.UUID | None]]) -> list[tuple[str | None, str | None]]:
@@ -74,6 +81,7 @@ async def price_lines(db: AsyncSession, tenant_id: uuid.UUID, lines: list[tuple[
     return engine.calculate(
         [engine.TaxLine(str(i), amount - share, kind[0], kind[1]) for i, (amount, share, kind) in enumerate(zip(amounts, shares, kinds, strict=True))],
         registered=ctx.registered, standard_rate=ctx.standard_rate, mode=ctx.mode,
+        rule_version_id=str(ctx.rule_version_id) if ctx.rule_version_id else None,
     )
 
 
@@ -84,3 +92,5 @@ def snapshot(item, taxed: engine.TaxedLine) -> None:
     item.tax_rate = taxed.rate
     item.taxable_base = taxed.taxable_base
     item.tax_amount = taxed.tax
+    if hasattr(item, "tax_rule_version_id"):
+        item.tax_rule_version_id = uuid.UUID(taxed.rule_version_id) if taxed.rule_version_id else None

@@ -242,8 +242,17 @@ async def post_payroll(db, user: User, payroll_id: uuid.UUID, cash_account_id: u
     deductions, net = Decimal(row.deductions), Decimal(row.net_pay)
     if gross <= 0 or deductions < 0 or net < 0 or gross != deductions + net:
         raise ValidationError("HR gross, deductions and net pay do not reconcile")
-    txn = await journal(db, user, f"PAYROLL-{row.id.hex}", row.paid_at.date(), f"Payroll {row.period}",
-                        [(expense, "debit", gross), (withholding, "credit", deductions), (cash_account_id, "credit", net)], type_="payroll")
+    # Statutory deductions (Tax Management, approved rules only) go to their own liabilities; employer RSSB is a cost on top.
+    from app.modules.tax.accounts import account_id as tax_account
+    paye, rssb_ee, rssb_er = (Decimal(str(getattr(row, f) or 0)) for f in ("paye", "rssb_employee", "rssb_employer"))
+    lines = [(expense, "debit", gross), (withholding, "credit", deductions - paye - rssb_ee), (cash_account_id, "credit", net)]
+    if paye:
+        lines.append((await tax_account(db, tenant_id, "paye"), "credit", paye))
+    if rssb_ee or rssb_er:
+        lines.append((await tax_account(db, tenant_id, "rssb"), "credit", rssb_ee + rssb_er))
+    if rssb_er:
+        lines.append((await tax_account(db, tenant_id, "employer_contributions"), "debit", rssb_er))
+    txn = await journal(db, user, f"PAYROLL-{row.id.hex}", row.paid_at.date(), f"Payroll {row.period}", lines, type_="payroll")
     await db.commit()
     return encoded({"id": txn.id, "reference": txn.reference})
 

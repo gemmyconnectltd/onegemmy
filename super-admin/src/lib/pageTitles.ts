@@ -39,6 +39,7 @@ const TITLES: Record<string, string> = {
   "/marketing/templates": "Templates",
   "/marketing/analytics": "Marketing Analytics",
   "/marketing/settings": "Marketing Settings",
+  "/tax-templates": "Tax Templates",
   "/website": "Website",
   "/website/pages": "Website Pages",
   "/website/navigation": "Website Navigation",

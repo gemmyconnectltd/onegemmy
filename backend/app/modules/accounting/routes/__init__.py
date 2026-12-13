@@ -29,3 +29,7 @@ accounting_router.include_router(expense_workspace_router)
 from app.modules.accounting.routes.cash_control import router as cash_control_router
 
 accounting_router.include_router(cash_control_router)
+
+from app.modules.tax.routes import router as tax_management_router
+
+accounting_router.include_router(tax_management_router)

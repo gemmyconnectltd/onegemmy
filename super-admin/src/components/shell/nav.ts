@@ -1,5 +1,5 @@
 import type { LucideIcon } from "lucide-react";
-import { BarChart3, Database, Activity, Building2, CreditCard, Crown, Headset, Receipt, RefreshCw, TicketPercent, Wallet, Megaphone, Mail, Send, FileText, Workflow, LineChart, Newspaper, Gauge, MousePointerClick, Share2, LayoutGrid, Smartphone, Inbox, LayoutDashboard, Settings, Ticket, SlidersHorizontal, Users, MailWarning, Globe, Files, Menu, Image as ImageIcon, History } from "lucide-react";
+import { BarChart3, Database, Activity, Building2, CreditCard, Crown, Headset, Receipt, RefreshCw, TicketPercent, Wallet, Megaphone, Mail, Send, FileText, Workflow, LineChart, Newspaper, Gauge, MousePointerClick, Share2, LayoutGrid, Smartphone, Inbox, LayoutDashboard, Settings, Ticket, SlidersHorizontal, Users, MailWarning, Globe, Files, Menu, Image as ImageIcon, History, Landmark } from "lucide-react";
 
 export interface NavItem { name: string; href: string; icon: LucideIcon }
 export interface NavGroup { id: string; label: string; items: NavItem[] }
@@ -35,6 +35,8 @@ export const NAV_GROUPS: NavGroup[] = [
     { name: "Customer Support", href: "/support", icon: Headset },
   ] },
   { id: "platform", label: "Platform", items: [
+    // Starting tax rules businesses can copy into Tax Management.
+    { name: "Tax templates", href: "/tax-templates", icon: Landmark },
     { name: "Settings", href: "/settings", icon: Settings },
   ] },
 ];

@@ -11,7 +11,7 @@ class PayrollCreate(BaseModel):
     period: str  # YYYY-MM
     base_salary: float = 0
     bonus: float = 0
-    deductions: float = 0
+    deductions: float = 0  # HR's own deductions (loans, advances…); PAYE and RSSB are added from the approved tax rules
 
 
 class PayrollUpdate(BaseModel):
@@ -31,9 +31,15 @@ class PayrollRead(BaseModel):
     period: str
     base_salary: float
     bonus: float
-    deductions: float
+    deductions: float  # every deduction: HR's own plus PAYE and the employee's RSSB
     net_pay: float
     status: str
+    other_deductions: float = 0
+    paye: float = 0
+    rssb_employee: float = 0
+    rssb_employer: float = 0
+    paye_code: str | None = None
+    statutory_status: str = "not_configured"
     paid_at: datetime | None
     created_at: datetime | None = None
     updated_at: datetime | None = None

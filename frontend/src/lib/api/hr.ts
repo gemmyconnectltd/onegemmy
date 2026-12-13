@@ -100,6 +100,13 @@ export interface ApiPayroll {
   deductions: number;
   net_pay: number;
   status: string;
+  /** Statutory amounts from the approved Tax Management rules; `deductions` already includes PAYE and the employee's RSSB. */
+  other_deductions?: number;
+  paye?: number;
+  rssb_employee?: number;
+  rssb_employer?: number;
+  paye_code?: string | null;
+  statutory_status?: "calculated" | "not_configured" | string;
 }
 
 export interface PayrollCreatePayload {

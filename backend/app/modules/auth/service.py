@@ -165,6 +165,8 @@ async def register(db: AsyncSession, data: RegisterRequest) -> RegisterResponse:
     await seed_default_departments(db, tenant.id)
     await seed_default_roles(db, tenant.id)
     await seed_default_branch(db, tenant.id, data.main_branch_name or "Main Branch")
+    from app.modules.tax.rules import ensure_setup as setup_tax
+    await setup_tax(db, tenant.id)  # VAT codes at today's rate, so the first sale already records its rule version
     await db.commit()
 
     # A new pending signup changes the admin dashboard's counts right away.

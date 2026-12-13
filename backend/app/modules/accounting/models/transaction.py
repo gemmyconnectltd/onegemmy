@@ -45,6 +45,11 @@ class Transaction(UUIDPKMixin, TenantScopedMixin, TimestampMixin, Base):
     created_by: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL"), nullable=True
     )
+    # The expense this journal books (Tax Management traces expense VAT and withholding to it). Older expense journals are found
+    # by their description, "Expense <reference>".
+    expense_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("accounting_expenses.id", ondelete="SET NULL"), nullable=True
+    )
 
     order = relationship("Order", foreign_keys=[order_id], lazy="noload")
     return_ = relationship("Return", foreign_keys=[return_id], lazy="noload")

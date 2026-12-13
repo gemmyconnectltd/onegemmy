@@ -53,6 +53,10 @@ WRITE_ACTIONS: dict[str, frozenset[str]] = {
 }
 
 # Narrower resources for parts of a module (matched on the path after /api/v1/tenants), first match wins.
+_TAX_WRITES = ("tax_rules:create", "tax_rules:update", "tax_rules:approve", "tax_returns:create", "tax_returns:update", "tax_returns:approve",
+               "tax_returns:file", "tax_payments:create", "tax_payments:approve", "tax_payments:reverse", "tax_reconciliation:create",
+               "tax_reconciliation:update", "tax_adjustments:create", "tax_adjustments:approve", "tax_settings:update")
+
 PATH_RESOURCES: list[tuple[re.Pattern[str], tuple[str, ...]]] = [
     (re.compile(r"^/sales/customers"), ("contacts", "accounts")),
     (re.compile(r"^/sales/deals"), ("opportunities",)),
@@ -111,6 +115,8 @@ EXACT: list[tuple[str, re.Pattern[str], tuple[str, ...]]] = [
     ("POST", re.compile(r"^/crm/emails$"), ("campaigns:create",)),
     ("PATCH", re.compile(r"^/crm/emails/[^/]+$"), ("campaigns:update",)),
     ("DELETE", re.compile(r"^/crm/emails/[^/]+$"), ("campaigns:delete",)),
+    # Tax Management: every route checks its exact tax_* permission itself; here any tax write permission opens the door.
+    *((m, re.compile(r"^/tax/"), _TAX_WRITES) for m in ("POST", "PUT", "PATCH")),
 ]
 
 # Lookups other modules' screens legitimately read (staff pickers, customer pickers, VAT rates at the till). A read of these paths is
@@ -123,6 +129,8 @@ READ_ALSO: list[tuple[re.Pattern[str], tuple[str, ...]]] = [
     (re.compile(r"^/accounting/cash-control"), ("cash_deposits",)),
     # The till and the sales screens read discount settings and prices to show a cart; only managing rules needs discounts permissions.
     (re.compile(r"^/sales/discounts"), ("pos", "orders", "pricing")),
+    # Tax Management is read with its own tax_* permissions (each route checks which one).
+    (re.compile(r"^/tax/"), ("tax_rules", "tax_returns", "tax_payments", "tax_reconciliation", "tax_adjustments", "tax_settings", "tax_ledger")),
 ]
 
 # POSTs that only compute or look something up and change nothing.

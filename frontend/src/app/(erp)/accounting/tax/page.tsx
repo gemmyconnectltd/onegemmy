@@ -1,2 +1,4 @@
-import { FinancialOperations } from "@/components/accounting/FinancialOperations";
-export default function Page() { return <FinancialOperations mode="tax" />; }
+import { redirect } from "next/navigation";
+
+/** Tax lives in its own Finance module now (Tax Management); old links land on its overview. */
+export default function Page() { redirect("/tax"); }

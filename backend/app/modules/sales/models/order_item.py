@@ -41,6 +41,8 @@ class OrderItem(UUIDPKMixin, Base):
     tax_rate: Mapped[Decimal | None] = mapped_column(Numeric(7, 4), nullable=True)
     taxable_base: Mapped[Decimal | None] = mapped_column(Numeric(14, 2), nullable=True)
     tax_amount: Mapped[Decimal | None] = mapped_column(Numeric(14, 2), nullable=True)
+    # The approved VAT rule version that set this line's rate (Tax Management); None for lines priced before rule versions.
+    tax_rule_version_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
     order = relationship("Order", back_populates="items")

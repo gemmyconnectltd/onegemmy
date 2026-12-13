@@ -15,6 +15,7 @@ import { LoadError, Skeleton } from "@/components/ui/LoadState";
 import { PeriodFilter } from "@/components/ui/PeriodFilter";
 import { TableScroll } from "@/components/ui/TableScroll";
 import { useMoneyPosition, useOverview, useWorkspaceBranches } from "@/lib/api/hooks";
+import { useTaxOverview } from "@/lib/api/taxManagement";
 import type { CashKindTotal, MoneyPosition, OverviewData } from "@/lib/api/reports";
 import { useAppConfig } from "@/lib/appConfig";
 import { useAuth } from "@/lib/auth";
@@ -176,7 +177,7 @@ function Tile({ label, value, hint, icon: Icon, href, trend, color, tone, classN
   );
 }
 
-function Headline({ o, m, money, prevName, c, reportQuery }: { o: OverviewData; m?: MoneyPosition; money: Money; prevName: string | null; c: ChartPalette; reportQuery: string }) {
+function Headline({ o, m, money, prevName, c, reportQuery, showTax }: { o: OverviewData; m?: MoneyPosition; money: Money; prevName: string | null; c: ChartPalette; reportQuery: string; showTax: boolean }) {
   const h = o.headline, cur = h.current, cmp = h.comparison?.has_data ? h.comparison : null, ch = cmp?.changes ?? {};
   const vs = (amount?: number | null) => (amount == null || amount === 0 ? null : `${amount > 0 ? "+" : "−"}${money(Math.abs(amount))} vs ${prevName ?? "previous period"}`);
   const series = (k: "sales" | "expenses" | "profit") => h.series.map((p) => Number(p[k] ?? 0));
@@ -184,6 +185,8 @@ function Headline({ o, m, money, prevName, c, reportQuery }: { o: OverviewData; 
   // Net profit and its margin come from one source: the Income Statement when accounting is readable, else the sales figures.
   const margin = o.profit ? o.profit.net_margin : (cur.net_profit != null && cur.net_sales ? Math.round((cur.net_profit / cur.net_sales) * 1000) / 10 : null);
   const line = (...parts: (string | null | undefined | false)[]) => parts.filter(Boolean).join(" · ");
+  // Stock corrections (5800: a gain is negative) are in net profit, as on the Income Statement; say so, so a count is never read as trading profit.
+  const stockMove = Number(o.profit?.inventory_adjustments ?? 0);
   return (
     <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
       <Tile label="Sales" value={money(cur.sales)} icon={ShoppingCart} color={c.primary} href={`/reports/sales?${reportQuery}`} trend={series("sales")}
@@ -198,6 +201,11 @@ function Headline({ o, m, money, prevName, c, reportQuery }: { o: OverviewData; 
         <Tile label="Expenses" value={money(cur.expenses)} icon={ReceiptText} color={c.expenses} href={`/expenses/list?from=${o.from_date}&to=${o.to_date}`} trend={series("expenses")}
           hint={line(o.expenses ? `${o.expenses.count} approved` : "Approved", vs(ch.expenses?.change))} />
       )}
+      <Tile label={net != null && net < 0 ? "Net loss" : "Net profit"} value={net != null ? money(net) : "—"} icon={Wallet} color={c.primary} tone={net != null && net < 0 ? "error" : undefined}
+        className={[h.can_see_expenses, h.can_see_other_income, !!m?.receivables, !!m?.payables, showTax].filter(Boolean).length === 4 ? "xl:col-span-2" : undefined}
+        href={`/accounting/reports?report=income-statement&from=${o.from_date}&to=${o.to_date}`} trend={series("profit")}
+        hint={net == null ? "Needs cost prices and expenses" : <>{line(margin != null && `Margin ${margin}%`)}{stockMove !== 0 && <><br /><span className="text-(--warning)">{stockMove < 0 ? `Includes ${money(-stockMove)} stock gain` : `After ${money(stockMove)} stock loss`} from count corrections</span></>}</>} />
+      {showTax && <TaxTile from={o.from_date} to={o.to_date} money={money} c={c} />}
       {m?.receivables && (
         <Tile label="Customers" value={money(m.receivables.total)} icon={Users} color={c.gold} href="/debts/receivables"
           hint={m.receivables.overdue > 0 ? <span className="text-(--error)">{money(m.receivables.overdue)} overdue</span> : "Total receivables (owe us)"} />
@@ -206,10 +214,6 @@ function Headline({ o, m, money, prevName, c, reportQuery }: { o: OverviewData; 
         <Tile label="Suppliers" value={money(m.payables.total)} icon={Truck} color={c.blue} href="/debts/payables"
           hint={m.payables.due_7_days > 0 ? `${money(m.payables.due_7_days)} due this week` : "Total payables (we owe)"} />
       )}
-      <Tile label={net != null && net < 0 ? "Net loss" : "Net profit"} value={net != null ? money(net) : "—"} icon={Wallet} color={c.primary} tone={net != null && net < 0 ? "error" : undefined}
-        className={[h.can_see_expenses, h.can_see_other_income, !!m?.receivables, !!m?.payables].filter(Boolean).length === 4 ? "xl:col-span-2" : undefined}
-        href={`/accounting/reports?report=income-statement&from=${o.from_date}&to=${o.to_date}`} trend={series("profit")}
-        hint={net == null ? "Needs cost prices and expenses" : line(margin != null && `Margin ${margin}%`)} />
     </div>
   );
 }
@@ -381,12 +385,33 @@ function ActionsBar({ o, money }: { o?: OverviewData; money: Money }) {
 
 // ── Page ─────────────────────────────────────────────────────────────────────
 
+/** Tax for the period, from the tax ledger, as one headline tile: net VAT (or the credit), what was charged and can be claimed,
+ *  and what is still owed with the next deadline. Shown to anyone who may read the tax ledger. */
+function TaxTile({ from, to, money, c }: { from: string; to: string; money: Money; c: ChartPalette }) {
+  const q = useTaxOverview(from, to);
+  if (q.isLoading) return <Skeleton className="h-full min-h-36 rounded-xl" label="Loading tax" />;
+  if (q.isError || !q.data) return <Tile label="Tax" value="—" icon={Landmark} color={c.blue} href="/tax" hint="Could not load tax. Open Tax Management." />;
+  const k = q.data.kpis;
+  const net = Number(k.vat_net ?? 0);
+  const overdue = k.overdue ?? 0;
+  const owed = k.outstanding === undefined ? null
+    : overdue ? <span className="text-(--error)">{money(k.outstanding)} to pay · {overdue} overdue</span>
+    : Number(k.outstanding) > 0 ? `${money(k.outstanding)} to pay${k.next_due ? ` by ${k.next_due.date}` : ""}`
+    : "Nothing due";
+  return (
+    <Tile label={net < 0 ? "VAT credit" : "VAT payable"} value={money(Math.abs(net))} icon={Landmark} color={c.blue} href="/tax"
+      trend={q.data.trend.map((t) => Number(t.net))}
+      hint={<>{`${money(k.vat_output)} charged · ${money(k.vat_input)} claimable`}{owed && <><br />{owed}</>}</>} />
+  );
+}
+
 export function Overview() {
   const router = useRouter();
   const pathname = usePathname();
   const search = useSearchParams();
   const query = search.toString();
-  const { user, activeBranchId } = useAuth();
+  const { user, activeBranchId, hasPermission, hasModuleAccess } = useAuth();
+  const showTax = hasModuleAccess("tax") && hasPermission("tax_ledger:read");
   const { theme } = useAppConfig();
   const c = chartPalette(theme === "dark");
   const period = useMemo(() => periodFromSearch(query), [query]);
@@ -438,7 +463,7 @@ export function Overview() {
       {q.isError && !o && <LoadError title="Could not load this period" error={q.error} onRetry={() => void q.refetch()} />}
 
       {/* The headline figures */}
-      {q.isLoading ? <Skeleton className="h-72" label="Loading the business figures" /> : o && <Headline o={o} m={mq.data} money={money} prevName={prevName} c={c} reportQuery={reportQuery} />}
+      {q.isLoading ? <Skeleton className="h-72" label="Loading the business figures" /> : o && <Headline o={o} m={mq.data} money={money} prevName={prevName} c={c} reportQuery={reportQuery} showTax={showTax} />}
 
       {/* Inventory and where the money is, each one card */}
       {mq.isLoading ? <div className="grid gap-4 lg:grid-cols-2"><Skeleton className="h-64" label="Loading inventory" /><Skeleton className="h-64" label="Loading where the money is" /></div>

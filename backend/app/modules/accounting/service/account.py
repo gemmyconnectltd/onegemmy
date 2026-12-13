@@ -23,6 +23,14 @@ DEFAULT_ACCOUNTS = [
     ("1150", "Input VAT Recoverable", "Assets", "debit"),
     ("2160", "PAYE Payable", "Liabilities", "credit"),
     ("2170", "Social Security / RSSB Payable", "Liabilities", "credit"),
+    # Tax Management: withholding (held from suppliers / withheld from us), excise, corporate income tax, employer contributions
+    # and VAT that cannot be reclaimed.
+    ("2180", "Withholding Tax Payable", "Liabilities", "credit"),
+    ("1160", "Withholding Tax Receivable", "Assets", "debit"),
+    ("2190", "Excise Duty Payable", "Liabilities", "credit"),
+    ("2195", "Corporate Income Tax Payable", "Liabilities", "credit"),
+    ("5310", "Employer Social Contributions", "Expense", "debit"),
+    ("5650", "Non-recoverable Tax", "Expense", "debit"),
     ("3100", "Retained Earnings", "Equity", "credit"),
     ("1100", "Accounts Receivable",     "Assets",      "debit"),
     ("1190", "Supplier Returns Pending", "Assets", "debit"),
