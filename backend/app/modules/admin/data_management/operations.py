@@ -41,7 +41,7 @@ _NAMES = {
     "sales_returns": "returns", "sales_deals": "deals", "sales_quotations": "quotations", "sales_quotation_items": "quotation lines", "sales_customers": "customers",
     "purchase_items": "purchase lines", "purchase_orders": "purchases", "purchase_returns": "purchase returns", "inventory_stock_transfer_items": "transfer lines",
     "inventory_stock_movements": "stock movements", "inventory_stock_count_lines": "stock count lines", "inventory_products": "products", "inventory_product_variants": "variants",
-    "inventory_product_images": "extra pictures", "inventory_batches": "batches", "inventory_serials": "serial numbers", "accounting_manual_debts": "debts", "accounting_expenses": "expenses",
+    "inventory_product_images": "extra pictures", "inventory_prices": "selling prices", "inventory_batches": "batches", "inventory_serials": "serial numbers", "accounting_manual_debts": "debts", "accounting_expenses": "expenses",
     "crm_activities": "CRM activities", "tax_calculations": "tax records", "accounting_tax_calculations": "tax records",
 }
 
@@ -151,7 +151,7 @@ async def _delete_products(db, tenant, rows, items, payload):
             a.reasons.append(f"{float(stock):g} units are in stock: adjust the stock to zero with a stock count first")
         if variants:
             a.reasons.append("It has variants: archive it, or remove the variants first")
-        _block_on_references(a, refs[a.id], {"inventory_product_images"})
+        _block_on_references(a, refs[a.id], {"inventory_product_images", "inventory_prices"})
         if a.reasons:
             a.alternative = "Archive the product: it stops being sold and keeps its name in past sales and purchases."
 

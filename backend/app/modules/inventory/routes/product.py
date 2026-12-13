@@ -17,6 +17,7 @@ from app.core.pagination import PageQuery
 from app.core.response import paginated_response, success_response
 from app.modules.inventory import service
 from app.modules.inventory.schemas import (
+    OpeningStockRequest,
     ProductBulkCreate,
     ProductCreate,
     ProductUpdate,
@@ -57,6 +58,9 @@ async def list_products(db: DbSession, current_user: CurrentUser, page_params: P
     if sale_branch is not None:
         from app.modules.inventory.service import branch_pricing
         await branch_pricing.apply_prices(db, current_user.tenant_id, sale_branch, items)
+    if for_sale:  # the till prices every line itself with the price rows (mirroring the server's resolver)
+        from app.modules.inventory.service.prices import attach_rows
+        await attach_rows(db, current_user.tenant_id, items, sale_branch)
     total = await service.count_products(db, current_user.tenant_id, search, is_active, period, category_id, vat, sale_branch, more)
     columns = None
     if per_branch and not for_sale:
@@ -308,6 +312,15 @@ async def restock_product(id: uuid.UUID, data: RestockRequest, db: DbSession, cu
     obj = await service.restock_product(db, current_user.tenant_id, id, data, actor=current_user, branch_id=active_branch)
     await _scope_one(db, current_user, obj, active_branch)  # answer with the branch's stock, as the screen shows it
     return success_response(data=obj.model_dump(), message="Stock updated successfully")
+
+
+@router.post("/inventory/products/{id}/opening-stock")
+async def opening_stock(id: uuid.UUID, data: OpeningStockRequest, db: DbSession, current_user: CurrentUser):
+    """Opening stock per branch, in any of the product's units (3 Carton → 18 Piece in that branch)."""
+    _require_tenant(current_user.tenant_id)
+    await service.refuse_typed_stock(db, current_user.tenant_id, 1)
+    obj = await service.opening_stock(db, current_user.tenant_id, id, data.entries, actor=current_user)
+    return success_response(data=obj.model_dump(), message="Opening stock added")
 
 
 @router.get("/inventory/products/{id}/details")

@@ -145,6 +145,8 @@ export const MODULE_NAV: Record<ModuleKey, NavConfigItem[]> = {
       activeFor: ["/inventory/serials", "/inventory/batches", "/inventory/warranty"] },
     { nameKey: "products",  label: "Products / Items", href: "/inventory/products",   icon: Package, except: ["/inventory/products/settings"] },
     // Right beside Products: a product's price per branch (only where branch prices are switched on, feature "branch_pricing").
+    // Every selling price (product and package, retail and wholesale) in each branch, with CSV import and export.
+    { nameKey: "priceLists", label: "Price lists", href: "/inventory/price-lists", icon: Tag },
     { nameKey: "branchPrices", label: "Branch prices", href: "/inventory/branch-prices", icon: Tag, feature: "branch_pricing", requires: "branch_prices:manage" },
     // How each product is bought and sold: its base unit and packages (1 Carton = 6 pieces), with their prices.
     { nameKey: "packaging", label: "Packaging & Units", href: "/inventory/packaging", icon: Boxes, activeFor: ["/inventory/units"] },

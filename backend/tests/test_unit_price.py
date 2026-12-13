@@ -5,6 +5,7 @@ Found on production at Depot Technologies, 13 Dec 2026: switching Wholesale → 
 the checkout cases run on a real database, rolled back."""
 import json
 import uuid
+from datetime import datetime
 from decimal import Decimal
 from pathlib import Path
 
@@ -16,38 +17,48 @@ from app.modules.inventory.models.unit import Unit
 from app.modules.inventory.service import packaging
 from app.modules.sales.schemas import OrderCreate, OrderItemCreate
 from app.modules.sales.service import order as orders
-from app.modules.sales.service.unit_price import PackPrices, resolve_unit_price
+from app.modules.sales.service.unit_price import PriceRow, resolve, to_money
 
 CASES = json.loads((Path(__file__).parent / "fixtures" / "unit_price_cases.json").read_text())["cases"]
 
 
-def _resolve(case) -> Decimal:
-    pack = case["packaging"]
-    return resolve_unit_price(
-        base_retail=case["base_retail"], base_wholesale=case["base_wholesale"], base_wholesale_min=case["base_wholesale_min"],
-        packaging=PackPrices(**{k: (None if v is None else Decimal(str(v))) for k, v in pack.items()}) if pack else None,
-        mode=case["mode"], qty=case["qty"], currency=case["currency"])
+def _when(value):
+    return None if value is None else datetime.fromisoformat(value)
+
+
+def _resolve(case):
+    """Ids, branches, packages and variants are plain names in the fixture; the resolver only compares them."""
+    rows = [PriceRow(id=r["id"], mode=r["mode"], amount=r["amount"], variant_id=r.get("variant"), packaging_id=r.get("pkg"),
+                     branch_id=r.get("branch"), wholesale_min_qty=None if r.get("min") is None else Decimal(str(r["min"])),
+                     valid_from=_when(r.get("valid_from")), valid_to=_when(r.get("valid_to"))) for r in case["rows"]]
+    return resolve(rows, mode=case["mode"], qty=case["qty"], branch_id=case["branch"], variant_id=case["variant"],
+                   packaging_id=case["packaging"], units_per_package=case["units_per_package"], at=_when(case["at"]),
+                   branch_prices=case["branch_prices"])
 
 
 @pytest.mark.parametrize("case", CASES, ids=[c["name"] for c in CASES])
 def test_resolver_cases_shared_with_the_frontend(case):
-    assert _resolve(case) == Decimal(str(case["expected"]))
+    got = _resolve(case)
+    expected = case["expected"]
+    if expected is None:
+        assert got is None
+    else:
+        assert (got.amount, got.source, got.price_id) == (expected["amount"], expected["source"], expected["price_id"])
+        assert isinstance(got.amount, int)
 
 
-def test_every_rule_is_covered():
-    assert {c["rule"] for c in CASES} == {"a", "b", "c", "d", "e"}
-
-
-@pytest.mark.parametrize("case", [c for c in CASES if c["currency"] == "RWF"], ids=lambda c: c["name"])
-def test_rwf_prices_are_whole_francs(case):
-    price = _resolve(case)
-    assert price == price.to_integral_value() and price.as_tuple().exponent == 0
+def test_every_source_is_covered():
+    assert {c["expected"]["source"] for c in CASES if c["expected"]} == {"branch", "default", "derived"}
 
 
 def test_a_package_is_never_priced_as_one_base_unit():
-    bundle = PackPrices(units_per_package=Decimal(30), wholesale_price=Decimal(27000), wholesale_min_qty=Decimal(1))
+    rows = [PriceRow(id="kg", mode="retail", amount=1000), PriceRow(id="b", mode="wholesale", amount=27000, packaging_id="bundle")]
     for mode in ("retail", "wholesale"):
-        assert resolve_unit_price(base_retail=1000, packaging=bundle, mode=mode, qty=1, currency="RWF") >= 27000
+        assert resolve(rows, mode=mode, packaging_id="bundle", units_per_package=30).amount >= 27000
+
+
+def test_to_money_keeps_minor_units():
+    assert to_money(11000, 0) == Decimal(11000) and str(to_money(1250, 2)) == "12.50"
 
 
 # ── checkout: the server is the authority ───────────────────────────────────────────────────────────────────────────────────

@@ -93,6 +93,8 @@ export interface ApiProduct {
   /** Branch prices (the till's list only): `price` is then this branch's price and `default_price` the product's own. */
   default_price?: number | null;
   branch_price?: boolean;
+  /** The till's list only: its price rows (defaults and this branch's), amounts in minor units. */
+  prices?: import("@/lib/pricing").PriceRow[];
   /** Only with per_branch: see lib/api/branchStock.ts. */
   branch_stock?: {
     branch_id: string | null; quantity: number | null; status: "ok" | "low" | "out" | "none" | "not_sold"; reorder_level?: number;

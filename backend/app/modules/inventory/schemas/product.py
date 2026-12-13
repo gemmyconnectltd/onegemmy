@@ -205,6 +205,16 @@ class RestockRequest(BaseModel):
     notes: str | None = None
 
 
+class OpeningStockEntry(BaseModel):
+    branch_id: uuid.UUID
+    packaging_id: uuid.UUID | None = None  # counted in this package (3 Carton); blank = the base unit
+    quantity: float = Field(gt=0, allow_inf_nan=False)
+
+
+class OpeningStockRequest(BaseModel):
+    entries: list[OpeningStockEntry] = Field(min_length=1, max_length=200)
+
+
 class PackageRead(BaseModel):
     """One package of the product (Carton = 6 pieces), with its exact prices; stock is always in the base unit."""
     model_config = ConfigDict(from_attributes=True)
@@ -272,6 +282,8 @@ class ProductRead(BaseModel):
     # Set only on the till's list for a business with branch prices: price is then this branch's price.
     default_price: float | None = None
     branch_price: bool = False
+    # Set only on the till's list: the price rows (defaults and this branch's, amounts in minor units) the till prices with.
+    prices: list[dict] = []
     # Set only with ?per_branch=true: quantity and status per branch ({branch_id, quantity, status}), how many branches hold it,
     # the branches where it is out, and whether it is low or out anywhere.
     branch_stock: list[dict] | None = None

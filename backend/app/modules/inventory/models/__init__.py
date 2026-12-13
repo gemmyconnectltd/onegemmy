@@ -4,6 +4,7 @@ from app.modules.inventory.models.branch_setting import ProductBranchSetting, Va
 from app.modules.inventory.models.brand import Brand
 from app.modules.inventory.models.category import Category
 from app.modules.inventory.models.packaging import ProductPackaging, StockAdjustment
+from app.modules.inventory.models.price import InventoryPrice, InventoryPriceChange
 from app.modules.inventory.models.product import Product
 from app.modules.inventory.models.product_image import ProductImage
 from app.modules.inventory.models.serial import ProductSerial, WarrantyClaim
@@ -23,6 +24,8 @@ __all__ = [
     "Brand",
     "Category",
     "InventoryBatch",
+    "InventoryPrice",
+    "InventoryPriceChange",
     "Product",
     "ProductBranchSetting",
     "ProductImage",
@@ -41,3 +44,6 @@ __all__ = [
     "Warehouse",
     "WarrantyClaim",
 ]
+
+# Selling prices follow the product, variant, package and branch-setting columns on every flush (inventory/service/prices.py).
+from app.modules.inventory.service import prices as _prices  # noqa: F401

@@ -263,7 +263,7 @@ export function CartPanel({
                   <div className="min-w-0 flex-1">
                     {/* Line 1: what it is and what it comes to */}
                     <div className="flex items-baseline justify-between gap-2">
-                      <p className="min-w-0 line-clamp-2 break-words text-[12.5px] font-semibold leading-tight text-foreground" title={item.name}>{item.name}{vatNote && <span className="ml-1.5 inline-flex rounded-md bg-surface px-1.5 py-px align-middle text-[10px] font-semibold text-muted ring-1 ring-border" title={`VAT: ${vatNote}`}>{vatNote}</span>}</p>
+                      <p className="min-w-0 line-clamp-2 break-words text-[12.5px] font-semibold leading-tight text-foreground" title={item.name}>{item.name}{vatNote && <span className="ml-1.5 inline-flex rounded-md bg-surface px-1.5 py-px align-middle text-[10px] font-semibold text-muted ring-1 ring-border" title={`VAT: ${vatNote}`}>{vatNote}</span>}{item.price_source === "branch" && item.manual_price == null && <span className="ml-1.5 inline-flex rounded-md bg-accent/10 px-1.5 py-px align-middle text-[10px] font-semibold text-accent ring-1 ring-accent/30" title="This branch's own price">Branch price</span>}</p>
                       <span className="shrink-0 font-mono text-[12.5px] font-bold tabular-nums text-foreground">{currencySymbol} {fmt(lineTotal)}</span>
                     </div>
                     {(item.details || variant || (item.sku && !/^PRD-[0-9A-F]{32}$/i.test(item.sku))) && (

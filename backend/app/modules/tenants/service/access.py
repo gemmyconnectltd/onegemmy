@@ -17,7 +17,7 @@ from app.modules.tenants.models import Branch, FeatureFlag, Permission, Role, Us
 from app.modules.tenants.service.feature import ENABLED, NOT_INCLUDED, resolve_modules
 
 ACTION_LABELS = {"read": "View", "create": "Create", "update": "Update", "delete": "Delete", "approve": "Approve"}
-ACTION_ORDER = ("read", "create", "update", "delete", "approve", "activate", "apply", "promotions", "coupons", "analytics", "settings", "manage", "release", "backdate", "assign_salesperson", "file", "reverse", "export")
+ACTION_ORDER = ("read", "create", "update", "delete", "approve", "activate", "apply", "promotions", "coupons", "analytics", "settings", "manage", "release", "backdate", "assign_salesperson", "file", "reverse", "export", "override")
 WRITE_ACTIONS = ("create", "update", "delete", "approve")
 BUSINESS = "business"  # resources that belong to no ERP module (people, roles, branches, billing ...)
 
@@ -50,6 +50,7 @@ _LABELS = {"pos": "Point of sale", "rfq": "Requests for quotation", "bom": "Bill
 # What a permission really allows, where the plain action word would not say it ("Credit sales: Create" is selling on credit).
 _ACTION_LABELS = {
     ("tax_returns", "file"): "Record filing", ("tax_payments", "reverse"): "Reverse", ("tax_ledger", "export"): "Export",
+    ("pricing", "override"): "Sell at a price typed by hand",
     ("credit", "create"): "Sell on credit", ("credit", "approve"): "Approve over the limit", ("credit", "read"): "View credit",
     ("credit", "update"): "Change credit limit",
     ("discounts", "apply"): "Apply at checkout", ("discounts", "activate"): "Turn rules on/off", ("discounts", "promotions"): "Manage promotions",

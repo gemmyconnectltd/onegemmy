@@ -1,40 +1,564 @@
 {
-  "_note": "Shared by backend/tests/test_unit_price.py and frontend/src/lib/pricing.test.ts: one set of cases for both resolvers. Items from the Depot Technologies production test, 13 Dec 2026.",
-  "cases": [
-    {"name": "a: bundle at wholesale, at the minimum", "rule": "a", "currency": "RWF", "mode": "wholesale", "qty": 1,
-     "base_retail": 1000, "base_wholesale": null, "base_wholesale_min": null,
-     "packaging": {"units_per_package": 30, "retail_price": null, "wholesale_price": 27000, "wholesale_min_qty": 1}, "expected": 27000},
-    {"name": "a below the minimum falls back to the package's retail rule (c)", "rule": "c", "currency": "RWF", "mode": "wholesale", "qty": 1,
-     "base_retail": 1000, "base_wholesale": null, "base_wholesale_min": null,
-     "packaging": {"units_per_package": 30, "retail_price": null, "wholesale_price": 27000, "wholesale_min_qty": 2}, "expected": 30000},
-    {"name": "b: wholesale below the minimum falls back to the package retail price", "rule": "b", "currency": "RWF", "mode": "wholesale", "qty": 2,
-     "base_retail": 2000, "base_wholesale": null, "base_wholesale_min": null,
-     "packaging": {"units_per_package": 6, "retail_price": 11000, "wholesale_price": 10000, "wholesale_min_qty": 5}, "expected": 11000},
-    {"name": "c: bundle at retail is 30 kg at the kg price, never one kg", "rule": "c", "currency": "RWF", "mode": "retail", "qty": 1,
-     "base_retail": 1000, "base_wholesale": null, "base_wholesale_min": null,
-     "packaging": {"units_per_package": 30, "retail_price": null, "wholesale_price": 27000, "wholesale_min_qty": 1}, "expected": 30000},
-    {"name": "b: carton of foil at its own retail price", "rule": "b", "currency": "RWF", "mode": "retail", "qty": 1,
-     "base_retail": 2000, "base_wholesale": null, "base_wholesale_min": null,
-     "packaging": {"units_per_package": 6, "retail_price": 11000, "wholesale_price": null, "wholesale_min_qty": null}, "expected": 11000},
-    {"name": "b: carton at wholesale with no package wholesale price keeps its retail price", "rule": "b", "currency": "RWF", "mode": "wholesale", "qty": 1,
-     "base_retail": 2000, "base_wholesale": 1500, "base_wholesale_min": null,
-     "packaging": {"units_per_package": 6, "retail_price": 11000, "wholesale_price": null, "wholesale_min_qty": null}, "expected": 11000},
-    {"name": "b: pack of cups", "rule": "b", "currency": "RWF", "mode": "retail", "qty": 1,
-     "base_retail": 100, "base_wholesale": null, "base_wholesale_min": null,
-     "packaging": {"units_per_package": 50, "retail_price": 4500, "wholesale_price": null, "wholesale_min_qty": null}, "expected": 4500},
-    {"name": "d: loose kg at wholesale with its own wholesale price", "rule": "d", "currency": "RWF", "mode": "wholesale", "qty": 10,
-     "base_retail": 1000, "base_wholesale": 950, "base_wholesale_min": 10, "packaging": null, "expected": 950},
-    {"name": "d below the minimum falls back to retail (e)", "rule": "e", "currency": "RWF", "mode": "wholesale", "qty": 9,
-     "base_retail": 1000, "base_wholesale": 950, "base_wholesale_min": 10, "packaging": null, "expected": 1000},
-    {"name": "e: loose kg at wholesale without a wholesale price is the retail price, never 27,000 / 30", "rule": "e", "currency": "RWF", "mode": "wholesale", "qty": 1,
-     "base_retail": 1000, "base_wholesale": null, "base_wholesale_min": null, "packaging": null, "expected": 1000},
-    {"name": "e: loose foil at retail", "rule": "e", "currency": "RWF", "mode": "retail", "qty": 1,
-     "base_retail": 2000, "base_wholesale": 1800, "base_wholesale_min": null, "packaging": null, "expected": 2000},
-    {"name": "RWF rounds to whole francs, once", "rule": "c", "currency": "RWF", "mode": "retail", "qty": 1,
-     "base_retail": 333.4, "base_wholesale": null, "base_wholesale_min": null,
-     "packaging": {"units_per_package": 3, "retail_price": null, "wholesale_price": null, "wholesale_min_qty": null}, "expected": 1000},
-    {"name": "USD keeps cents", "rule": "c", "currency": "USD", "mode": "retail", "qty": 1,
-     "base_retail": 1.255, "base_wholesale": null, "base_wholesale_min": null,
-     "packaging": {"units_per_package": 2, "retail_price": null, "wholesale_price": null, "wholesale_min_qty": null}, "expected": 2.51}
-  ]
+ "_note": "Shared by backend/tests/test_unit_price.py and frontend/src/lib/pricing.test.ts: one set of cases for both resolvers. Amounts are whole minor units. Items from the Depot Technologies use case (13 Dec 2026).",
+ "cases": [
+  {
+   "name": "Kigali sells the foil Carton at its own 11,500",
+   "rows": [
+    {
+     "id": "f-pc",
+     "mode": "retail",
+     "amount": 2000
+    },
+    {
+     "id": "f-carton",
+     "pkg": "carton",
+     "mode": "retail",
+     "amount": 11000
+    },
+    {
+     "id": "f-carton-kgl",
+     "pkg": "carton",
+     "branch": "kigali",
+     "mode": "retail",
+     "amount": 11500
+    }
+   ],
+   "mode": "retail",
+   "qty": 1,
+   "branch": "kigali",
+   "packaging": "carton",
+   "units_per_package": 6,
+   "variant": null,
+   "at": null,
+   "branch_prices": true,
+   "currency": "RWF",
+   "expected": {
+    "amount": 11500,
+    "source": "branch",
+    "price_id": "f-carton-kgl"
+   }
+  },
+  {
+   "name": "Main sells the foil Carton at the default 11,000",
+   "rows": [
+    {
+     "id": "f-pc",
+     "mode": "retail",
+     "amount": 2000
+    },
+    {
+     "id": "f-carton",
+     "pkg": "carton",
+     "mode": "retail",
+     "amount": 11000
+    },
+    {
+     "id": "f-carton-kgl",
+     "pkg": "carton",
+     "branch": "kigali",
+     "mode": "retail",
+     "amount": 11500
+    }
+   ],
+   "mode": "retail",
+   "qty": 1,
+   "branch": "main",
+   "packaging": "carton",
+   "units_per_package": 6,
+   "variant": null,
+   "at": null,
+   "branch_prices": true,
+   "currency": "RWF",
+   "expected": {
+    "amount": 11000,
+    "source": "default",
+    "price_id": "f-carton"
+   }
+  },
+  {
+   "name": "Kigali with branch prices switched off uses the default",
+   "rows": [
+    {
+     "id": "f-pc",
+     "mode": "retail",
+     "amount": 2000
+    },
+    {
+     "id": "f-carton",
+     "pkg": "carton",
+     "mode": "retail",
+     "amount": 11000
+    },
+    {
+     "id": "f-carton-kgl",
+     "pkg": "carton",
+     "branch": "kigali",
+     "mode": "retail",
+     "amount": 11500
+    }
+   ],
+   "mode": "retail",
+   "qty": 1,
+   "branch": "kigali",
+   "packaging": "carton",
+   "units_per_package": 6,
+   "variant": null,
+   "at": null,
+   "branch_prices": false,
+   "currency": "RWF",
+   "expected": {
+    "amount": 11000,
+    "source": "default",
+    "price_id": "f-carton"
+   }
+  },
+  {
+   "name": "Wholesale Bundle of paper at Main is 27,000",
+   "rows": [
+    {
+     "id": "p-kg",
+     "mode": "retail",
+     "amount": 1000
+    },
+    {
+     "id": "p-bundle-w",
+     "pkg": "bundle",
+     "mode": "wholesale",
+     "amount": 27000,
+     "min": 1
+    }
+   ],
+   "mode": "wholesale",
+   "qty": 1,
+   "branch": "main",
+   "packaging": "bundle",
+   "units_per_package": 30,
+   "variant": null,
+   "at": null,
+   "branch_prices": true,
+   "currency": "RWF",
+   "expected": {
+    "amount": 27000,
+    "source": "default",
+    "price_id": "p-bundle-w"
+   }
+  },
+  {
+   "name": "Retail Bundle of paper is 30 kg at the kg price (derived), never one kg",
+   "rows": [
+    {
+     "id": "p-kg",
+     "mode": "retail",
+     "amount": 1000
+    },
+    {
+     "id": "p-bundle-w",
+     "pkg": "bundle",
+     "mode": "wholesale",
+     "amount": 27000,
+     "min": 1
+    }
+   ],
+   "mode": "retail",
+   "qty": 1,
+   "branch": "main",
+   "packaging": "bundle",
+   "units_per_package": 30,
+   "variant": null,
+   "at": null,
+   "branch_prices": true,
+   "currency": "RWF",
+   "expected": {
+    "amount": 30000,
+    "source": "derived",
+    "price_id": "p-kg"
+   }
+  },
+  {
+   "name": "Below the wholesale minimum the Bundle falls back to retail",
+   "rows": [
+    {
+     "id": "p-kg",
+     "mode": "retail",
+     "amount": 1000
+    },
+    {
+     "id": "p-bundle-w",
+     "pkg": "bundle",
+     "mode": "wholesale",
+     "amount": 27000,
+     "min": 2
+    }
+   ],
+   "mode": "wholesale",
+   "qty": 1,
+   "branch": "main",
+   "packaging": "bundle",
+   "units_per_package": 30,
+   "variant": null,
+   "at": null,
+   "branch_prices": true,
+   "currency": "RWF",
+   "expected": {
+    "amount": 30000,
+    "source": "derived",
+    "price_id": "p-kg"
+   }
+  },
+  {
+   "name": "At wholesale a package without a wholesale price keeps its retail price",
+   "rows": [
+    {
+     "id": "f-pc",
+     "mode": "retail",
+     "amount": 2000
+    },
+    {
+     "id": "f-carton",
+     "pkg": "carton",
+     "mode": "retail",
+     "amount": 11000
+    },
+    {
+     "id": "f-carton-kgl",
+     "pkg": "carton",
+     "branch": "kigali",
+     "mode": "retail",
+     "amount": 11500
+    }
+   ],
+   "mode": "wholesale",
+   "qty": 1,
+   "branch": "main",
+   "packaging": "carton",
+   "units_per_package": 6,
+   "variant": null,
+   "at": null,
+   "branch_prices": true,
+   "currency": "RWF",
+   "expected": {
+    "amount": 11000,
+    "source": "default",
+    "price_id": "f-carton"
+   }
+  },
+  {
+   "name": "Pack of cups at its own 4,500",
+   "rows": [
+    {
+     "id": "c-pc",
+     "mode": "retail",
+     "amount": 100
+    },
+    {
+     "id": "c-pack",
+     "pkg": "pack",
+     "mode": "retail",
+     "amount": 4500
+    }
+   ],
+   "mode": "retail",
+   "qty": 1,
+   "branch": "main",
+   "packaging": "pack",
+   "units_per_package": 50,
+   "variant": null,
+   "at": null,
+   "branch_prices": true,
+   "currency": "RWF",
+   "expected": {
+    "amount": 4500,
+    "source": "default",
+    "price_id": "c-pack"
+   }
+  },
+  {
+   "name": "A package with no price anywhere is the branch base price \u00d7 units",
+   "rows": [
+    {
+     "id": "p-kg",
+     "mode": "retail",
+     "amount": 1000
+    },
+    {
+     "id": "p-bundle-w",
+     "pkg": "bundle",
+     "mode": "wholesale",
+     "amount": 27000,
+     "min": 1
+    },
+    {
+     "id": "p-kg-kgl",
+     "branch": "kigali",
+     "mode": "retail",
+     "amount": 1100
+    }
+   ],
+   "mode": "retail",
+   "qty": 1,
+   "branch": "kigali",
+   "packaging": "sack",
+   "units_per_package": 30,
+   "variant": null,
+   "at": null,
+   "branch_prices": true,
+   "currency": "RWF",
+   "expected": {
+    "amount": 33000,
+    "source": "derived",
+    "price_id": "p-kg-kgl"
+   }
+  },
+  {
+   "name": "Loose kg at wholesale without a wholesale price is its retail price (never 27,000 / 30)",
+   "rows": [
+    {
+     "id": "p-kg",
+     "mode": "retail",
+     "amount": 1000
+    },
+    {
+     "id": "p-bundle-w",
+     "pkg": "bundle",
+     "mode": "wholesale",
+     "amount": 27000,
+     "min": 1
+    }
+   ],
+   "mode": "wholesale",
+   "qty": 1,
+   "branch": "main",
+   "packaging": null,
+   "units_per_package": null,
+   "variant": null,
+   "at": null,
+   "branch_prices": true,
+   "currency": "RWF",
+   "expected": {
+    "amount": 1000,
+    "source": "default",
+    "price_id": "p-kg"
+   }
+  },
+  {
+   "name": "A branch's loose wholesale price beats the default one",
+   "rows": [
+    {
+     "id": "e",
+     "mode": "retail",
+     "amount": 4500
+    },
+    {
+     "id": "ew",
+     "mode": "wholesale",
+     "amount": 4000,
+     "min": 10
+    },
+    {
+     "id": "ewk",
+     "branch": "kigali",
+     "mode": "wholesale",
+     "amount": 3900,
+     "min": 10
+    }
+   ],
+   "mode": "wholesale",
+   "qty": 10,
+   "branch": "kigali",
+   "packaging": null,
+   "units_per_package": null,
+   "variant": null,
+   "at": null,
+   "branch_prices": true,
+   "currency": "RWF",
+   "expected": {
+    "amount": 3900,
+    "source": "branch",
+    "price_id": "ewk"
+   }
+  },
+  {
+   "name": "Loose wholesale below its minimum is retail",
+   "rows": [
+    {
+     "id": "e",
+     "mode": "retail",
+     "amount": 4500
+    },
+    {
+     "id": "ew",
+     "mode": "wholesale",
+     "amount": 4000,
+     "min": 10
+    }
+   ],
+   "mode": "wholesale",
+   "qty": 9,
+   "branch": "main",
+   "packaging": null,
+   "units_per_package": null,
+   "variant": null,
+   "at": null,
+   "branch_prices": true,
+   "currency": "RWF",
+   "expected": {
+    "amount": 4500,
+    "source": "default",
+    "price_id": "e"
+   }
+  },
+  {
+   "name": "The branch retail price beats the default for a loose unit",
+   "rows": [
+    {
+     "id": "e",
+     "mode": "retail",
+     "amount": 4500
+    },
+    {
+     "id": "ek",
+     "branch": "kigali",
+     "mode": "retail",
+     "amount": 4700
+    }
+   ],
+   "mode": "retail",
+   "qty": 1,
+   "branch": "kigali",
+   "packaging": null,
+   "units_per_package": null,
+   "variant": null,
+   "at": null,
+   "branch_prices": true,
+   "currency": "RWF",
+   "expected": {
+    "amount": 4700,
+    "source": "branch",
+    "price_id": "ek"
+   }
+  },
+  {
+   "name": "A variant's own price beats the product's",
+   "rows": [
+    {
+     "id": "pr",
+     "mode": "retail",
+     "amount": 4500
+    },
+    {
+     "id": "vr",
+     "variant": "crate",
+     "mode": "retail",
+     "amount": 13000
+    }
+   ],
+   "mode": "retail",
+   "qty": 1,
+   "branch": "main",
+   "packaging": null,
+   "units_per_package": null,
+   "variant": "crate",
+   "at": null,
+   "branch_prices": true,
+   "currency": "RWF",
+   "expected": {
+    "amount": 13000,
+    "source": "default",
+    "price_id": "vr"
+   }
+  },
+  {
+   "name": "A variant without its own price uses the product's",
+   "rows": [
+    {
+     "id": "pr",
+     "mode": "retail",
+     "amount": 4500
+    }
+   ],
+   "mode": "retail",
+   "qty": 1,
+   "branch": "main",
+   "packaging": null,
+   "units_per_package": null,
+   "variant": "tray",
+   "at": null,
+   "branch_prices": true,
+   "currency": "RWF",
+   "expected": {
+    "amount": 4500,
+    "source": "default",
+    "price_id": "pr"
+   }
+  },
+  {
+   "name": "A price past its end date is ignored",
+   "rows": [
+    {
+     "id": "old",
+     "mode": "retail",
+     "amount": 900
+    },
+    {
+     "id": "promo",
+     "branch": "main",
+     "mode": "retail",
+     "amount": 800,
+     "valid_to": "2026-12-01T00:00:00+00:00"
+    }
+   ],
+   "mode": "retail",
+   "qty": 1,
+   "branch": "main",
+   "packaging": null,
+   "units_per_package": null,
+   "variant": null,
+   "at": "2026-12-13T10:00:00+00:00",
+   "branch_prices": true,
+   "currency": "RWF",
+   "expected": {
+    "amount": 900,
+    "source": "default",
+    "price_id": "old"
+   }
+  },
+  {
+   "name": "USD cents: 1.25 \u00d7 2.5 rounds once, half up, to 3.13",
+   "rows": [
+    {
+     "id": "u",
+     "mode": "retail",
+     "amount": 125
+    }
+   ],
+   "mode": "retail",
+   "qty": 1,
+   "branch": "main",
+   "packaging": "half",
+   "units_per_package": 2.5,
+   "variant": null,
+   "at": null,
+   "branch_prices": true,
+   "currency": "USD",
+   "expected": {
+    "amount": 313,
+    "source": "derived",
+    "price_id": "u"
+   }
+  },
+  {
+   "name": "No price at all is nothing (never zero)",
+   "rows": [],
+   "mode": "retail",
+   "qty": 1,
+   "branch": "main",
+   "packaging": null,
+   "units_per_package": null,
+   "variant": null,
+   "at": null,
+   "branch_prices": true,
+   "currency": "RWF",
+   "expected": null
+  }
+ ]
 }

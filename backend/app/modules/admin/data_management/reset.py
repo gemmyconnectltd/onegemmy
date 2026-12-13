@@ -43,7 +43,8 @@ class Group:
 GROUPS: tuple[Group, ...] = (
     Group("customers", "Customers", "master", ("sales_customers",)),
     Group("suppliers", "Suppliers", "master", ("inventory_suppliers",)),
-    Group("products", "Products & inventory items", "master", ("inventory_products", "inventory_product_variants", "inventory_product_images")),
+    Group("products", "Products & inventory items", "master", ("inventory_products", "inventory_product_variants", "inventory_product_images",
+                                                                     "inventory_prices", "inventory_price_changes")),
     Group("categories", "Product categories, brands & units", "master", ("inventory_categories", "inventory_brands", "inventory_units")),
     Group("expense_categories", "Expense categories", "master", ("accounting_expense_categories",)),
     Group("chart_of_accounts", "Chart of accounts", "master", ("accounting_accounts",), "Accounting cannot post without accounts: the business must set them up again if they are deleted."),

@@ -159,7 +159,9 @@ async def create_order(data: OrderCreate, db: DbSession, current_user: CurrentUs
         await service.require_backdating_allowed(db, current_user, data.ordered_at, data.backdate_reason)
     can_sell_credit = current_user.is_superuser or "credit:create" in current_user.permissions_names
     obj = await service.create_order(db, current_user.tenant_id, current_user.id, data, active_branch_id, can_approve_credit=can_approve, can_sell_credit=can_sell_credit,
-                                     can_approve_sale=current_user.is_superuser or "orders:approve" in current_user.permissions_names)
+                                     can_approve_sale=current_user.is_superuser or "orders:approve" in current_user.permissions_names,
+                                     can_override_price=current_user.is_superuser or current_user.role in ("owner", "admin")
+                                     or "pricing:override" in current_user.permissions_names)
     return success_response(data=obj.model_dump(), message="Order created successfully", status_code=201)
 
 

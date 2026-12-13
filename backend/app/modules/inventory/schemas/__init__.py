@@ -19,6 +19,8 @@ from app.modules.inventory.schemas.markdown import (
     SizeSelloutReport,
 )
 from app.modules.inventory.schemas.product import (
+    OpeningStockEntry,
+    OpeningStockRequest,
     ProductBulkCreate,
     ProductBulkLine,
     ProductBulkResult,
@@ -94,6 +96,8 @@ __all__ = [
     "LowStockReport",
     "MarkdownLine",
     "MarkdownReport",
+    "OpeningStockEntry",
+    "OpeningStockRequest",
     "ProductBulkCreate",
     "ProductBulkLine",
     "ProductBulkResult",

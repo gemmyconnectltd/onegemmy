@@ -27,6 +27,11 @@ class OrderItemCreate(BaseModel):
     # A price typed by the cashier (POS). Every other POS line is priced by the server (unit_price.resolve_unit_price) and the
     # unit_price sent is ignored; a manual price still meets the cost floor and the price-override rule.
     manual_price: bool = False
+    # Set by the server only: the price row used, where the price came from (branch, default, derived, manual) and, for a line
+    # priced by hand, the price the rule gives (for the override checks).
+    price_id: uuid.UUID | None = None
+    price_source: str | None = None
+    list_price: float | None = None
 
     @model_validator(mode="after")
     def compute_line_total(self):
@@ -67,6 +72,9 @@ class OrderItemRead(BaseModel):
     units_per_package: float | None = None
     package_quantity: float | None = None
     package_price: float | None = None
+    # Where the price came from: branch, default, derived (a package priced from its base units) or manual.
+    price_id: uuid.UUID | None = None
+    price_source: str | None = None
     created_at: datetime | None = None
 
     @computed_field

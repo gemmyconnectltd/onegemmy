@@ -1,4 +1,4 @@
-import type { PriceSource } from "@/lib/pricing";
+import type { PriceOrigin, PriceRow, PriceSource } from "@/lib/pricing";
 
 export type BusinessType = {
   id: string;
@@ -32,6 +32,8 @@ export type Product = {
   variants?: Variant[];
   /** Packages the product is also sold in (1 Carton = 6 pieces): their own prices, else their base units at the unit price. */
   packages?: SellPackage[];
+  /** The price rows the server sent for the till (defaults and this branch's, minor units): what lib/pricing.ts resolves. */
+  prices?: PriceRow[];
 };
 
 export type SellPackage = {
@@ -71,6 +73,8 @@ export type CartItem = {
   manual_price?: number | null;
   /** The product's prices when the line was added, so the line can be repriced even when the product is off the catalogue page. */
   source?: PriceSource;
+  /** Where the line's price came from: this branch's own price, the business default, or a package priced from its base units. */
+  price_source?: PriceOrigin | null;
   image_url?: string | null;
   sku?: string | null;
   variant_attributes?: Record<string, string> | null;

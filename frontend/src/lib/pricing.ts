@@ -2,24 +2,35 @@
  * The one rule that prices a sale line, mirrored line for line from backend/app/modules/sales/service/unit_price.py.
  * Both are tested against the same cases (backend/tests/fixtures/unit_price_cases.json). Change one, change the other.
  *
- * Price of ONE selling unit (a loose base unit, or one whole package), in order:
- *   a. a package, at wholesale, with its own wholesale price, and the quantity at least its minimum → that price
- *   b. a package with its own retail price → that price
- *   c. a package → the base retail price × units per package
- *   d. loose, at wholesale, with a wholesale price, and the quantity at least its minimum → that price
- *   e. loose → the base retail price
- * Nothing is ever divided: a package price never becomes a per-unit price. Rounded once, to the currency's minor units
- * (RWF has none). The server prices every sale again with the same rule and refuses a different total (409).
+ * Prices are rows: product, optional variant, optional package, optional branch (null = the business default), mode, and an
+ * amount in whole minor units. The most specific row wins:
+ *   A package line:  branch + package + mode → default + package + mode
+ *                    → (at wholesale, when that missed) branch + package + retail → default + package + retail
+ *                    → the branch's base retail price × units per package ("derived")
+ *   A loose line:    branch + mode → default + mode → branch retail → default retail
+ *   A variant looks at its own rows first, then the product's.
+ * A wholesale row applies only at or above its minimum. Rows outside their validity are ignored, and branch rows count only
+ * where the business switched branch prices on. Nothing is ever divided; a derived price is rounded once, half up.
+ * The server prices every sale again with the same rule and refuses a different total (409).
  */
 
 export type SaleMode = "retail" | "wholesale";
+export type PriceOrigin = "branch" | "default" | "derived";
 
-export type PackPrices = {
-  units_per_package: number;
-  retail_price: number | null;
-  wholesale_price: number | null;
-  wholesale_min_qty: number | null;
+export type PriceRow = {
+  id: string;
+  mode: SaleMode | string;
+  /** Whole minor units for ONE selling unit (one package for a package row). */
+  amount: number;
+  variant_id?: string | null;
+  packaging_id?: string | null;
+  branch_id?: string | null;
+  wholesale_min_qty?: number | null;
+  valid_from?: string | null;
+  valid_to?: string | null;
 };
+
+export type Resolved = { amount: number; source: PriceOrigin; price_id: string };
 
 /** Decimal places of a currency (ISO 4217 minor units): RWF 0, USD 2, KWD 3. */
 export function currencyPlaces(code: string): number {
@@ -39,44 +50,89 @@ export function roundMoney(amount: number, places: number): number {
   return sign * Number(`${rounded}e-${places}`);
 }
 
-const meets = (qty: number, minimum: number | null | undefined) => minimum == null || qty >= minimum;
+/** Minor units to the amount shown and sent (RWF 11000 → 11000; USD 1250 → 12.5). */
+export const toMoney = (minor: number, places: number) => roundMoney(minor / 10 ** places, places);
+/** An amount to whole minor units (USD 12.5 → 1250). */
+export const toMinor = (amount: number, places: number) => Math.round(roundMoney(amount, places) * 10 ** places);
 
-export function resolveUnitPrice(input: {
-  baseRetail: number;
-  baseWholesale?: number | null;
-  baseWholesaleMin?: number | null;
-  packaging?: PackPrices | null;
-  mode: SaleMode;
-  qty: number;
-  places: number;
-}): number {
-  const { baseRetail, baseWholesale = null, baseWholesaleMin = null, packaging = null, mode, qty, places } = input;
-  const wholesale = mode === "wholesale";
-  let price: number;
-  if (packaging) {
-    if (wholesale && packaging.wholesale_price != null && meets(qty, packaging.wholesale_min_qty)) price = packaging.wholesale_price;   // a
-    else if (packaging.retail_price != null) price = packaging.retail_price;                                                            // b
-    else price = baseRetail * packaging.units_per_package;                                                                             // c
-  } else if (wholesale && baseWholesale != null && meets(qty, baseWholesaleMin)) {
-    price = baseWholesale;                                                                                                             // d
-  } else {
-    price = baseRetail;                                                                                                                // e
+const time = (value: string | Date | null | undefined) => value == null ? null : (value instanceof Date ? value : new Date(value)).getTime();
+
+export function resolve(rows: PriceRow[], options: {
+  mode?: SaleMode | string; qty?: number; branchId?: string | null; variantId?: string | null; packagingId?: string | null;
+  unitsPerPackage?: number | null; at?: string | Date | null; branchPrices?: boolean;
+}): Resolved | null {
+  const { mode = "retail", qty = 1, branchId = null, variantId = null, packagingId = null, unitsPerPackage = null, at = null, branchPrices = true } = options;
+  const now = time(at);
+  const live = rows.filter(r =>
+    (now == null || ((time(r.valid_from) == null || time(r.valid_from)! <= now) && (time(r.valid_to) == null || now < time(r.valid_to)!)))
+    && (branchPrices || r.branch_id == null));
+  const levels = variantId != null ? [variantId, null] : [null];
+
+  const find = (packaging: string | null, branch: string | null, m: string) => {
+    for (const level of levels) {
+      for (const r of live) {
+        if ((r.packaging_id ?? null) === packaging && (r.branch_id ?? null) === branch && r.mode === m && (r.variant_id ?? null) === level) {
+          if (m === "wholesale" && r.wholesale_min_qty != null && qty < r.wholesale_min_qty) continue;
+          return r;
+        }
+      }
+    }
+    return null;
+  };
+
+  const modes = mode === "wholesale" ? [mode, "retail"] : [mode];
+  const branches = branchId != null ? [branchId, null] : [null];
+  const lookups = modes.flatMap(m => branches.map(b => [m, b] as const));
+  if (packagingId != null) {
+    for (const [m, b] of lookups) {
+      const r = find(packagingId, b, m);
+      if (r) return { amount: r.amount, source: b != null ? "branch" : "default", price_id: r.id };
+    }
+    let base: PriceRow | null = null;
+    for (const b of branches) if (!base) base = find(null, b, "retail");
+    if (!base || unitsPerPackage == null) return null;
+    return { amount: roundMoney(base.amount * unitsPerPackage, 0), source: "derived", price_id: base.id };
   }
-  return roundMoney(price, places);
+  for (const [m, b] of lookups) {
+    const r = find(null, b, m);
+    if (r) return { amount: r.amount, source: b != null ? "branch" : "default", price_id: r.id };
+  }
+  return null;
 }
 
 // ── cart lines: intent in, prices out ─────────────────────────────────────────────────────────────────────────────────────────
 
-/** What the till knows about a product to price it (base unit prices and its packages). */
+/** What the till knows about a product to price it: its price rows (default and the active branch's) and its packages. */
 export type PriceSource = {
   id: string;
-  price: number;
-  /** The loose (base unit) wholesale price; null when there is none. */
-  wholesale_price: number | null;
-  wholesale_min_qty: number | null;
-  packages?: (PackPrices & { id: string })[];
-  variants?: { id: string; price: number; wholesale_price: number | null; wholesale_min_qty: number | null }[];
+  rows: PriceRow[];
+  packages?: { id: string; units_per_package: number }[];
 };
+
+/** Rows from the older product fields, for a product the server sent without `prices` (default rows only). */
+export function legacyRows(p: {
+  id: string; price: number | string; wholesale_price?: number | string | null; wholesale_min_qty?: number | string | null;
+  packages?: { id: string; retail_price?: number | null; wholesale_price?: number | null; wholesale_min_qty?: number | null }[];
+  variants?: { id: string; price: number | string; wholesale_price?: number | string | null; wholesale_min_qty?: number | string | null }[];
+}, places: number): PriceRow[] {
+  const rows: PriceRow[] = [];
+  const add = (id: string, mode: SaleMode, amount: unknown, extra: Partial<PriceRow> = {}) => {
+    if (amount == null || amount === "" || Number(amount) <= 0) return;
+    rows.push({ id, mode, amount: toMinor(Number(amount), places), ...extra });
+  };
+  const min = (v: unknown) => v == null || v === "" ? null : Number(v);
+  add(`${p.id}:r`, "retail", p.price);
+  add(`${p.id}:w`, "wholesale", p.wholesale_price, { wholesale_min_qty: min(p.wholesale_min_qty) });
+  for (const v of p.variants ?? []) {
+    add(`${v.id}:r`, "retail", v.price, { variant_id: v.id });
+    add(`${v.id}:w`, "wholesale", v.wholesale_price, { variant_id: v.id, wholesale_min_qty: min(v.wholesale_min_qty) });
+  }
+  for (const k of p.packages ?? []) {
+    add(`${k.id}:r`, "retail", k.retail_price, { packaging_id: k.id });
+    add(`${k.id}:w`, "wholesale", k.wholesale_price, { packaging_id: k.id, wholesale_min_qty: min(k.wholesale_min_qty) });
+  }
+  return rows;
+}
 
 /** A cart line as the cashier meant it. `manual_price` is a price typed by hand; everything else is priced by the rule. */
 export type LineIntent = {
@@ -87,32 +143,34 @@ export type LineIntent = {
   manual_price?: number | null;
 };
 
-/** The rule's price for a line, or null when the product isn't known (a free-text line keeps its own price). */
-export function rulePrice(line: LineIntent, product: PriceSource | undefined, mode: SaleMode, places: number): number | null {
+export type PriceContext = { mode: SaleMode; places: number; branchId?: string | null; branchPrices?: boolean };
+
+/** The rule's price for one selling unit of a line (in money, not minor units) and where it came from; null when the product
+ *  or its package isn't known (a free-text line keeps its own price). */
+export function quote(line: LineIntent, product: PriceSource | undefined, ctx: PriceContext): (Resolved & { price: number }) | null {
   if (!product) return null;
-  if (line.packaging_id) {
-    const pack = product.packages?.find(p => p.id === line.packaging_id);
-    if (!pack) return null;
-    return resolveUnitPrice({ baseRetail: product.price, packaging: pack, mode, qty: line.qty, places });
-  }
-  const variant = line.variant_id ? product.variants?.find(v => v.id === line.variant_id) : undefined;
-  if (line.variant_id && !variant) return null;
-  return resolveUnitPrice({
-    baseRetail: variant ? variant.price : product.price,
-    baseWholesale: variant ? (variant.wholesale_price ?? product.wholesale_price) : product.wholesale_price,
-    baseWholesaleMin: variant ? (variant.wholesale_min_qty ?? product.wholesale_min_qty) : product.wholesale_min_qty,
-    mode, qty: line.qty, places,
+  const pack = line.packaging_id ? product.packages?.find(p => p.id === line.packaging_id) : undefined;
+  if (line.packaging_id && !pack) return null;
+  const got = resolve(product.rows, {
+    mode: ctx.mode, qty: line.qty, branchId: ctx.branchId ?? null, variantId: line.variant_id ?? null,
+    packagingId: line.packaging_id ?? null, unitsPerPackage: pack?.units_per_package ?? null, branchPrices: ctx.branchPrices ?? true,
   });
+  return got && { ...got, price: toMoney(got.amount, ctx.places) };
 }
 
-/** Price every line for a mode: a manual price stays, every other line takes the rule's price. */
-export function priceLines<T extends LineIntent & { price: number }>(lines: T[], products: Map<string, PriceSource> | Record<string, PriceSource>,
-  mode: SaleMode, places: number): T[] {
+export function rulePrice(line: LineIntent, product: PriceSource | undefined, ctx: PriceContext): number | null {
+  return quote(line, product, ctx)?.price ?? null;
+}
+
+/** Price every line: a manual price stays, every other line takes the rule's price and its source. */
+export function priceLines<T extends LineIntent & { price: number; price_source?: PriceOrigin | null }>(lines: T[],
+  products: Map<string, PriceSource> | Record<string, PriceSource>, ctx: PriceContext): T[] {
   const find = (id?: string | null) => !id ? undefined : products instanceof Map ? products.get(id) : products[id];
   return lines.map(line => {
     if (line.manual_price != null) return line.price === line.manual_price ? line : { ...line, price: line.manual_price };
-    const price = rulePrice(line, find(line.product_id), mode, places);
-    return price == null || price === line.price ? line : { ...line, price };
+    const got = quote(line, find(line.product_id), ctx);
+    if (!got || (got.price === line.price && got.source === line.price_source)) return line;
+    return { ...line, price: got.price, price_source: got.source };
   });
 }
 

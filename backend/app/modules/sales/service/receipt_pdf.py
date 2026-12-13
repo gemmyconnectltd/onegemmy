@@ -99,7 +99,7 @@ def _rows(pairs, st, width, strong=False, split=0.55) -> Table:
     return t
 
 
-def build_receipt(order, tenant, paper: str = "80mm", cashier: str | None = None) -> bytes:
+def build_receipt(order, tenant, paper: str = "80mm", cashier: str | None = None, branch: str | None = None) -> bytes:
     page_w = PAPERS.get(paper, PAPERS["80mm"])
     sheet = paper == "A4"
     margin = (page_w - A4_COLUMN) / 2 if sheet else 4 * mm
@@ -129,8 +129,10 @@ def build_receipt(order, tenant, paper: str = "80mm", cashier: str | None = None
             zone = ZoneInfo("UTC")
         at = order.ordered_at if order.ordered_at.tzinfo else order.ordered_at.replace(tzinfo=UTC)
         when = at.astimezone(zone).strftime("%d %b %Y, %H:%M")  # the business's local time, as on the till
-    meta = [("Receipt No.", order.order_number), ("Date & Time", when),
-            ("Customer", order.customer.name if order.customer else "Walk-in customer")]
+    meta = [("Receipt No.", order.order_number), ("Date & Time", when)]
+    if branch:
+        meta.append(("Branch", branch))  # the branch the sale (and its prices) belong to
+    meta.append(("Customer", order.customer.name if order.customer else "Walk-in customer"))
     if order.customer and getattr(order.customer, "tin", None):
         meta.append(("Customer TIN", order.customer.tin))
     if cashier:
@@ -238,8 +240,13 @@ async def generate_order_receipt_pdf(db: AsyncSession, tenant_id: uuid.UUID, ord
     if not cashier and order.created_by:
         user = await db.get(User, order.created_by)
         cashier = user.full_name if user and user.tenant_id == tenant_id else None
+    branch = None
+    if getattr(order, "branch_id", None):
+        from app.modules.tenants.models import Branch
+        found = await db.get(Branch, order.branch_id)
+        branch = found.name if found is not None and found.tenant_id == tenant_id else None
     # built in a worker thread: generating the file is CPU work and must not hold up other people's requests
-    pdf = await asyncio.to_thread(build_receipt, order, tenant, paper, cashier)
+    pdf = await asyncio.to_thread(build_receipt, order, tenant, paper, cashier, branch)
     from app.modules.sales.service.document_words import file_name
 
     return file_name("Receipt", order.order_number), pdf

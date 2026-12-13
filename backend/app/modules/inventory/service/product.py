@@ -480,7 +480,8 @@ async def restock_product(db: AsyncSession, tenant_id: uuid.UUID, id: uuid.UUID,
                                     pending_batch=batch.batch_number, pending_quantity=str(after - held), **(await _where(db, place)))
         await db.commit()
         return ProductRead.model_validate(await ProductRepository(db).get_by_id_for_tenant(tenant_id, id))
-    set_reason("adjustment" if data.mode == "adjust" else "receipt", reference_type="product", reference_id=obj.id, warehouse_id=place)
+    set_reason("adjustment" if data.mode == "adjust" else "receipt", reference_type="product", reference_id=obj.id, warehouse_id=place,
+               note=data.reason)
     obj.stock = total
     obj = await ProductRepository(db).save(obj)
     await post_stock_value_change(db, tenant_id, actor, obj.name, after - held, obj.cost, data.reason, obj.item_type,
@@ -490,6 +491,36 @@ async def restock_product(db: AsyncSession, tenant_id: uuid.UUID, id: uuid.UUID,
     await db.commit()
     obj = await ProductRepository(db).get_by_id_for_tenant(tenant_id, id)
     return ProductRead.model_validate(obj)
+
+
+async def opening_stock(db: AsyncSession, tenant_id: uuid.UUID, id: uuid.UUID, entries: list, actor: User | None = None) -> ProductRead:
+    """A new product's opening stock, per branch, counted in any of its units: "3 Carton" in Kigali is 18 Piece in Kigali only.
+    Stock is always kept in the base unit; each entry is booked like a restock, with the movement note "Opening stock"."""
+    from app.modules.inventory.service import packaging as pk
+    from app.modules.inventory.service.branch_stock import restricted_branches
+    from app.modules.tenants.models import Branch
+    obj = await ProductRepository(db).get_by_id_for_tenant(tenant_id, id)
+    if obj is None:
+        raise NotFoundError("Product not found")
+    planned = []
+    for entry in entries:
+        branch = await db.get(Branch, entry.branch_id)
+        if branch is None or branch.tenant_id != tenant_id:
+            raise ValidationError("Choose a branch of this business")
+        mine = restricted_branches(actor) if actor is not None else None
+        if mine is not None and branch.id not in mine:
+            from app.core.exceptions import ForbiddenError
+            raise ForbiddenError(f"You can't add stock in {branch.name}")
+        size = Decimal(1)
+        if entry.packaging_id is not None:
+            size = Decimal(str((await pk.resolve(db, tenant_id, obj.id, entry.packaging_id, purpose="stock")).units_per_package))
+        planned.append((branch.id, Decimal(str(entry.quantity)) * size))
+    result = ProductRead.model_validate(obj)
+    for branch_id, base in planned:
+        if base > 0:
+            result = await restock_product(db, tenant_id, id, RestockRequest(qty=float(base), mode="restock", reason="Opening stock"),
+                                           actor=actor, branch_id=branch_id)
+    return result
 
 
 def _suggested(min_stock: float, stock: float) -> float:

@@ -1,6 +1,7 @@
 import type { DiscountRuleFilters } from "./discounts";
 import { branchStockApi, type BranchSort, type BranchStockSettingsInput } from "./branchStock";
 import { taxApi } from "./tax";
+import { pricesApi, type PriceChangeInput } from "./prices";
 import { productHistoryApi, type ProductHistoryFilters } from "./productHistory";
 import { accessApi, type AccessFilters } from "./access";
 import { branchWorkspaceApi, type BranchFilters } from "./branchWorkspace";
@@ -179,6 +180,16 @@ export const useVariantBranches = (id: string | undefined, opts?: QueryOpts) =>
 export const useUpdateVariantBranches = mutation(({ id, changes }: { id: string; changes: VariantBranchInput[] }) => inventoryApi.updateVariantBranches(id, changes), [[...PRODUCTS], [...BRANCH_PRICES]]);
 export const useBranchPrices = (page: number, pageSize: number, search: string | undefined, show: BranchPriceShow, categoryId?: string, opts?: QueryOpts) =>
   useQ([...BRANCH_PRICES, page, pageSize, search ?? "", show, categoryId ?? ""], () => inventoryApi.branchPrices(page, pageSize, search, show, categoryId), (r) => r.data, opts);
+// Inventory > Price lists (inventory_prices): effective prices per branch, bulk save, CSV import.
+const PRICE_LISTS = ["inventory", "price-lists"] as const;
+export const usePriceList = (page: number, pageSize: number, branchId: string | null, search?: string, opts?: QueryOpts) =>
+  useQ([...PRICE_LISTS, page, pageSize, branchId ?? "default", search ?? ""], () => pricesApi.list(page, pageSize, branchId, search), (r) => r.data, opts);
+export const useProductPrices = (productId: string | undefined, opts?: QueryOpts) =>
+  useQ([...PRICE_LISTS, "product", productId], () => pricesApi.product(productId!), (r) => r.data, { ...opts, enabled: !!productId && (opts?.enabled ?? true) });
+export const useOpeningStock = mutation(({ id, entries }: { id: string; entries: { branch_id: string; packaging_id: string | null; quantity: number }[] }) =>
+  pricesApi.openingStock(id, entries), [[...PRODUCTS], [...PRICE_LISTS]]);
+export const useSavePrices = mutation((changes: PriceChangeInput[]) => pricesApi.save(changes), [[...PRICE_LISTS], [...PRODUCTS], [...BRANCH_PRICES]]);
+export const useImportPrices = mutation(({ file, apply }: { file: File; apply: boolean }) => pricesApi.importCsv(file, apply), [[...PRICE_LISTS], [...PRODUCTS], [...BRANCH_PRICES]]);
 export const useBranchPricingStatus = (opts?: QueryOpts) => useQ([...BRANCH_PRICES, "status"], () => inventoryApi.branchPricingStatus(), (r) => r.data, opts);
 // Switching it changes the menu (entitlements), the till's prices and every branch-price screen.
 export const useSwitchBranchPricing = mutation((enabled: boolean) => inventoryApi.switchBranchPricing(enabled), [[...BRANCH_PRICES], [...PRODUCTS], ["tenants", "me"]]);

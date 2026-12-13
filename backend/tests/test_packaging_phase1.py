@@ -117,6 +117,6 @@ async def test_a_packaged_product_is_not_sold_at_wholesale_until_selling_by_the_
     sale = OrderCreate(status="Completed", amount_paid=50000, payment_method="cash", sales_channel="wholesale",
                        items=[OrderItemCreate(product_id=made.id, product_name=made.name, unit_price=50000, quantity=60)])
     # The product's wholesale price is per Box: a loose unit has no wholesale price, so it sells at its retail price
-    # (unit_price.resolve_unit_price, rule e), never 50,000 a unit and never 50,000 / 60.
-    priced = await orders._wholesale_prices(db, s.t.id, sale, "RWF", "RWF", 1, s.branch.id)
-    assert priced.items[0].unit_price == float(made.price)
+    # (unit_price.resolve: no loose wholesale row), never 50,000 a unit and never 50,000 / 60.
+    priced = await orders._price_lines(db, s.t.id, sale.items, "wholesale", "RWF", "RWF", 1, s.branch.id, authoritative=True)
+    assert priced[0].unit_price == float(made.price)

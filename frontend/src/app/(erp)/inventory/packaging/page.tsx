@@ -12,6 +12,7 @@ import { Pagination } from "@/components/ui/Pagination";
 import { StatCard } from "@/components/ui/StatCard";
 import { TableScroll } from "@/components/ui/TableScroll";
 import { TableState } from "@/components/ui/TableState";
+import { BranchPriceGrid } from "@/components/inventory/BranchPriceGrid";
 import { PackagingEditor } from "@/components/inventory/PackagingEditor";
 import { useAppConfig } from "@/lib/appConfig";
 import { fmtMoney } from "@/lib/config";
@@ -26,6 +27,7 @@ function Packaging() {
   const [onlyPackaged, setOnlyPackaged] = useState(false);
   const [page, setPage] = useState(1);
   const [open, setOpen] = useState<{ id: string; name: string } | null>(() => (params.get("product") ? { id: params.get("product")!, name: "" } : null));
+  const [manageTab, setManageTab] = useState<"packages" | "prices">("packages");
   const q = usePackagingList(page, search.trim(), onlyPackaged);
   const all = usePackagingList(1, "", true);
   const units = useUnits();
@@ -60,7 +62,7 @@ function Packaging() {
                   <td className="px-4 py-3">{r.packages.length === 0 ? <span className="text-muted">Loose only</span> : <div className="flex flex-wrap gap-1">{r.packages.map((p) => <span key={p.id} className="rounded-md bg-surface px-1.5 py-0.5 text-xs ring-1 ring-border">{p.name} = {p.units_per_package} {r.base_unit ?? ""}</span>)}</div>}</td>
                   <td className="px-4 py-3 text-right tabular-nums">{fmtMoney(r.price, currencySymbol)}</td>
                   <td className="px-4 py-3 text-right tabular-nums">{r.stock.toLocaleString()} {r.base_unit ?? ""}{r.packages.length > 0 && <span className="block text-xs text-muted">{r.stock_display}</span>}</td>
-                  <td className="px-4 py-3 text-right"><Button size="sm" variant="outline" onClick={() => setOpen({ id: r.product_id, name: r.name })}>Manage</Button></td>
+                  <td className="px-4 py-3 text-right"><Button size="sm" variant="outline" onClick={() => { setManageTab("packages"); setOpen({ id: r.product_id, name: r.name }); }}>Manage</Button></td>
                 </tr>))}</tbody>
             </table>
           </TableScroll>
@@ -68,7 +70,15 @@ function Packaging() {
         </div>
       )}
       <Drawer open={!!open} onClose={() => setOpen(null)} side="center" size="wide" title={open?.name ? `Packaging · ${open.name}` : "Packaging"} description="The base unit, the packages and their prices." trackChanges={false}>
-        {open && <PackagingEditor productId={open.id} />}
+        {open && <>
+          <div role="tablist" aria-label="Packaging sections" className="mb-4 flex gap-1 border-b border-border">
+            {([["packages", "Packages"], ["prices", "Branch prices"]] as const).map(([value, label]) => (
+              <button key={value} role="tab" type="button" aria-selected={manageTab === value} onClick={() => setManageTab(value)}
+                className={`-mb-px border-b-2 px-3 py-2 text-sm font-semibold ${manageTab === value ? "border-accent text-accent" : "border-transparent text-muted hover:text-foreground"}`}>{label}</button>
+            ))}
+          </div>
+          {manageTab === "packages" ? <PackagingEditor productId={open.id} /> : <BranchPriceGrid productId={open.id} />}
+        </>}
       </Drawer>
     </div>
   );

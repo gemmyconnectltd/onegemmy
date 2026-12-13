@@ -537,7 +537,7 @@ async def correct_order(db: AsyncSession, tenant_id: uuid.UUID, id: uuid.UUID, d
         refuse_unsaleable(product)
         row = OrderItem(id=uuid.uuid4(), requested_batch_id=item_data.batch_id, order_id=obj.id, product_id=variant.product_id if variant else item_data.product_id, variant_id=variant.id if variant else None,
                         product_name=name, sku=sku, variant_attributes=attributes, unit_price=item_data.unit_price, quantity=item_data.quantity,
-                        discount=item_data.discount, line_total=item_data.line_total, **_package_snapshot(item_data))
+                        discount=item_data.discount, line_total=item_data.line_total, **_package_snapshot(item_data), **_price_snapshot(item_data))
         snapshot_tax(row, vat_lines.lines[len(new_rows)])
         stock_before = Decimal(str(product.stock)) if product is not None else Decimal(0)
         line_cogs = _complete_sale_item(row, name, item_data.quantity, variant, product, sale_stock)
@@ -943,93 +943,31 @@ async def wholesale_enabled(db: AsyncSession, tenant_id: uuid.UUID) -> bool:
     return bool((await db.execute(select(Tenant.wholesale).where(Tenant.id == tenant_id))).scalar_one_or_none())
 
 
-async def _wholesale_prices(db: AsyncSession, tenant_id: uuid.UUID, data: OrderCreate, currency_code: str, base_ccy: str, fx_rate,
-                            branch_id: uuid.UUID | None = None) -> OrderCreate:
-    """Wholesale channel, priced on the server. Only the price changes: any customer (or none) may buy at wholesale, whatever
-    their type. Each line is charged its wholesale price (this branch's, else the variant's, else the product's); below the
-    wholesale minimum quantity the line is refused. A product with no wholesale price sells at its retail price.
-    Same stock as retail. Discounts still apply on top."""
-    product_ids = {i.product_id for i in data.items if i.product_id}
-    variant_ids = {i.variant_id for i in data.items if i.variant_id}
-    products = {p.id: p for p in (await db.execute(select(Product).where(Product.tenant_id == tenant_id, Product.id.in_(product_ids)))).unique().scalars()} if product_ids else {}
-    variants = {v.id: v for v in (await db.execute(select(ProductVariant).where(ProductVariant.id.in_(variant_ids)))).scalars()} if variant_ids else {}
-    rate = Decimal(str(fx_rate or 1)) if currency_code != base_ccy else Decimal(1)
-    # This branch's own wholesale prices (branch prices switched on): variant's, then the product's.
-    from app.modules.inventory.service.branch_pricing import (
-        branch_wholesale_prices,
-        variant_branch_wholesale_prices,
-    )
-    from app.modules.sales.service.unit_price import round_money
-    branch_variant = await variant_branch_wholesale_prices(db, tenant_id, branch_id, set(variants))
-    branch_product = await branch_wholesale_prices(db, tenant_id, branch_id, set(products) | {v.product_id for v in variants.values()})
-    items = []
-    retail: list[int] = []
-    for item in data.items:
-        if item.packaging_id:
-            items.append(item)  # sold by the package: already priced at its package price
-            continue
-        product = products.get(item.product_id) if item.product_id else None
-        variant = variants.get(item.variant_id) if item.variant_id else None
-        if product is None and variant is None:
-            items.append(item)  # a free-text line keeps its price
-            continue
-        name = item.product_name or (product.name if product else "This item")
-        pid = product.id if product is not None else variant.product_id
-        candidates = [branch_variant.get(variant.id) if variant is not None else None,
-                      variant.wholesale_price if variant is not None else None,
-                      branch_product.get(pid),
-                      product.wholesale_price if product is not None else None]
-        price = next((c for c in candidates if c is not None), None)
-        pack_of = product if product is not None else await db.get(Product, variant.product_id)
-        if price is not None and pack_of is not None and Decimal(str(pack_of.conversion_factor or 1)) != 1:
-            price = None  # with a package size the product's wholesale price is per package (its default package's): never per base unit
-        minimum = (variant.wholesale_min_qty if variant is not None and variant.wholesale_min_qty is not None else None) \
-            or (product.wholesale_min_qty if product is not None else None)
-        if price is None or (minimum is not None and Decimal(str(item.quantity)) < Decimal(str(minimum))):
-            # Rule e of unit_price.resolve_unit_price: no wholesale price, or below its minimum, sells at the retail price.
-            retail.append(len(items))
-            items.append(item)
-            continue
-        unit = float(round_money(Decimal(str(price)) / rate, currency_code if rate != 1 else base_ccy))
-        if item.manual_price:
-            if item.unit_price < unit - 0.005:
-                raise ValidationError(f"{name}: a price typed at the till can't be below its wholesale price ({unit:g})")
-            items.append(item)  # the cashier's own price, at or above the wholesale price
-            continue
-        if unit * item.quantity < item.discount:
-            raise ValidationError(f"The discount on '{name}' is more than its wholesale price")
-        items.append(item.model_copy(update={"unit_price": unit, "line_total": round(unit * item.quantity - item.discount, 2)}))
-    if retail:  # the retail price, exactly as a retail sale would charge it (branch prices included)
-        priced = await _server_prices(db, tenant_id, branch_id, data.model_copy(update={"items": [items[i] for i in retail]}), currency_code, base_ccy, fx_rate,
-                                      authoritative=True)
-        for i, line in zip(retail, priced.items, strict=True):
-            items[i] = line
-    return data.model_copy(update={"items": items})
-
-
 async def _check_price_overrides(db: AsyncSession, tenant_id: uuid.UUID, user_id: uuid.UUID, data: OrderCreate, currency_code: str, base_ccy: str,
                                  fx_rate, branch_id: uuid.UUID | None) -> None:
-    """Where the business requires it, a line priced below the price list needs an approved price override (someone else decides it in
-    Approvals); the override is used once and logged. Discounts keep their own rules (discount engine and its approvals)."""
+    """Prices typed by hand (price_source "manual", with the rule's price in list_price) that need an approved price override:
+    any above 100× the rule's price (a typing slip such as 1,100,011,000 for 11,000), and, where the business requires it, any
+    below it. Someone else decides it in Approvals; the override is used once and logged. Discounts keep their own rules."""
     from app.core.sod import rule_on
-    if not await rule_on(db, tenant_id, "price_override", branch_id):
+    typed = [i for i in data.items if i.price_source == "manual" and i.list_price is not None]
+    till_typed = {id(i) for i in typed if i.manual_price}  # the 100× cap guards prices typed at the till (negotiated invoices keep theirs)
+    if not typed:
         return
-    below = []
-    for item in data.items:
-        if (not item.product_id and not item.variant_id) or item.packaging_id:
-            continue  # a package line is at its own package price, which is the list price for that package
-        variant = await db.get(ProductVariant, item.variant_id) if item.variant_id else None
-        product = await db.get(Product, variant.product_id if variant else item.product_id)
-        if product is None or product.tenant_id != tenant_id:
-            continue
-        listed = Decimal(str((variant.price if variant is not None and variant.price is not None else product.price) or 0))
-        sent = _base_value(item.unit_price, currency_code, base_ccy, fx_rate)
-        if sent < listed - Decimal("0.005"):
-            below.append((product, variant, sent, listed))
-    if not below:
+    below_needs_approval = await rule_on(db, tenant_id, "price_override", branch_id)
+    flagged = []
+    for item in typed:
+        sent = Decimal(str(item.package_price if item.packaging_id else item.unit_price))
+        listed = Decimal(str(item.list_price))
+        over = id(item) in till_typed and sent > listed * MANUAL_PRICE_CAP
+        if over or (below_needs_approval and sent < listed - Decimal("0.005")):
+            flagged.append((item, sent, listed, over))
+    if not flagged:
         return
-    names = ", ".join(f"{p.name} ({float(s):g} < {float(lp):g})" for p, _, s, lp in below)
+    names = ", ".join(f"{i.product_name} ({float(s):g} {'>' if o else '<'} {float(lp) * (MANUAL_PRICE_CAP if o else 1):g})" for i, s, lp, o in flagged)
     if data.price_override_approval_id is None:
+        if any(o for *_, o in flagged):
+            raise ValidationError(f"More than {MANUAL_PRICE_CAP}× the price: {names}. Check the price, or ask an approver for a price override "
+                                  "and give its reference.")
         raise ValidationError(f"Priced below the price list: {names}. Ask an approver for a price override and give its reference.")
     from app.modules.approvals.models import ApprovalRequest
     from app.modules.approvals.service import mark_executed
@@ -1038,14 +976,19 @@ async def _check_price_overrides(db: AsyncSession, tenant_id: uuid.UUID, user_id
     if request is None or request.status != "approved" or request.execution_status == "executed":
         raise ValidationError("That price override isn't approved, or it was already used")
     approved = {(str(line["product_id"]), line.get("variant_id")): Decimal(str(line["price"])) for line in request.payload.get("lines", [])}
-    for product, variant, sent, _ in below:
-        allowed = approved.get((str(product.id), str(variant.id) if variant else None))
-        if allowed is None or sent < allowed - Decimal("0.005"):
-            raise ValidationError(f"The approved override doesn't cover {product.name} at {float(sent):g}")
+    for item, sent, _, over in flagged:
+        allowed = approved.get((str(item.product_id), str(item.variant_id) if item.variant_id else None))
+        if allowed is None or (sent > allowed + Decimal("0.005") if over else sent < allowed - Decimal("0.005")):
+            raise ValidationError(f"The approved override doesn't cover {item.product_name} at {float(sent):g}")
     await mark_executed(db, tenant_id, request, None)
     await record_audit(db, tenant_id=tenant_id, actor_user_id=user_id, actor_name=None, action="order.price_override", entity_type="approval",
-                       entity_id=str(request.id), summary=f"Sold below the price list with approval {request.reference}: {names}",
+                       entity_id=str(request.id), summary=f"Sold at a price set by hand with approval {request.reference}: {names}",
                        changes={"approved_by": str(request.decided_by), "lines": request.payload.get("lines")})
+
+
+def _price_snapshot(item) -> dict:
+    """The price row a line was sold at and where its price came from (branch, default, derived, manual)."""
+    return {"price_id": getattr(item, "price_id", None), "price_source": getattr(item, "price_source", None)}
 
 
 def _package_snapshot(item) -> dict:
@@ -1056,108 +999,130 @@ def _package_snapshot(item) -> dict:
             "package_quantity": item.package_quantity, "package_price": item.package_price}
 
 
-async def _apply_packaging(db: AsyncSession, tenant_id: uuid.UUID, lines: list, channel: str, currency_code: str, base_ccy: str, fx_rate,
-                           branch_id: uuid.UUID | None) -> list:
-    """Lines sold by the package (1 Carton of aluminium foil = 6 pieces) become base quantities (6) for stock, cost and returns, priced at
-    the package's exact price: its own retail or wholesale price, else its base units at this branch's unit price. Whole packages only.
-    Any snapshot sent by the client is replaced; a line without a package carries none."""
-    if not any(getattr(i, "packaging_id", None) or getattr(i, "unit_name", None) or getattr(i, "package_price", None) is not None for i in lines):
-        return lines
+def _round_money(value, currency: str) -> Decimal:
+    """Half up to the currency's minor units (RWF 0 decimals, USD 2)."""
+    from decimal import ROUND_HALF_UP
+
+    from app.modules.inventory.service.prices import places_for
+    return Decimal(str(value)).quantize(Decimal(1).scaleb(-places_for(currency)), rounding=ROUND_HALF_UP)
+
+
+# A price typed by hand may be at most this many times the price the rule gives, unless a price override is approved.
+MANUAL_PRICE_CAP = 100
+
+
+async def _price_lines(db: AsyncSession, tenant_id: uuid.UUID, lines: list, mode: str, currency_code: str, base_ccy: str, fx_rate,
+                       branch_id: uuid.UUID | None, *, at: datetime | None = None, authoritative: bool = False, loose: bool = True,
+                       keep_sent: bool = False, can_override: bool = True) -> list:
+    """Every sale line priced by the one rule (unit_price.resolve) for the sale's branch, mode and quantity, from inventory_prices.
+
+    - A package line becomes base quantities (1 Carton = 6 pieces) for stock, cost and returns, at the exact package price;
+      whole packages only.
+    - Each line keeps the row used (price_id) and where its price came from (price_source: branch, default or derived).
+    - The till (authoritative) and package lines are priced by the server; only a price typed by hand (manual_price) is kept. Elsewhere a price
+      sent that is not the rule's price (nor 0, "price it for me") counts as typed by hand; with branch prices on, loose lines
+      are priced by the server too, as before.
+      A typed price is kept as "manual": it needs pricing:override, is never below the wholesale price at wholesale, and above
+      100× the rule's price it needs an approved price override (_check_price_overrides).
+    - keep_sent (a converted quotation, an imported past sale) keeps every price sent, without those checks.
+    - loose=False (correcting a completed sale) prices package lines only. A free-text line keeps its price."""
+    from app.core.exceptions import ForbiddenError
     from app.modules.inventory.service import packaging as pk
-    from app.modules.inventory.service.branch_pricing import branch_prices, is_enabled
-    from app.modules.sales.service.unit_price import pack_prices, resolve_unit_price, round_money
+    from app.modules.inventory.service.branch_pricing import is_enabled
+    from app.modules.inventory.service.prices import places_for, rows_for
+    from app.modules.sales.service.unit_price import PriceRow, resolve
     clear = {"unit_name": None, "units_per_package": None, "package_quantity": None, "package_price": None}
+    unpriced = {"price_id": None, "price_source": None, "list_price": None}
     rate = Decimal(str(fx_rate or 1)) if currency_code != base_ccy else Decimal(1)
-    ids = {i.product_id for i in lines if i.packaging_id and i.product_id}
-    own = await branch_prices(db, tenant_id, branch_id, ids) if ids and branch_id is not None and await is_enabled(db, tenant_id) else {}
+    doc_ccy = currency_code if rate != 1 else base_ccy
+    scale = Decimal(10) ** places_for(base_ccy)
+    variant_ids = {i.variant_id for i in lines if i.variant_id}
+    variants = {v.id: v for v in (await db.execute(select(ProductVariant).where(ProductVariant.id.in_(variant_ids)))).scalars()} if variant_ids else {}
+    product_ids = {i.product_id for i in lines if i.product_id} | {v.product_id for v in variants.values()}
+    rows: dict = {}
+    for row in await rows_for(db, tenant_id, product_ids, branch_id):
+        rows.setdefault(row.product_id, []).append(PriceRow.of(row))
+    by_branch = branch_id is not None and await is_enabled(db, tenant_id)
+
+    def money(amount: int) -> Decimal:  # minor units of the base currency → this sale's currency
+        return _round_money(Decimal(amount) / scale / rate, doc_ccy)
+
+    def choose(product_id, name: str, sent: Decimal, manual: bool, server: bool = authoritative, **kw):
+        """(price, source, price_id, list price) for one selling unit."""
+        got = resolve(rows.get(product_id, []), mode=mode, branch_id=branch_id, at=at, branch_prices=by_branch, **kw)
+        if got is None:
+            return sent, None, None, None  # no price anywhere: the price sent stands (the cost floor still applies)
+        listed = money(got.amount)
+        same = _round_money(sent, doc_ccy) == listed  # a typed price is kept exactly as typed (the cost floor still applies)
+        if keep_sent:
+            return (listed, got.source, got.price_id, None) if same else (sent, "manual", None, float(listed))
+        if not manual and not server and not same and sent != 0:
+            manual = True
+        if not manual or same:
+            return listed, got.source, got.price_id, None
+        if not can_override:
+            raise ForbiddenError(f"{name}: you can't change its price ({sent.normalize():f} instead of {listed.normalize():f}). "
+                                 "Ask for the Override prices permission.")
+        if mode == "wholesale" and sent < listed:
+            raise ValidationError(f"{name}: a price typed at the till can't be below its wholesale price ({listed.normalize():f})")
+        return sent, "manual", None, float(listed)
+
     out = []
     for item in lines:
-        if not item.packaging_id:
-            out.append(item.model_copy(update=clear))
+        if item.packaging_id:
+            if item.variant_id or not item.product_id:
+                raise ValidationError(f"'{item.product_name}': packages are sold for products without variants")
+            product = await db.get(Product, item.product_id)
+            if product is None or product.tenant_id != tenant_id:
+                raise ValidationError("A line refers to a product that is not in this business")
+            pack = await pk.resolve(db, tenant_id, product.id, item.packaging_id, purpose="sale")
+            count = Decimal(str(item.package_quantity if item.package_quantity is not None else item.quantity))
+            if count <= 0 or count != count.to_integral_value():
+                raise ValidationError(f"{product.name}: sell whole {pack.name} packages (1, 2, 3…), or sell loose units")
+            size = Decimal(str(pack.units_per_package))
+            sent = Decimal(str(item.package_price if item.package_price is not None else item.unit_price))
+            # A package line is always priced by the server unless its price was typed by hand (as before).
+            price, source, price_id, listed = choose(product.id, product.name, sent, item.manual_price, server=True, qty=count,
+                                                     packaging_id=pack.id, units_per_package=size)
+            gross = (price * count).quantize(Decimal("0.01"))
+            if Decimal(str(item.discount or 0)) > gross:
+                raise ValidationError(f"The discount on '{product.name}' is more than its price")
+            out.append(item.model_copy(update={
+                "quantity": float(count * size), "package_quantity": float(count), "unit_price": float(price / size),
+                "line_total": float(gross - Decimal(str(item.discount or 0))), "unit_name": pack.name, "units_per_package": float(size),
+                "package_price": float(price), "price_id": price_id, "price_source": source, "list_price": listed}))
             continue
-        if item.variant_id or not item.product_id:
-            raise ValidationError(f"'{item.product_name}': packages are sold for products without variants")
-        product = await db.get(Product, item.product_id)
-        if product is None or product.tenant_id != tenant_id:
-            raise ValidationError("A line refers to a product that is not in this business")
-        pack = await pk.resolve(db, tenant_id, product.id, item.packaging_id, purpose="sale")
-        count = Decimal(str(item.package_quantity if item.package_quantity is not None else item.quantity))
-        if count <= 0 or count != count.to_integral_value():
-            raise ValidationError(f"{product.name}: sell whole {pack.name} packages (1, 2, 3…), or sell loose units")
-        unit_price = Decimal(str(own.get(product.id, product.price) or 0))
-        # One rule prices the package (unit_price.resolve_unit_price): its wholesale price at or above its minimum, else its retail
-        # price, else its base units at the base retail price. Below the wholesale minimum it simply sells at retail.
-        price = resolve_unit_price(base_retail=unit_price, packaging=pack_prices(pack), mode=channel, qty=count, places=4)
-        price = round_money(price / rate, currency_code if rate != 1 else base_ccy)
-        size = Decimal(str(pack.units_per_package))
-        gross = (price * count).quantize(Decimal("0.01"))
-        if Decimal(str(item.discount or 0)) > gross:
-            raise ValidationError(f"The discount on '{product.name}' is more than its price")
-        out.append(item.model_copy(update={
-            "quantity": float(count * size), "package_quantity": float(count), "unit_price": float(price / size),
-            "line_total": float(gross - Decimal(str(item.discount or 0))), "unit_name": pack.name, "units_per_package": float(size),
-            "package_price": float(price)}))
+        variant = variants.get(item.variant_id) if item.variant_id else None
+        product_id = variant.product_id if variant is not None else item.product_id
+        if product_id is None or not loose:
+            out.append(item.model_copy(update=clear | unpriced))
+            continue
+        # With branch prices on, the server has always set every loose price too (a quotation or import excepted).
+        price, source, price_id, listed = choose(product_id, item.product_name, Decimal(str(item.unit_price)), item.manual_price,
+                                                 server=authoritative or by_branch, qty=Decimal(str(item.quantity)), variant_id=variant.id if variant is not None else None)
+        if float(price) * item.quantity < item.discount:
+            raise ValidationError(f"The discount on '{item.product_name}' is more than its price")
+        out.append(item.model_copy(update=clear | {"unit_price": float(price), "line_total": round(float(price) * item.quantity - item.discount, 2),
+                                                   "price_id": price_id, "price_source": source, "list_price": listed}))
     return out
 
 
-async def _server_prices(db: AsyncSession, tenant_id: uuid.UUID, branch_id: uuid.UUID | None, data: OrderCreate,
-                         currency_code: str, base_ccy: str, fx_rate, authoritative: bool = False) -> OrderCreate:
-    """Retail prices on the server: this branch's price when it has one, otherwise the product's (or the variant's) own price.
-    `authoritative` (the till, and the retail fallback of a wholesale sale) prices every product line this way, branch prices or
-    not; otherwise (sales orders, imports) a business without branch prices keeps the price sent, as before. A line the cashier
-    priced by hand (manual_price) and a package line (already priced) keep their price."""
-    from app.modules.inventory.service.branch_pricing import (
-        branch_prices,
-        is_enabled,
-        variant_branch_prices,
-    )
-    from app.modules.sales.service.unit_price import resolve_unit_price, round_money
-    by_branch = branch_id is not None and await is_enabled(db, tenant_id)
-    if not by_branch and not authoritative:
-        return data
-    lines = [i for i in data.items if not i.packaging_id and not (authoritative and i.manual_price)]
-    ids = {i.product_id for i in lines if i.product_id and not i.variant_id}
-    variant_ids = {i.variant_id for i in lines if i.variant_id}
-    variant_own = await variant_branch_prices(db, tenant_id, branch_id, variant_ids) if by_branch and variant_ids else {}
-    if not by_branch:
-        own = {}
-    else:
-        own = await branch_prices(db, tenant_id, branch_id, ids) if ids else {}
-    variants = {v.id: v for v in (await db.execute(select(ProductVariant).where(ProductVariant.id.in_(variant_ids)))).scalars()} \
-        if authoritative and variant_ids else {}
-    all_ids = ids | {v.product_id for v in variants.values()}
-    defaults = {p.id: Decimal(str(p.price)) for p in (await db.execute(select(Product).where(Product.tenant_id == tenant_id, Product.id.in_(all_ids)))).scalars()} if all_ids else {}
-    rate = Decimal(str(fx_rate or 1)) if currency_code != base_ccy else Decimal(1)
-    items = []
-    for item in data.items:
-        base = None
-        if not item.packaging_id and not (authoritative and item.manual_price):
-            if item.variant_id:
-                base = variant_own.get(item.variant_id)
-                variant = variants.get(item.variant_id)
-                if base is None and variant is not None:
-                    base = Decimal(str(variant.price)) if variant.price is not None else defaults.get(variant.product_id)
-            elif item.product_id:
-                base = own.get(item.product_id, defaults.get(item.product_id))
-        if base is None:
-            items.append(item)
-            continue
-        price = float(round_money(resolve_unit_price(base_retail=base, places=4) / rate, currency_code if rate != 1 else base_ccy))
-        if price * item.quantity < item.discount:
-            raise ValidationError(f"The discount on '{item.product_name}' is more than its price in this branch")
-        items.append(item.model_copy(update={"unit_price": price, "line_total": round(price * item.quantity - item.discount, 2)}))
-    return data.model_copy(update={"items": items})
+async def _apply_packaging(db: AsyncSession, tenant_id: uuid.UUID, lines: list, channel: str, currency_code: str, base_ccy: str, fx_rate,
+                           branch_id: uuid.UUID | None) -> list:
+    """A correction of a completed sale: its package lines become base quantities at the package's price; loose lines keep theirs."""
+    if not any(getattr(i, "packaging_id", None) or getattr(i, "unit_name", None) or getattr(i, "package_price", None) is not None for i in lines):
+        return lines
+    return await _price_lines(db, tenant_id, lines, channel, currency_code, base_ccy, fx_rate, branch_id, loose=False)
 
 
 def _lines_total(items, currency: str) -> Decimal:
     """What the lines come to at their prices, before discounts and tax: a package line is its package price × packages."""
-    from app.modules.sales.service.unit_price import round_money
     total = Decimal(0)
     for i in items:
         if i.packaging_id and i.package_price is not None:
-            total += round_money(Decimal(str(i.package_price)) * Decimal(str(i.package_quantity)), currency)
+            total += _round_money(Decimal(str(i.package_price)) * Decimal(str(i.package_quantity)), currency)
         else:
-            total += round_money(Decimal(str(i.unit_price)) * Decimal(str(i.quantity)), currency)
+            total += _round_money(Decimal(str(i.unit_price)) * Decimal(str(i.quantity)), currency)
     return total
 
 
@@ -1165,9 +1130,8 @@ def _refuse_changed_prices(data: OrderCreate, currency: str) -> None:
     """The till sent what it showed for the lines; the server's prices win. A different total is refused with the corrected lines."""
     if data.expected_lines_total is None:
         return
-    from app.modules.sales.service.unit_price import round_money
     server = _lines_total(data.items, currency)
-    if round_money(Decimal(str(data.expected_lines_total)), currency) == server:
+    if _round_money(Decimal(str(data.expected_lines_total)), currency) == server:
         return
     from app.core.exceptions import PriceChangedError
     lines = [{
@@ -1192,6 +1156,8 @@ async def create_order(
     can_sell_credit: bool = True,
     can_approve_sale: bool = False,
     preserve_quotation_prices: bool = False,
+    can_override_price: bool = True,
+    imported: bool = False,
 ) -> OrderRead:
     repo = OrderRepository(db)
     extra_payments: list = []
@@ -1232,17 +1198,17 @@ async def create_order(
     await _refuse_hidden_products(db, tenant_id, sale_branch, data.items)
     if data.sales_channel == "wholesale" and not await wholesale_enabled(db, tenant_id):
         raise ValidationError("Wholesale isn't switched on for this business. Sell at retail, or contact Pesaa to switch wholesale on.")
-    # Lines sold by the package: base quantity for stock, and the exact package price (never derived from a rounded unit price).
-    data = data.model_copy(update={"items": await _apply_packaging(db, tenant_id, data.items, data.sales_channel, currency_code, base_ccy, fx_rate, sale_branch)})
-    if not preserve_quotation_prices:
-        if data.sales_channel == "wholesale":
-            data = await _wholesale_prices(db, tenant_id, data, currency_code, base_ccy, fx_rate, sale_branch)
-        else:
-            # The till that sends what it showed (expected_lines_total) is priced by the server line by line, except prices typed by
-            # hand (manual_price). Older clients (the mobile app) keep their negotiated prices, checked as before.
-            data = await _server_prices(db, tenant_id, sale_branch, data, currency_code, base_ccy, fx_rate,
-                                        authoritative=data.pricing_channel == "pos" and data.expected_lines_total is not None)
-            await _check_price_overrides(db, tenant_id, user_id, data, currency_code, base_ccy, fx_rate, sale_branch)
+    # Every line priced by the one rule for this branch, mode and quantity (packages become base quantities at their exact
+    # price). The till and every wholesale sale are priced by the server; a price typed by hand is checked (permission, 100× cap, price-override rule).
+    # A converted quotation and an imported past sale keep the prices sent.
+    keep_sent = preserve_quotation_prices or imported
+    data = data.model_copy(update={"items": await _price_lines(
+        db, tenant_id, data.items, data.sales_channel, currency_code, base_ccy, fx_rate, sale_branch, at=effective_at,
+        authoritative=(data.pricing_channel == "pos" and data.expected_lines_total is not None) or data.sales_channel == "wholesale",
+        keep_sent=keep_sent,
+        can_override=can_override_price)})
+    if not keep_sent:
+        await _check_price_overrides(db, tenant_id, user_id, data, currency_code, base_ccy, fx_rate, sale_branch)
         _refuse_changed_prices(data, currency_code)
 
     from app.modules.discounts import settings as discount_settings
@@ -1439,7 +1405,7 @@ async def create_order(
             quantity=item_data.quantity,
             discount=item_data.discount,
             line_total=item_data.line_total,
-            **_package_snapshot(item_data),
+            **_package_snapshot(item_data), **_price_snapshot(item_data),
         )
         snapshot_tax(item, vat_lines.lines[len(created_items)])
         db.add(item)
@@ -1919,7 +1885,7 @@ async def bulk_create_orders(db: AsyncSession, tenant_id: uuid.UUID, user_id: uu
                 ordered_at=lines[0].ordered_at,
                 items=items,
             )
-            await create_order(db, tenant_id, user_id, order_data, active_branch_id)
+            await create_order(db, tenant_id, user_id, order_data, active_branch_id, imported=True)
             created += 1
         except (ValidationError, NotFoundError) as e:
             await db.rollback()

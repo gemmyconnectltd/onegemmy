@@ -50,6 +50,10 @@ class OrderItem(UUIDPKMixin, Base):
     units_per_package: Mapped[Decimal | None] = mapped_column(Numeric(14, 3), nullable=True)
     package_quantity: Mapped[Decimal | None] = mapped_column(Numeric(12, 3), nullable=True)
     package_price: Mapped[Decimal | None] = mapped_column(Numeric(12, 2), nullable=True)
+    # The selling price this line was charged at (inventory_prices row) and where it came from: branch, default, derived
+    # (base units × package size) or manual (typed by someone allowed to). None on lines from before prices were recorded.
+    price_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
+    price_source: Mapped[str | None] = mapped_column(String(10), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
     order = relationship("Order", back_populates="items")

@@ -23,6 +23,8 @@ const ITEM_TYPES: { value: ItemType; label: string }[] = [
 /** A manufacturer never types stock in: it comes from production and quality release, goods received or an approved adjustment. */
 const MANUFACTURER_STOCK_NOTE = "Stock comes from production and quality release, goods received, or an approved stock adjustment.";
 import { useStockPlaces, applyStockChange, type StockPlace } from "./RestockDrawer";
+import { BranchPriceGrid } from "./BranchPriceGrid";
+import { OpeningStockPanel } from "./OpeningStockPanel";
 
 /** Neighbouring branches alternate tints so each branch's warehouses read as one group. Only brand and neutral tints:
  *  amber and red mean warning and error in the design system. */
@@ -469,6 +471,19 @@ function SingleForm({ initial, onClose, onSubmit, color, stockNote, minStockLabe
                   );
                 })}</div>}
             {!branchPricesValid && <p role="alert" className="text-xs text-red-600">Branch prices must be more than zero.</p>}
+          </fieldset>
+        )}
+        {productId && (
+          <fieldset className="space-y-2">
+            <legend className="text-sm font-medium text-foreground">Prices by package and branch</legend>
+            <BranchPriceGrid productId={productId} />
+          </fieldset>
+        )}
+        {productId && !isMaker && (
+          <fieldset className="space-y-2">
+            <legend className="text-sm font-medium text-foreground">Opening stock per branch</legend>
+            <p className="text-xs text-muted">Count it in any unit: 3 Carton is kept as its base units, in that branch only.</p>
+            <OpeningStockPanel productId={productId} />
           </fieldset>
         )}
         {perWarehouse && (
