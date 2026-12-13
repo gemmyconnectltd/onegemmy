@@ -73,7 +73,7 @@ function IdentityPanel({ profile, canEdit }: { profile: Profile; canEdit: boolea
   return (
     <Panel title="Tax identity" description={profile.jurisdiction ? `${profile.jurisdiction.name} · ${profile.jurisdiction.authority ?? ""}` : profile.jurisdiction_code} className="xl:col-span-2">
       <form className="grid gap-3 sm:grid-cols-2" onSubmit={(e) => { e.preventDefault(); setError(null); void runAction(() => save.mutateAsync(form), "Tax profile saved", setError); }}>
-        <Field label="Country" hint="Tax templates are offered for this country. Codes you already have stay as they are.">
+        <Field label="Country" hint="Follows your base currency and country automatically, or choose it. Codes you already have stay as they are.">
           <Select value={form.jurisdiction_code} disabled={!canEdit} onChange={(e) => setForm({ ...form, jurisdiction_code: e.target.value })}>
             {!(countries.data ?? []).some((c) => c.code === form.jurisdiction_code) && <option value={form.jurisdiction_code}>{profile.jurisdiction?.name ?? form.jurisdiction_code}</option>}
             {(countries.data ?? []).map((c) => <option key={c.code} value={c.code}>{c.name} ({c.currency})</option>)}

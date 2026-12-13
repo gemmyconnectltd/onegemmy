@@ -95,6 +95,10 @@ async def update_tenant(db: AsyncSession, tenant_id: uuid.UUID, data: TenantUpda
     for field, value in updates.items():
         setattr(tenant, field, value)
     tenant = await TenantRepository(db).save(tenant)
+    if {"currency", "country"} & updates.keys():
+        # Tax Management follows the business: a new currency or country moves its tax country (and the templates offered).
+        from app.modules.tax.rules import follow_business
+        await follow_business(db, tenant)
     await db.commit()
     log.info("tenants.update.success", extra={"_extra_fields": {"tenant_id": str(tenant_id)}})
     return TenantRead.model_validate(tenant)

@@ -9,14 +9,16 @@ export const TAX_TYPES: { value: TaxType; label: string }[] = [
   { value: "rssb_employee", label: "RSSB (employee)" }, { value: "rssb_employer", label: "RSSB (employer)" }, { value: "excise", label: "Excise duty" },
   { value: "corporate_income", label: "Corporate income tax" }, { value: "other", label: "Other" },
 ];
-export interface Jurisdiction { id: string; code: string; name: string; currency: string; authority: string | null; is_active: boolean; notes: string | null; templates: number }
+export interface Jurisdiction { id: string; code: string; name: string; currency: string; authority: string | null; is_active: boolean; notes: string | null; templates: number;
+  /** Templates still waiting for professional review. */ pending?: number;
+  /** Live: active businesses whose tax country this is (it follows their base currency and country). */ businesses?: number }
 export interface Bracket { upto: string | null; rate: string }
 export interface TaxTemplate {
   id: string; jurisdiction_id: string; tax_type: TaxType; tax_type_label: string; code: string; name: string; treatment: string | null; method: "percentage" | "brackets" | "fixed";
   rate: string | null; brackets: Bracket[] | null; recoverable: boolean | null; effective_from: string; effective_to: string | null;
   status: "pending_review" | "approved" | "retired"; review_reference: string | null; source: string | null; notes: string | null; updated_at: string | null;
 }
-export type JurisdictionInput = Omit<Jurisdiction, "id" | "templates">;
+export type JurisdictionInput = Omit<Jurisdiction, "id" | "templates" | "pending" | "businesses">;
 export type TemplateInput = Omit<TaxTemplate, "id" | "tax_type_label" | "updated_at">;
 
 const B = "/admin/tax";

@@ -29,7 +29,7 @@ export default function TaxTemplatesPage() {
   const current = jurisdictions.data?.find((j) => j.id === selected) ?? jurisdictions.data?.[0];
   const term = search.trim().toLowerCase();
   const shown = (jurisdictions.data ?? []).filter((j) => (!term || j.name.toLowerCase().includes(term) || j.code.toLowerCase() === term || j.currency.toLowerCase() === term)
-    && (!onlyPending || j.templates > 0));
+    && (!onlyPending || (j.businesses ?? 0) > 0));
   const templates = useQuery({ queryKey: [...KEY, "templates", current?.id], queryFn: () => taxTemplatesApi.templates(current!.id).then((x) => x.data), enabled: !!current });
   const [editingJurisdiction, setEditingJurisdiction] = useState<Jurisdiction | "new" | null>(null);
   const [editingTemplate, setEditingTemplate] = useState<TaxTemplate | "new" | null>(null);
@@ -44,19 +44,20 @@ export default function TaxTemplatesPage() {
           <div className="grid gap-4 lg:grid-cols-[16rem_1fr]">
             <div className="h-fit space-y-2">
             <Input aria-label="Search countries" placeholder={`Search ${jurisdictions.data!.length} countries`} value={search} onChange={(e) => setSearch(e.target.value)} />
-            <label className="flex items-center gap-2 px-1 text-xs text-muted"><input type="checkbox" className="size-4 accent-(--primary)" checked={onlyPending} onChange={(e) => setOnlyPending(e.target.checked)} /> Only countries with templates</label>
+            <label className="flex items-center gap-2 px-1 text-xs text-muted"><input type="checkbox" className="size-4 accent-(--primary)" checked={onlyPending} onChange={(e) => setOnlyPending(e.target.checked)} /> Only countries businesses use</label>
             <ul className="max-h-[70vh] divide-y divide-border overflow-y-auto rounded-xl border border-border bg-card">
               {shown.length === 0 && <li className="px-4 py-3 text-sm text-muted">No country matches.</li>}
               {shown.map((j) => (
                 <li key={j.id}><button type="button" onClick={() => setSelected(j.id)} className={`flex w-full items-center justify-between gap-2 px-4 py-3 text-left hover:bg-surface ${j.id === current.id ? "bg-surface" : ""}`}>
                   <span className="min-w-0"><span className="block text-sm font-medium">{j.name} <span className="text-muted">({j.code})</span></span>
-                    <span className="block text-xs text-muted">{j.currency} · {j.templates} templates{j.is_active ? "" : " · inactive"}</span></span>
+                    <span className="block text-xs text-muted">{j.currency} · {j.templates} templates{j.pending ? ` (${j.pending} to review)` : ""}{j.is_active ? "" : " · inactive"}</span></span>
+                  {!!j.businesses && <Badge tone={j.pending ? "amber" : "green"}>{j.businesses} {j.businesses === 1 ? "business" : "businesses"}</Badge>}
                 </button></li>))}
             </ul>
             </div>
             <section className="rounded-xl border border-border bg-card">
               <header className="flex flex-wrap items-start justify-between gap-3 px-5 pt-4 pb-3">
-                <div><h2 className="pesaa-card-title">{current.name}</h2><p className="text-xs text-muted">{current.authority ?? "No authority recorded"} · {current.currency}</p></div>
+                <div><h2 className="pesaa-card-title">{current.name}</h2><p className="text-xs text-muted">{current.authority ?? "No authority recorded"} · {current.currency} · {current.businesses ?? 0} {current.businesses === 1 ? "business uses" : "businesses use"} it</p></div>
                 <div className="flex gap-2">
                   <Button variant="secondary" size="sm" onClick={() => setEditingJurisdiction(current)}>Edit jurisdiction</Button>
                   <Button size="sm" onClick={() => setEditingTemplate("new")}><Plus size={14} aria-hidden />Add template</Button>

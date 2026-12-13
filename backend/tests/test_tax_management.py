@@ -348,3 +348,41 @@ async def test_switched_off_tax_management_stays_readable_but_takes_no_changes(d
             assert (await c.post(f"{API}/tax/periods/common", json={"tax_types": ["vat"], "frequency": "monthly", "year": 2032})).status_code == 201
     finally:
         app.dependency_overrides.clear()
+
+
+@pytest.mark.db
+async def test_tax_country_follows_the_business_currency_and_country(db, monkeypatch):
+    """Dynamic: a new base currency used by one country moves the tax country and adds its statutory codes pending review;
+    a shared currency decides nothing until the business's country says which; codes already there are kept."""
+    from app.modules.tax.models import TaxCode, TaxJurisdiction, TaxProfile, TaxRuleTemplate
+    from app.modules.tenants.schemas.tenant import TenantUpdate
+    from app.modules.tenants.service.tenant import update_tenant
+    tenant, *_ = await _till(db, monkeypatch)
+    one = TaxJurisdiction(code="ZQ", name="Testland", currency="ZQQ", authority="Testland Revenue")
+    a = TaxJurisdiction(code="ZA1", name="Shareland A", currency="ZQR")
+    b = TaxJurisdiction(code="ZB1", name="Shareland B", currency="ZQR")
+    db.add_all([one, a, b])
+    await db.flush()
+    db.add(TaxRuleTemplate(jurisdiction_id=one.id, tax_type="withholding", code="ZQ-WHT", name="Testland withholding", method="percentage",
+                           rate=Decimal("12"), effective_from=date(2020, 1, 1), status="pending_review"))
+    await db.flush()
+    profile = await rules.ensure_setup(db, tenant.id)
+    before = (await db.execute(select(func.count()).select_from(TaxCode).where(TaxCode.tenant_id == tenant.id))).scalar_one()
+
+    tenant.currency = "ZQQ"  # what change_base_currency stores
+    assert await rules.follow_business(db, tenant) == "ZQ"
+    assert profile.jurisdiction_code == "ZQ"
+    added = (await db.execute(select(TaxCode).where(TaxCode.tenant_id == tenant.id, TaxCode.code == "ZQ-WHT"))).scalar_one()
+    versions = (await db.execute(select(TaxRuleVersion).where(TaxRuleVersion.tax_code_id == added.id))).scalars().all()
+    assert [v.status for v in versions] == ["pending_review"]  # calculates nothing until approved
+    assert (await db.execute(select(func.count()).select_from(TaxCode).where(TaxCode.tenant_id == tenant.id))).scalar_one() == before + 1
+    assert await rules.follow_business(db, tenant) is None  # idempotent
+
+    tenant.currency = "ZQR"  # shared by two countries: no guess
+    assert await rules.follow_business(db, tenant) is None and profile.jurisdiction_code == "ZQ"
+    await db.commit()
+
+    # The business's country decides (through the same update the dashboard and Super Admin use).
+    await update_tenant(db, tenant.id, TenantUpdate(country="Shareland B"))
+    refreshed = (await db.execute(select(TaxProfile).where(TaxProfile.tenant_id == tenant.id).execution_options(populate_existing=True))).scalar_one()
+    assert refreshed.jurisdiction_code == "ZB1"

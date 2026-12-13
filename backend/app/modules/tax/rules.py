@@ -49,7 +49,7 @@ async def ensure_setup(db: AsyncSession, tenant_id: uuid.UUID) -> TaxProfile:
     tenant = await db.get(Tenant, tenant_id)
     if tenant is None:
         raise NotFoundError("Business not found")
-    profile = TaxProfile(tenant_id=tenant_id, legal_name=tenant.name, jurisdiction_code="RW", settings={})
+    profile = TaxProfile(tenant_id=tenant_id, legal_name=tenant.name, jurisdiction_code=await jurisdiction_for(db, tenant) or "RW", settings={})
     db.add(profile)
     # The VAT rate in use today: the business's old VAT setting, else the 18% the engine has always used.
     config = (await db.execute(select(TaxConfig).where(TaxConfig.tenant_id == tenant_id, TaxConfig.tax_type == "vat"))).scalar_one_or_none()
@@ -76,6 +76,44 @@ async def ensure_setup(db: AsyncSession, tenant_id: uuid.UUID) -> TaxProfile:
             await _copy_template(db, tenant_id, t, None)
     await db.flush()
     return profile
+
+
+async def jurisdiction_for(db: AsyncSession, tenant) -> str | None:
+    """The tax country a business points to: its country when set (name or code), else its base currency when only one
+    country uses it (KES → Kenya). A shared currency (EUR, XOF, USD…) without a country decides nothing."""
+    rows = (await db.execute(select(TaxJurisdiction.code, TaxJurisdiction.name, TaxJurisdiction.currency)
+                             .where(TaxJurisdiction.is_active.is_(True)))).all()
+    country = (getattr(tenant, "country", None) or "").strip().lower()
+    if country:
+        for code, name, _ in rows:
+            if country in (code.lower(), name.lower()):
+                return code
+    same = [code for code, _, currency in rows if currency == (tenant.currency or "").upper()]
+    return same[0] if len(same) == 1 else None
+
+
+async def follow_business(db: AsyncSession, tenant, actor_user_id: uuid.UUID | None = None) -> str | None:
+    """After the business's base currency or country changes, its tax profile follows when they clearly point to one country:
+    that country's templates are offered, and its statutory codes are added pending review (they calculate nothing until
+    approved). Codes the business already has are never changed. Returns the new country code, or None when nothing changed."""
+    profile = (await db.execute(select(TaxProfile).where(TaxProfile.tenant_id == tenant.id))).scalar_one_or_none()
+    if profile is None:
+        return None  # set up later, from the business as it is then
+    code = await jurisdiction_for(db, tenant)
+    if code is None or code == profile.jurisdiction_code:
+        return None
+    old, profile.jurisdiction_code = profile.jurisdiction_code, code
+    jurisdiction = (await db.execute(select(TaxJurisdiction).where(TaxJurisdiction.code == code))).scalar_one()
+    for t in (await db.execute(select(TaxRuleTemplate).where(TaxRuleTemplate.jurisdiction_id == jurisdiction.id,
+                                                              TaxRuleTemplate.tax_type != "vat", TaxRuleTemplate.status != "retired"))).scalars():
+        await _copy_template(db, tenant.id, t, actor_user_id)
+    from app.modules.audit.service import record_audit
+    await record_audit(db, tenant_id=tenant.id, actor_user_id=actor_user_id, actor_name=None, action="tax.profile.country",
+                       entity_type="tax_profile", entity_id=str(profile.id),
+                       summary=f"Tax country changed from {old} to {code} with the business's currency/country",
+                       changes={"jurisdiction_code": [old, code]})
+    await db.flush()
+    return code
 
 
 async def _copy_template(db: AsyncSession, tenant_id: uuid.UUID, t: TaxRuleTemplate, user_id: uuid.UUID | None) -> TaxCode:

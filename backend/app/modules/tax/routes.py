@@ -633,10 +633,35 @@ def _template_dict(t: TaxRuleTemplate) -> dict:
 
 @admin_router.get("/jurisdictions")
 async def admin_jurisdictions(db: DbSession):
-    rows = (await db.execute(select(TaxJurisdiction).order_by(TaxJurisdiction.code))).scalars().all()
+    rows = (await db.execute(select(TaxJurisdiction).order_by(TaxJurisdiction.name))).scalars().all()
     counts = dict((await db.execute(select(TaxRuleTemplate.jurisdiction_id, func.count()).group_by(TaxRuleTemplate.jurisdiction_id))).all())
-    return _ok([{"id": j.id, "code": j.code, "name": j.name, "currency": j.currency, "authority": j.authority, "is_active": j.is_active,
-                 "notes": j.notes, "templates": counts.get(j.id, 0)} for j in rows])
+    pending = dict((await db.execute(select(TaxRuleTemplate.jurisdiction_id, func.count()).where(TaxRuleTemplate.status == "pending_review")
+                                     .group_by(TaxRuleTemplate.jurisdiction_id))).all())
+    businesses = await _businesses_by_country(db, rows)
+    out = [{"id": j.id, "code": j.code, "name": j.name, "currency": j.currency, "authority": j.authority, "is_active": j.is_active,
+            "notes": j.notes, "templates": counts.get(j.id, 0), "pending": pending.get(j.id, 0), "businesses": businesses.get(j.code, 0)} for j in rows]
+    # Countries businesses use first (most first), then the rest by name: what to review first is at the top.
+    return _ok(sorted(out, key=lambda r: (-r["businesses"], r["name"])))
+
+
+async def _businesses_by_country(db, jurisdictions) -> dict[str, int]:
+    """Live: each active business's tax country, its tax profile when it has one, else what its currency and country point to
+    (the same rule Tax Management uses when it is set up or the currency changes)."""
+    from collections import Counter
+
+    from app.modules.tenants.models.tenant import Tenant
+    tenants = (await db.execute(select(Tenant.id, Tenant.currency, Tenant.country, TaxProfile.jurisdiction_code)
+                                .outerjoin(TaxProfile, TaxProfile.tenant_id == Tenant.id)
+                                .where(Tenant.archived_at.is_(None)))).all()
+    active = [j for j in jurisdictions if j.is_active]
+    by_name = {j.name.lower(): j.code for j in active} | {j.code.lower(): j.code for j in active}
+    by_currency = Counter(j.currency for j in active)
+    single = {j.currency: j.code for j in active if by_currency[j.currency] == 1}
+    tally: Counter[str] = Counter()
+    for _, currency, country, code in tenants:
+        code = code or by_name.get((country or "").strip().lower()) or single.get((currency or "").upper()) or "RW"
+        tally[code] += 1
+    return dict(tally)
 
 
 @admin_router.post("/jurisdictions")
