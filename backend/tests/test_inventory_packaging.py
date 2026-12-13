@@ -120,8 +120,11 @@ async def test_package_prices_are_exact_and_a_package_without_a_price_sells_as_i
     await buy_cartons(db, s, cartons=10)
     wholesale = await sell(db, s, cartons=2, channel="wholesale")
     assert (wholesale.items[0].package_price, wholesale.items[0].line_total) == (5400, 10800)
-    with pytest.raises(ValidationError, match="wholesale minimum is 2 Carton"):
-        await sell(db, s, cartons=1, channel="wholesale")
+    # Below the wholesale minimum the carton sells at its retail price (unit_price.resolve_unit_price, rule a → b), never refused.
+    below = await orders.create_order(db, s.t.id, s.owner.id, OrderCreate(status="Completed", amount_paid=5700, payment_method="cash", sales_channel="wholesale",
+        items=[OrderItemCreate(product_id=s.foil.id, product_name="Foil", unit_price=1, quantity=1, packaging_id=s.carton["id"], package_quantity=1)]),
+        active_branch_id=s.branch.id)
+    assert (below.items[0].package_price, below.items[0].line_total) == (5700, 5700)
     # A pack of 3 with no price of its own: 3 × the piece price. A price with an odd unit share still totals exactly.
     listed = await packaging.create(db, s.t.id, s.owner, s.foil.id, {"name": "Pack of 3", "units_per_package": 3})
     pack = next(p for p in listed["packages"] if p["name"] == "Pack of 3")

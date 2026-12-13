@@ -1,4 +1,5 @@
 "use client";
+import { lineQuantity } from "@/lib/quantity";
 import { useState } from "react";
 import { Eye } from "lucide-react";
 import { useAppConfig } from "@/lib/appConfig";
@@ -46,7 +47,7 @@ export function PendingSales() {
               <td className="px-4 py-3 font-semibold">{o.order_number}<span className="block text-xs font-normal text-muted">{fmtDateTime(o.ordered_at)}</span></td>
               <td className="px-4 py-3">{o.salesperson_name ?? "—"}</td>
               <td className="px-4 py-3">{o.customer?.name ?? <span className="text-muted">Walk-in</span>}</td>
-              <td className="max-w-[260px] px-4 py-3 text-xs text-muted">{o.items.map((i) => `${i.product_name} × ${i.quantity}`).join(", ")}</td>
+              <td className="max-w-[260px] px-4 py-3 text-xs text-muted">{o.items.map((i) => `${i.product_name} × ${lineQuantity(i, i.unit)}`).join(", ")}</td>
               <td className="px-4 py-3 text-right font-semibold tabular-nums">{money(o.total)}</td>
               <td className="px-4 py-3 text-xs">{o.held_reason === "policy" ? "Every sale is approved first" : "Credit above the limit"}</td>
               <td className="px-4 py-3"><div className="flex flex-wrap justify-end gap-1.5">

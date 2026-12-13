@@ -148,9 +148,11 @@ def build_receipt(order, tenant, paper: str = "80mm", cashier: str | None = None
             name += " (" + ", ".join(title_case(str(v)) for v in item.variant_attributes.values() if v) + ")"
         if item.discount:
             name += f" · discount -{plain(item.discount)}"
-        qty = Decimal(str(item.quantity)).normalize()
-        line = Decimal(str(item.unit_price)) * Decimal(str(item.quantity)) - Decimal(str(item.discount or 0))
-        numbers = [cell(f"{qty:f}", "right"), cell(plain(item.unit_price), "right"), cell(plain(line), "rightbold")]
+        from app.modules.sales.service.invoice_pdf import sold_as
+        qty_text, price = sold_as(item)  # a package line: "1 Bundle (30)" at the bundle's price
+        line = Decimal(str(item.line_total)) if item.line_total is not None else \
+            Decimal(str(item.unit_price)) * Decimal(str(item.quantity)) - Decimal(str(item.discount or 0))
+        numbers = [cell(qty_text, "right"), cell(plain(price), "right"), cell(plain(line), "rightbold")]
         if narrow:  # 58mm: the name gets the full width on its own line, the figures go on the line below it
             rows += [[cell(str(number), "body"), cell(name, "bold"), "", "", ""], ["", "", *numbers]]
         else:

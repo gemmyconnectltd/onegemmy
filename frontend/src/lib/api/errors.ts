@@ -10,6 +10,8 @@ export interface ApiError {
   status: number;
   detail: string;
   kind: ApiErrorKind;
+  /** Extra data the server sent with the error (e.g. the corrected cart of a 409 "prices changed"). */
+  errors?: unknown;
 }
 
 /** Ordinary reads and writes. */

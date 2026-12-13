@@ -417,7 +417,7 @@ function SingleForm({ initial, onClose, onSubmit, color, stockNote, minStockLabe
                 {realUnits.filter((u) => u.id !== form.unit_id).map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}
               </Select>
             </Field>
-            <Field label={`${packName || "Base units"} per package`} hint={form.packUnitId ? `How many ${baseName} are in one ${packName}` : "Choose a package unit first"}>
+            <Field label={`${baseName || "Base units"} per package`} hint={form.packUnitId ? `How many ${baseName} are in one ${packName}` : "Choose a package unit first"}>
               <Input type="number" min="0" step="any" value={form.unitsPerPack} disabled={!form.packUnitId} onChange={(e) => set("unitsPerPack", e.target.value)} placeholder="e.g. 60" className="font-mono" aria-label="Units per package" />
             </Field>
             <Field label="Default selling unit" hint="What the till starts with">

@@ -74,8 +74,9 @@ async def _lines(db, tenant_id: uuid.UUID, data: PriceIn) -> list[engine.Line]:
         product = products.get(variant.product_id if variant else item.product_id)
         if (item.product_id or item.variant_id) and product is None:
             raise ValidationError("A product in the cart was not found in this business")
-        cost = engine.D(variant.cost if variant is not None else product.cost) if product is not None else None
-        unit_cost = engine.D(variant.cost if variant is not None else product.cost) if product is not None else engine.D(0)
+        size = engine.D(item.units_per_package) if item.units_per_package else engine.D(1)
+        cost = engine.D(variant.cost if variant is not None else product.cost) * size if product is not None else None
+        unit_cost = engine.D(variant.cost if variant is not None else product.cost) * size if product is not None else engine.D(0)
         if data.channel == "pos" and engine.D(item.unit_price) < unit_cost:
             raise ValidationError("The selling price cannot be below unit cost")
         lines.append(engine.Line(str(index), engine.D(item.unit_price), engine.D(item.quantity), product_id=str(product.id) if product else None,

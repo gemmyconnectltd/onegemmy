@@ -33,14 +33,18 @@ import type { ApiProduct } from "@/lib/api";
 import { usePageTitle } from "@/lib/pageTitles";
 import { askConfirm } from "@/lib/feedback";
 import { useWholesaleEnabled } from "@/lib/wholesale";
+import { currencyPlaces, linesTotal, priceLines, rulePrice, type PriceSource } from "@/lib/pricing";
+import { isApiError } from "@/lib/api/errors";
 
 function apiToProduct(p: ApiProduct): Product {
   return {
     id: p.id,
     name: p.name,
     price: p.price,
-    wholesale_price: p.wholesale_price ?? null,
-    wholesale_min_qty: p.wholesale_min_qty ?? null,
+    // The loose (base unit) wholesale price. With a package size the product's own wholesale price is per package (it lives on
+    // that package), so the loose unit has none: never divide it (27,000 a bundle of 30 is not 900 a kg).
+    wholesale_price: Number(p.conversion_factor ?? 1) !== 1 ? null : p.wholesale_price ?? null,
+    wholesale_min_qty: Number(p.conversion_factor ?? 1) !== 1 ? null : p.wholesale_min_qty ?? null,
     cost: p.cost,
     category: p.category?.name ?? "Uncategorized",
     emoji: "📦",
@@ -71,12 +75,25 @@ function apiToProduct(p: ApiProduct): Product {
     })),
   };
 }
+
+/** What the price rule needs to know about a product. */
+function priceSource(p: Product): PriceSource {
+  return {
+    id: p.id, price: Number(p.price), wholesale_price: p.wholesale_price == null ? null : Number(p.wholesale_price),
+    wholesale_min_qty: p.wholesale_min_qty == null ? null : Number(p.wholesale_min_qty),
+    packages: (p.packages ?? []).map((k) => ({ id: k.id, units_per_package: k.units_per_package, retail_price: k.retail_price, wholesale_price: k.wholesale_price, wholesale_min_qty: k.wholesale_min_qty })),
+    variants: (p.variants ?? []).map((v) => ({ id: v.id, price: Number(v.price), wholesale_price: v.wholesale_price == null ? null : Number(v.wholesale_price),
+      wholesale_min_qty: v.wholesale_min_qty == null ? null : Number(v.wholesale_min_qty) })),
+  };
+}
+
 export default function POSPage() {
   usePageTitle("Point of Sale");
-  const { currencySymbol, locale, setLocale, locales, theme, setTheme, vatEnabled: configuredVatEnabled } = useAppConfig();
+  const { currency, currencySymbol, locale, setLocale, locales, theme, setTheme, vatEnabled: configuredVatEnabled } = useAppConfig();
   const vat = useVatRate();
   const vatEnabled = vat.data?.enabled ?? configuredVatEnabled;
   const { data: tenant } = useCurrentTenant();
+  const places = currencyPlaces(currency);  // RWF 0: every price is whole francs
 
   const [category, setCategory] = useState("All");
   const categoryData = useCategories();
@@ -202,28 +219,45 @@ export default function POSPage() {
             (p.packages ?? []).some(pack => (pack.barcode ?? "").toLowerCase() === search.toLowerCase() && search !== "") ||
             (p.variants ?? []).some(variant => ((variant.sku ?? "").toLowerCase().includes(search.toLowerCase()) || (variant.barcode ?? "").toLowerCase().includes(search.toLowerCase()))))
       )
-      // Wholesale: every product stays listed; only the price changes (its wholesale price, else its retail price).
-      .map((p) => channel === "retail" ? p
-        : { ...p, price: Number(p.wholesale_price ?? p.price), variants: p.variants?.map((v) => ({ ...v, price: Number(v.wholesale_price ?? p.wholesale_price ?? v.price) })) }),
-    [products, category, search, channel]
+      // Wholesale: every product stays listed; the card shows the loose price the rule gives at the wholesale minimum (rule d, else e).
+      .map((p) => {
+        if (channel === "retail") return p;
+        const src = priceSource(p);
+        const at = (variantId?: string) => {
+          const v = variantId ? src.variants?.find((x) => x.id === variantId) : undefined;
+          const qty = Math.max(1, Number((v?.wholesale_min_qty ?? src.wholesale_min_qty) ?? 1));
+          return rulePrice({ product_id: p.id, variant_id: variantId ?? null, qty }, src, "wholesale", places) ?? p.price;
+        };
+        return { ...p, price: at(), variants: p.variants?.map((v) => ({ ...v, price: at(v.id) })) };
+      }),
+    [products, category, search, channel, places]
   );
+
+  // ── prices: one rule (lib/pricing.ts) for every line, on every mode, unit and quantity change ───────────────────
+  /** Every product the cart knows: the snapshot taken when each line was added, refreshed by the products on screen. */
+  const sourcesFor = (lines: CartItem[]) => {
+    const map = new Map<string, PriceSource>();
+    for (const line of lines) if (line.product_id && line.source) map.set(line.product_id, line.source);
+    for (const p of products) if (map.has(p.id)) map.set(p.id, priceSource(p));
+    return map;
+  };
+  const reprice = (lines: CartItem[], mode: "retail" | "wholesale" = channel) => priceLines(lines, sourcesFor(lines), mode, places);
 
   // ── sales channel ────────────────────────────────────────────────────────
   const switchChannel = async (next: "retail" | "wholesale") => {
     if (next === channel || saleInFlight.current) return;
     if (cart.length) {
-      // Reprice every line in the new channel; refuse the switch rather than drop or silently re-price anything.
-      const repriced = cart.map((item) => {
-        const p = products.find((x) => x.id === item.product_id);
-        const v = item.variant_id ? p?.variants?.find((x) => x.id === item.variant_id) : undefined;
-        // A product with no wholesale price keeps its retail price.
-        const price = !p ? item.price : next === "retail" ? Number(v ? v.price : p.price) : Number(v?.wholesale_price ?? p.wholesale_price ?? (v ? v.price : p.price));
-        return { item, price };
-      });
-      const ok = await askConfirm({ title: `Switch to ${next === "retail" ? "Retail" : "Wholesale"}?`, confirmLabel: "Switch and reprice",
-        message: `Every item in the cart is repriced at ${next} prices${next === "wholesale" ? " (retail where a product has no wholesale price)" : ""}. Check the new total before charging.` });
-      if (!ok) return;
-      setCart(repriced.map(({ item, price }) => ({ ...item, price: Number(price), discount: 0 })));
+      // Every line is priced again by the rule: a package stays a package (a Bundle of 30 kg is never priced as one kg).
+      const repriced = reprice(cart, next).map((item) => ({ ...item, discount: 0 }));
+      const manual = cart.filter((item) => item.manual_price != null);
+      if (manual.length) {
+        const before = linesTotal(cart, places);
+        const after = linesTotal(repriced, places);
+        const ok = await askConfirm({ title: `Switch to ${next === "retail" ? "Retail" : "Wholesale"}?`, confirmLabel: "Switch and keep typed prices",
+          message: `${manual.map((item) => item.name).join(", ")} ${manual.length === 1 ? "has a price" : "have prices"} typed by hand, kept as typed. Every other line is repriced at ${next} prices. Total ${currencySymbol} ${fmt(before)} → ${currencySymbol} ${fmt(after)}.` });
+        if (!ok) return;
+      }
+      setCart(repriced);
       setCashGiven("");
     }
     setSaleError(null);
@@ -231,14 +265,14 @@ export default function POSPage() {
   };
 
   // ── cart actions ─────────────────────────────────────────────────────────
-  /** The channel's unit price and starting quantity for a product or variant. Wholesale only changes the price: with no
-   *  wholesale price the retail price applies. */
+  /** The rule's price for a loose product or variant and the quantity a new line starts at (the wholesale minimum, where its
+   *  wholesale price applies). */
   const channelPrice = (p: Product, v?: Variant): { price: number; minQty: number } | null => {
-    const retail = { price: Number(v ? (pricesByVariant[v.id]?.original_unit_price ?? v.price) : (pricesByProduct[p.id]?.original_unit_price ?? p.price)), minQty: 1 };
-    if (channel === "retail") return retail;
-    const price = v?.wholesale_price ?? p.wholesale_price;
-    if (price == null) return retail;
-    return { price: Number(price), minQty: Number(v?.wholesale_min_qty ?? p.wholesale_min_qty ?? 1) || 1 };
+    const src = priceSource(p);
+    const min = channel === "wholesale" && (v ? (v.wholesale_price ?? p.wholesale_price) : p.wholesale_price) != null
+      ? Math.max(1, Number((v ? (v.wholesale_min_qty ?? p.wholesale_min_qty) : p.wholesale_min_qty) ?? 1)) : 1;
+    const price = rulePrice({ product_id: p.id, variant_id: v?.id ?? null, qty: min }, src, channel, places);
+    return price == null ? null : { price, minQty: min };
   };
   const notWholesale = (name: string) => setSaleError(`${name} has no wholesale price. Set one on the product, or switch to Retail.`);
 
@@ -248,8 +282,8 @@ export default function POSPage() {
     if (!priced) return notWholesale(p.name);
     setCart((prev) => {
       const existing = prev.find((i) => i.id === p.id);
-      if (existing) return prev.map((i) => i.id === p.id ? { ...i, qty: Math.min(p.stock, i.qty + 1) } : i);
-      return [...prev, { id: p.id, product_id: p.id, variant_id: null, name: p.name, price: priced.price, cost: p.cost, qty: Math.min(p.stock, priced.minQty), emoji: p.emoji, discount: 0, image_url: p.image_url, sku: p.sku, variant_attributes: null, details: [p.brand, p.unit].filter(Boolean).join(" · ") || null }];
+      if (existing) return reprice(prev.map((i) => i.id === p.id ? { ...i, qty: Math.min(p.stock, i.qty + 1) } : i));
+      return [...prev, { id: p.id, product_id: p.id, variant_id: null, name: p.name, price: priced.price, cost: p.cost, qty: Math.min(p.stock, priced.minQty), emoji: p.emoji, discount: 0, image_url: p.image_url, sku: p.sku, variant_attributes: null, details: [p.brand, p.unit].filter(Boolean).join(" · ") || null, source: priceSource(p) }];
     });
     setCashGiven("");
     setBumpId(p.id);
@@ -263,11 +297,11 @@ export default function POSPage() {
     const id = `${p.id}::${v.id}`;
     setCart((prev) => {
       const existing = prev.find((i) => i.id === id);
-      if (existing) return prev.map((i) => i.id === id ? { ...i, qty: Math.min(v.stock, i.qty + 1) } : i);
+      if (existing) return reprice(prev.map((i) => i.id === id ? { ...i, qty: Math.min(v.stock, i.qty + 1) } : i));
       return [...prev, {
         id, product_id: p.id, variant_id: v.id, name: p.name, price: priced.price, cost: v.cost,
         qty: Math.min(v.stock, priced.minQty), emoji: p.emoji, discount: 0, image_url: p.image_url,
-        sku: v.sku ?? p.sku, variant_attributes: v.attributes, details: [p.brand, p.unit].filter(Boolean).join(" · ") || null,
+        sku: v.sku ?? p.sku, variant_attributes: v.attributes, details: [p.brand, p.unit].filter(Boolean).join(" · ") || null, source: priceSource(p),
       }];
     });
     setCashGiven("");
@@ -275,20 +309,19 @@ export default function POSPage() {
     window.setTimeout(() => setBumpId((c) => (c === id ? null : c)), 220);
   };
 
-  /** One package's price on this channel, as the server prices it: its own price, else its base units at the unit price;
-   *  wholesale without a package wholesale price sells the package at its retail price. */
+  /** One package's price by the rule (its wholesale price at its minimum, else its retail price, else its base units at the
+   *  base retail price) and the count a new line starts at. */
   const packagePrice = (productId: string, pack: SellPackage): { price: number; minQty: number } => {
     const raw = products.find((product) => product.id === productId);
-    const unit = Number(pricesByProduct[productId]?.original_unit_price ?? raw?.price ?? 0);
-    const retail = pack.retail_price ?? Math.round(unit * pack.units_per_package * 100) / 100;
-    if (channel === "wholesale" && pack.wholesale_price != null) return { price: pack.wholesale_price, minQty: Math.max(1, Math.ceil(pack.wholesale_min_qty ?? 1)) };
-    return { price: retail, minQty: channel === "wholesale" ? Math.max(1, Math.ceil(pack.wholesale_min_qty ?? 1)) : 1 };
+    const minQty = channel === "wholesale" && pack.wholesale_price != null ? Math.max(1, Math.ceil(pack.wholesale_min_qty ?? 1)) : 1;
+    const price = raw ? rulePrice({ product_id: productId, packaging_id: pack.id, qty: minQty }, priceSource(raw), channel, places) : null;
+    return { price: price ?? pack.retail_price ?? 0, minQty };
   };
   const packageLine = (p: Product, pack: SellPackage, qty: number): CartItem => ({
     id: `${p.id}::pkg::${pack.id}`, product_id: p.id, variant_id: null, name: p.name, price: packagePrice(p.id, pack).price,
     cost: (p.cost ?? 0) * pack.units_per_package, qty, emoji: p.emoji, discount: 0, image_url: p.image_url, sku: p.sku, variant_attributes: null,
     details: [p.brand, `${pack.name} of ${pack.units_per_package}${p.unit ? ` ${p.unit}` : ""}`].filter(Boolean).join(" · "),
-    packaging_id: pack.id, unit_name: pack.name, units_per_package: pack.units_per_package,
+    packaging_id: pack.id, unit_name: pack.name, units_per_package: pack.units_per_package, source: priceSource(p),
   });
   const addPackageToCart = (p: Product, pack: SellPackage) => {
     const fits = Math.floor(p.stock / pack.units_per_package);
@@ -298,7 +331,7 @@ export default function POSPage() {
     }
     const line = packageLine(p, pack, Math.min(fits, packagePrice(p.id, pack).minQty));
     setCart((prev) => prev.some((i) => i.id === line.id)
-      ? prev.map((i) => i.id === line.id ? { ...i, qty: Math.min(fits, i.qty + 1) } : i)
+      ? reprice(prev.map((i) => i.id === line.id ? { ...i, qty: Math.min(fits, i.qty + 1) } : i))
       : [...prev, line]);
     setCashGiven("");
     setBumpId(line.id);
@@ -321,13 +354,13 @@ export default function POSPage() {
       if (!priced) return notWholesale(product.name);
       next = { id: product.id, product_id: product.id, variant_id: null, name: product.name, price: priced.price, cost: product.cost,
         qty: Math.min(product.stock, Math.max(line.qty, priced.minQty)), emoji: product.emoji, discount: 0, image_url: product.image_url,
-        sku: product.sku, variant_attributes: null, details: [product.brand, product.unit].filter(Boolean).join(" · ") || null };
+        sku: product.sku, variant_attributes: null, details: [product.brand, product.unit].filter(Boolean).join(" · ") || null, source: priceSource(product) };
     }
     setCart((prev) => {
       const without = prev.filter((item) => item.id !== id && item.id !== next.id);
       const at = prev.findIndex((item) => item.id === id);
       without.splice(Math.min(at, without.length), 0, next);
-      return without;
+      return reprice(without);
     });
     setCashGiven(""); setApprovalId(undefined); setReview(null); setSaleError(null);
   };
@@ -338,8 +371,9 @@ export default function POSPage() {
     const product = products.find(product => product.id === line?.product_id);
     const base = line?.variant_id ? product?.variants?.find(variant => variant.id === line.variant_id)?.stock : product?.stock;
     const stock = base != null && line?.units_per_package ? Math.floor(base / line.units_per_package) : base;
+    // The quantity can cross a wholesale minimum: the line is priced again by the rule.
     setCart((prev) =>
-      prev.map((i) => i.id === id ? { ...i, qty: Math.min(stock ?? Infinity, Math.max(0, i.qty + delta)) } : i).filter((i) => i.qty > 0)
+      reprice(prev.map((i) => i.id === id ? { ...i, qty: Math.min(stock ?? Infinity, Math.max(0, i.qty + delta)) } : i).filter((i) => i.qty > 0))
     );
     setCashGiven("");
   };
@@ -354,8 +388,9 @@ export default function POSPage() {
       setSaleError("The price can't be lower than the product's cost.");
       return;
     }
+    const typed = Math.round(price * 10 ** places) / 10 ** places;
     setCart(previous => previous.map(line => line.id === id ? {
-      ...line, price: Math.round(price * 100) / 100,
+      ...line, price: typed, manual_price: typed,
       discount: Math.min(line.discount, Math.round(price * line.qty * 100) / 100),
     } : line));
     setCashGiven("");
@@ -367,10 +402,6 @@ export default function POSPage() {
   const updateDiscount = (id: string, discount: number) => {
     setCart((prev) => prev.map((i) => i.id === id ? { ...i, discount: Math.max(0, discount) } : i));
     setCashGiven("");
-  };
-
-  const updateItemCashReceived = (id: string, value: number) => {
-    setCart((prev) => prev.map((i) => i.id === id ? { ...i, cashReceived: Math.max(0, value) } : i));
   };
 
   const removeItem = (id: string) => {
@@ -427,12 +458,11 @@ export default function POSPage() {
   const [approvalId, setApprovalId] = useState<string>();
   const requestDiscountApproval = useRequestDiscountApproval();
   const manualAvailable = !!discountSettings.data?.enabled && !!discountSettings.data?.manual_pos && hasPermission("discounts:apply");
-  /** Stock, discounts and tax count base units: a package line of 2 cartons of 6 at 5,700 is 12 units at 950. */
-  const baseQty = (i: CartItem) => i.units_per_package
-    ? { unit_price: i.price / i.units_per_package, quantity: i.qty * i.units_per_package }
-    : { unit_price: i.price, quantity: i.qty };
+  /** A line as priced: a package line is its package price × packages (2 Cartons at 11,000), never a divided unit price.
+   *  The server prices discounts the same way and turns packages into base units for stock. */
+  const asSold = (i: CartItem) => ({ unit_price: i.price, quantity: i.qty, ...(i.units_per_package ? { units_per_package: i.units_per_package } : {}) });
   const pricingInput = {
-    items: cart.map(i => ({ product_id: i.product_id ?? null, variant_id: i.variant_id ?? null, ...baseQty(i), discount: manualAvailable ? i.discount : 0 })),
+    items: cart.map(i => ({ product_id: i.product_id ?? null, variant_id: i.variant_id ?? null, ...asSold(i), discount: manualAvailable ? i.discount : 0 })),
     customer_id: customerId, channel: "pos" as const, manual_reason: discountReason || undefined, discount_approval_id: approvalId,
     coupon_codes: discountSettings.data?.enabled && discountSettings.data.coupons && couponCode.trim() ? [couponCode.trim()] : [],
     ...(manualAvailable && Number(manualValue) > 0 ? { manual_discount: { kind: manualKind, value: Number(manualValue), reason: discountReason } } : {}),
@@ -444,7 +474,8 @@ export default function POSPage() {
   const catalogInput = {
     products: products.flatMap<{ product_id: string; variant_id: string | null }>(product => product.has_variants ? (product.variants ?? []).map(variant => ({ product_id: product.id, variant_id: variant.id })) : [{ product_id: product.id, variant_id: null }]),
     customer_id: customerId,
-    ...(cart.length ? { cart: pricingInput } : {}),
+    // Loose lines only: a package line's price is a package price, and taken as the product's unit price the card would show it.
+    ...(cart.some(i => !i.packaging_id) ? { cart: { ...pricingInput, items: pricingInput.items.filter((_, index) => !cart[index].packaging_id) } } : {}),
   };
   const catalogPricing = useCatalogPrices(catalogInput, !!discountSettings.data?.enabled && catalogInput.products.length > 0, pricingContext);
   const catalogExpired = usePricingExpiry(catalogPricing.data?.valid_until, catalogPricing.refetch);
@@ -475,14 +506,13 @@ export default function POSPage() {
   // ── totals ───────────────────────────────────────────────────────────────
   const subtotal = livePricing ? Number(livePricing.subtotal) : cart.reduce((sum, item) => sum + Math.round(item.price * item.qty * 100), 0) / 100;
   const discount = livePricing ? Number(livePricing.total_discount) : manualAvailable ? cart.reduce((sum, item) => sum + item.discount, 0) : 0;
-  const itemsCashReceivedSum = cart.reduce((s, i) => s + (i.cashReceived || 0), 0);
   const gross = subtotal - discount;
   // The server sends the VAT rate as a percentage (18), the sums below use a fraction (0.18).
   const vatRate = vatEnabled ? (vat.data?.rate ?? 0) / 100 : 0;
   const taxable = Math.round(gross / (1 + vatRate) * 100) / 100;
   const tax = livePricing ? Number(livePricing.tax) : vatLines ? Number(vatLines.tax) : Math.round((gross - taxable) * 100) / 100;
   const total = livePricing ? Number(livePricing.total) : vatLines ? Number(vatLines.gross) : gross;
-  const fmt = (v: number) => v.toLocaleString(locale, { minimumFractionDigits: 0, maximumFractionDigits: 2 });
+  const fmt = (v: number) => v.toLocaleString(locale, { minimumFractionDigits: 0, maximumFractionDigits: places });
 
   // ── hold / resume ────────────────────────────────────────────────────────
   const holdSale = () => {
@@ -505,7 +535,9 @@ export default function POSPage() {
         ...(canPickSeller && salespersonId ? { salesperson_id: salespersonId } : {}),
         notes: notes.trim() || null,
         items: cart.map((i, index) => ({ product_id: i.product_id ?? null, variant_id: i.variant_id ?? null, product_name: i.name, sku: i.sku ?? null,
-          ...baseQty(i), discount: pricingInput.items[index].discount })),
+          // Quotations have no package lines yet: a package is quoted as its base units at the package price spread over them.
+          ...(i.units_per_package ? { unit_price: i.price / i.units_per_package, quantity: i.qty * i.units_per_package } : asSold(i)),
+          discount: pricingInput.items[index].discount })),
       });
       // Show the saved quotation at once from the reply, instead of loading it again.
       queryClient.setQueryData(["sales", "quotations", created.data.id], created);
@@ -555,16 +587,6 @@ export default function POSPage() {
       setSaleError("Choose a customer for a partial payment or credit sale.");
       return;
     }
-    if (channel === "wholesale") {
-      const short = cart.find((item) => {
-        const p = products.find((x) => x.id === item.product_id);
-        const v = item.variant_id ? p?.variants?.find((x) => x.id === item.variant_id) : undefined;
-        if ((v?.wholesale_price ?? p?.wholesale_price) == null) return false;  // sold at retail: no minimum
-        const min = Number(v?.wholesale_min_qty ?? p?.wholesale_min_qty ?? 0);
-        return min > 0 && item.qty < min;
-      });
-      if (short) { setReview(null); setSaleError(`${short.name}: the wholesale minimum isn't reached. Add more, or switch to Retail.`); return; }
-    }
     if (checkout.outstanding > 0 && !checkout.dueDate) {
       setReview(null);
       setSaleError("Choose when the balance is due.");
@@ -583,6 +605,8 @@ export default function POSPage() {
         pricing_channel: "pos",
         sales_channel: channel,
         expected_pricing_hash: discountSettings.data?.enabled ? confirmedPricing.current : undefined,
+        // What the cart shows for the lines; the server prices them again with the same rule and refuses a different total.
+        expected_lines_total: linesTotal(cart, places),
         client_order_id: checkoutReference.current,
         ...(discountSettings.data?.enabled ? { coupon_codes: pricingInput.coupon_codes, manual_discount: pricingInput.manual_discount, manual_discount_reason: discountReason || undefined, discount_approval_id: approvalId } : {}),
         customer_id: customerId,
@@ -605,8 +629,9 @@ export default function POSPage() {
           product_name: i.name,
           sku: i.sku ?? null,
           variant_attributes: i.variant_attributes ?? null,
-          ...baseQty(i),
+          ...asSold(i),
           ...(i.packaging_id ? { packaging_id: i.packaging_id, package_quantity: i.qty } : {}),
+          manual_price: i.manual_price != null,
           discount: pricingInput.items[index].discount,
           line_total: i.price * i.qty - pricingInput.items[index].discount,
         })),
@@ -632,6 +657,13 @@ export default function POSPage() {
       setTodayRevenue((r) => r + sale.total);
       clearCart();
     } catch (e: unknown) {
+      // 409 "prices changed": the server's prices win. The cart takes them line by line so the cashier sees and charges the right total.
+      const corrected = isApiError(e) && e.status === 409 ? (e.errors as { lines?: { unit_price: number }[] } | undefined)?.lines : undefined;
+      if (corrected && corrected.length === cart.length) {
+        setCart((prev) => prev.map((line, index) => ({ ...line, price: Number(corrected[index].unit_price) })));
+        setCashGiven("");
+        checkoutReference.current = "";
+      }
       setSaleError(
         (e as { detail?: string })?.detail ??
           "The sale wasn't saved. Check your internet connection and try again."
@@ -651,13 +683,15 @@ export default function POSPage() {
 
   useEffect(() => { holdRef.current = holdSale; });  // F8 always holds the sale as it is now
   const channelBar = !wholesaleOn ? null : (
-    <div className="flex shrink-0 items-center gap-2 border-b border-border px-3 py-2">
+    // Always in view above the lines (sticky); in Wholesale the bar is tinted and says so, so the mode is never missed.
+    <div className={`sticky top-0 z-10 flex shrink-0 flex-col gap-1 border-b px-3 py-2 ${channel === "wholesale" ? "border-accent/30 bg-accent/10" : "border-border bg-card"}`}>
       <div role="radiogroup" aria-label="Sales channel" className="flex flex-1 rounded-lg border border-border bg-surface p-0.5">
         {(["retail", "wholesale"] as const).map((c) => (
           <button key={c} type="button" role="radio" aria-checked={channel === c} onClick={() => void switchChannel(c)}
             className={`flex-1 rounded-md px-3 py-1.5 text-xs font-semibold transition-colors ${channel === c ? "bg-accent text-white" : "text-muted hover:text-foreground"}`}>
             {c === "retail" ? "Retail sale" : "Wholesale sale"}</button>))}
       </div>
+      {channel === "wholesale" && <p className="text-[11px] font-semibold text-accent">Wholesale prices · below a minimum, retail applies</p>}
     </div>
   );
   const containerBar = hasReturnable && (
@@ -707,8 +741,6 @@ export default function POSPage() {
               onHold={holdSale}
               onQuote={hasPermission("orders:create") ? () => void saveQuote() : undefined}
               quoting={createQuotation.isPending}
-              showCashReceived={payment === "cash"}
-              onUpdateCashReceived={updateItemCashReceived}
             /></div></div>
   );
   const paymentPanel = (<>
@@ -746,7 +778,6 @@ export default function POSPage() {
                 onRetryPricing={retryPricing}
                 approvalPending={!!livePricing?.approval_required && livePricing.approval_status !== "approved"}
                 saleError={saleError}
-                itemsCashReceivedSum={itemsCashReceivedSum}
                 onPaymentChange={(m) => { setPayment(m); setCashGiven(""); }}
                 onCashChange={setCashGiven}
                 onDueDateChange={setDueDate}
@@ -763,7 +794,7 @@ export default function POSPage() {
   const checkoutPanel = (
     <fieldset disabled={saving} className="flex h-full min-h-0 min-w-0 flex-1 flex-col [min-inline-size:0]">
           {/* Cart items: take all the space the header and the checkout footer leave, never less than a usable floor, scrolling on their own */}
-          <div className="min-h-[11rem] flex-1 overflow-hidden">{cartPanel}</div>
+          <div className="min-h-[15rem] flex-1 overflow-hidden">{cartPanel}</div>
           {/* Checkout footer: natural height; on a short screen it scrolls itself instead of crushing the cart */}
           <div className="max-h-[58%] shrink-0 overflow-y-auto overscroll-contain border-t border-border bg-card p-3 shadow-[0_-6px_12px_-8px_rgba(0,0,0,0.12)] pb-[max(0.75rem,env(safe-area-inset-bottom))]">{paymentPanel}</div>
     </fieldset>
@@ -875,11 +906,14 @@ export default function POSPage() {
             ))}
           </div>
 
-          {discountSettings.data?.enabled && catalogPricing.isPending && products.length > 0 && <PageLoader variant="compact" />}
+
           {catalogPricing.isError && <p role="status" className="px-4 py-2 text-xs text-muted">Offers couldn&apos;t load right now. Regular prices are shown, and the final price is confirmed at checkout.</p>}
           <div className="flex items-center justify-between gap-2 px-4 py-2"><Button size="sm" variant="secondary" disabled={catalogPage <= 1} onClick={() => { setCatalogPage(page => page - 1); setCategory("All"); }}>Previous</Button><span className="text-xs text-muted">Page {catalogPage} of {Math.max(1, Math.ceil((productData?.total ?? 0) / 40))}</span><Button size="sm" variant="secondary" disabled={catalogPage * 40 >= (productData?.total ?? 0)} onClick={() => { setCatalogPage(page => page + 1); setCategory("All"); }}>Next</Button></div>
-          {/* Product grid */}
-          <div className="flex-1 overflow-y-auto px-4 pt-3 pb-4 min-h-0">
+          {/* Product grid. Offers reload on every cart change: their loader floats over the grid and never moves the cards, so a
+              second quick tap lands on the product the cashier aimed at. */}
+          <div className="relative flex-1 overflow-y-auto px-4 pt-3 pb-4 min-h-0">
+            {discountSettings.data?.enabled && catalogPricing.isPending && products.length > 0 && !loading && (
+              <span role="status" className="pointer-events-none absolute right-4 top-1 z-10 rounded-md bg-card/90 px-2 py-0.5 text-[11px] text-muted shadow-sm">Checking offers…</span>)}
             {loading ? (
               <PageLoader variant="compact" />
             ) : filtered.length === 0 ? (
@@ -897,8 +931,9 @@ export default function POSPage() {
                     <ProductCard
                       key={p.id}
                       product={p}
-                      pricing={pricesByProduct[p.id]}
-                      variantPricing={pricesByVariant}
+                      // Offers are worked out on retail prices: in Wholesale the card shows the rule's wholesale price alone.
+                      pricing={channel === "retail" ? pricesByProduct[p.id] : undefined}
+                      variantPricing={channel === "retail" ? pricesByVariant : undefined}
                       inCartQty={inCartQty}
                       bumping={bumpId === p.id}
                       expanded={expanded.has(p.id)}

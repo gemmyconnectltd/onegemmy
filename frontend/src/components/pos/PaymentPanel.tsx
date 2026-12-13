@@ -71,7 +71,6 @@ interface PaymentPanelProps {
   approvalPending?: boolean;
   saleError?: string | null;
   /** Sum of cash recorded per cart line, when itemizing instead of one lump sum. */
-  itemsCashReceivedSum?: number;
   notes?: string;
   onNotesChange?: (v: string) => void;
   onPaymentChange: (m: PaymentMethod) => void;
@@ -82,7 +81,7 @@ interface PaymentPanelProps {
 
 export function PaymentPanel({
   payment, cashGiven, subtotal, discount, discountBreakdown, tax, total, cartCount, hasCustomer, customerName, customerId, customers = [], onCustomerChange, dueDate, vatEnabled, vatRate, vatMode = "inclusive", vatBreakdown, currencySymbol, fmt,
-  saving, pricingPending, checkoutBlocked, blockedReason, onRetryPricing, approvalPending, saleError, itemsCashReceivedSum, notes, onNotesChange, onPaymentChange, onCashChange, onDueDateChange, onCharge,
+  saving, pricingPending, checkoutBlocked, blockedReason, onRetryPricing, approvalPending, saleError, notes, onNotesChange, onPaymentChange, onCashChange, onDueDateChange, onCharge,
 }: PaymentPanelProps) {
   const can = useCan();
   const canCredit = can("credit", "create");
@@ -302,7 +301,6 @@ export function PaymentPanel({
               {(tab === "cash" || arr === "partial") && (
                 <div className="no-scrollbar flex items-center gap-1.5 overflow-x-auto">
                   {(arr === "partial" ? [25, 50, 75].map((pct) => [`${pct}%`, Math.floor(total * pct / 100)] as const) : tab === "cash" ? [["Full", total] as const] : []).filter(([, amt]) => amt > 0).map(([name, amt]) => <button key={name} type="button" aria-pressed={paid === amt && cashGiven !== ""} onClick={() => onCashChange(String(amt))} className={`shrink-0 rounded-md border px-2.5 py-1 text-[11px] font-semibold transition-colors hover:border-accent/50 hover:text-accent ${paid === amt && cashGiven !== "" ? "border-accent bg-accent/10 text-accent" : "border-border bg-card text-foreground/70"}`}>{name} · {currencySymbol} {fmt(amt)}</button>)}
-                  {!!itemsCashReceivedSum && itemsCashReceivedSum > 0 && String(itemsCashReceivedSum) !== cashGiven && <button type="button" onClick={() => onCashChange(String(itemsCashReceivedSum))} className="shrink-0 whitespace-nowrap px-1 text-[10.5px] font-semibold text-accent hover:underline">Itemized {currencySymbol} {fmt(itemsCashReceivedSum)}</button>}
                 </div>
               )}
               {needsRef(tab as PaymentMethod) && (

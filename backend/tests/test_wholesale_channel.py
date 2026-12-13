@@ -47,9 +47,10 @@ async def test_wholesale_only_changes_the_price(db):
     for who in (None, walkin, shop):
         done = await order_service.create_order(db, s.t.id, s.owner.id, sale(eggs, 10, 1, "wholesale", who).model_copy(update={"amount_paid": 40000}), active_branch_id=s.kigali.id)
         assert float(done.items[0].unit_price) == 4000
-    # The minimum quantity still applies to the wholesale price.
-    with pytest.raises(ValidationError, match="wholesale minimum is 10"):
-        await order_service.create_order(db, s.t.id, s.owner.id, sale(eggs, 9, 4000, "wholesale", shop), active_branch_id=s.kigali.id)
+    # The minimum quantity still applies to the wholesale price: below it the line sells at its retail price.
+    below = await order_service.create_order(db, s.t.id, s.owner.id, sale(eggs, 9, 4000, "wholesale", shop).model_copy(update={"amount_paid": 40500}),
+                                             active_branch_id=s.kigali.id)
+    assert float(below.items[0].unit_price) == 4500
     # A product with no wholesale price sells at its retail price.
     done = await order_service.create_order(db, s.t.id, s.owner.id, sale(s.paper, 2, 5000, "wholesale", shop), active_branch_id=s.kigali.id)
     assert float(done.items[0].unit_price) == 5000

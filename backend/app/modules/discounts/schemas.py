@@ -110,6 +110,9 @@ class PriceItem(BaseModel):
     discount: Decimal = Field(
         default=Decimal(0), ge=0
     )  # an amount typed against this line at the till: a manual discount
+    # A line sold by the package is priced as sold (unit_price = one package, quantity = packages); its cost floor is then the
+    # package's base units × the unit cost.
+    units_per_package: Decimal | None = Field(default=None, gt=0)
 
 
 class ManualDiscount(BaseModel):

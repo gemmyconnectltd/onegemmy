@@ -6,7 +6,8 @@ import { Input, Field } from "@/components/ui/Form";
 import { TableWrap } from "@/components/ui/Table";
 import { FinancialError } from "@/components/accounting/FinancialShared";
 import { PurchaseHeader } from "./PurchaseShared";
-import { useConfirmGoodsReceipt } from "@/lib/api/hooks";
+import { useConfirmGoodsReceipt, useMyBranch } from "@/lib/api/hooks";
+import { purchaseQuantity } from "@/lib/quantity";
 import type { PurchaseOrder } from "@/lib/api";
 import { scaled } from "@/lib/purchaseAmounts";
 
@@ -16,6 +17,7 @@ export function ReceivePurchase({order}: {order: PurchaseOrder}) {
   const [dueDate, setDueDate] = useState("");
   const [error, setError] = useState<unknown>(null);
   const mutation = useConfirmGoodsReceipt();
+  const branch = useMyBranch(order.branch_id ?? undefined, { enabled: !!order.branch_id });
   const inFlight = useRef(false), reference = useRef("");
   const eligible = ["Approved", "Sent", "PartiallyReceived"].includes(order.status);
   async function submit(event: React.FormEvent) {
@@ -29,10 +31,10 @@ export function ReceivePurchase({order}: {order: PurchaseOrder}) {
   }
   return <form onSubmit={submit} className="space-y-5"><PurchaseHeader title={`Receive ${order.reference}`} description="Confirm only quantities delivered in this receipt. Stock and supplier liability are posted once." actions={<Button variant="outline" onClick={() => router.push(`/procurement/orders/${order.id}`)}>Back to order</Button>} />
     {!eligible ? <p role="alert">This order cannot receive goods in its current state.</p> : <fieldset disabled={mutation.isPending} className="space-y-4">
-      <p className="text-sm text-muted">Supplier: {order.supplier?.name || "Not specified"} · Receiving branch: {order.branch_id || "Main branch"}. Inventory balances are held across the business.</p>
+      <p className="text-sm text-muted">Supplier: {order.supplier?.name || "Not specified"} · Receiving branch: {branch.data?.name || (order.branch_id ? "Loading…" : "Main branch")}. Inventory balances are held across the business.</p>
       <TableWrap><table className="w-full min-w-[640px] text-left text-sm"><thead><tr>{["Item", "Ordered", "Received", "Remaining", "Receive now"].map(label => <th key={label} className="p-4">{label}</th>)}</tr></thead><tbody className="divide-y divide-border">{order.items.map(item => {
         const received = Number(item.received_quantity || 0), remaining = item.quantity - received;
-        return <tr key={item.id}><td className="p-4">{item.product_name}<span className="block text-xs text-muted">{item.sku}</span></td><td className="p-4">{item.quantity}</td><td className="p-4">{received}</td><td className="p-4">{remaining}</td><td className="p-4"><Input aria-label={`Receive ${item.product_name}`} type="number" min="0" max={remaining} step="0.001" disabled={remaining <= 0} value={quantities[item.id] || ""} placeholder="0" onChange={event => {reference.current = ""; setQuantities(previous => ({...previous, [item.id]: event.target.value}));}} /></td></tr>;
+        return <tr key={item.id}><td className="p-4">{item.product_name}<span className="block text-xs text-muted">{item.sku}</span></td><td className="p-4">{purchaseQuantity(item.quantity, item)}</td><td className="p-4">{purchaseQuantity(received, item)}</td><td className="p-4">{purchaseQuantity(remaining, item)}</td><td className="p-4"><Input aria-label={`Receive ${item.product_name}${item.unit_name ? ` (${item.unit_name})` : ""}`} type="number" min="0" max={remaining} step="0.001" disabled={remaining <= 0} value={quantities[item.id] || ""} placeholder="0" onChange={event => {reference.current = ""; setQuantities(previous => ({...previous, [item.id]: event.target.value}));}} />{item.unit_name && <span className="mt-1 block text-xs text-muted">{item.unit_name}{Number(item.stock_factor ?? 1) !== 1 ? ` of ${Number(item.stock_factor)}` : ""}</span>}</td></tr>;
       })}</tbody></table></TableWrap>
       <div className="max-w-sm"><Field label="Supplier bill due date" hint="Leave blank to use the order’s payment terms. A bill is created for this delivery only."><Input type="date" value={dueDate} onChange={event => {reference.current = ""; setDueDate(event.target.value);}} /></Field></div>
       <FinancialError error={error} /><Button type="submit" disabled={mutation.isPending}>{mutation.isPending ? "Confirming…" : "Confirm receipt & supplier bill"}</Button>

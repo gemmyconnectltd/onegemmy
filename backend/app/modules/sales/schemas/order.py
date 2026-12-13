@@ -22,6 +22,9 @@ class OrderPaymentEntry(BaseModel):
 class OrderCreate(BaseModel):
     manual_discount_reason: str | None = Field(default=None, max_length=500)
     expected_pricing_hash: str | None = Field(default=None, min_length=64, max_length=64)
+    # What the till showed for the lines (each line's price × quantity, before discounts and tax). When sent and the server's own prices
+    # add up differently, the sale is refused (409) with the corrected lines, so a wrong price on screen is never charged.
+    expected_lines_total: float | None = Field(default=None, ge=0, allow_inf_nan=False)
     coupon_codes: list[str] = Field(default_factory=list, max_length=5)
     manual_discount: ManualDiscount | None = None
     discount_approval_id: uuid.UUID | None = None

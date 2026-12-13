@@ -1,7 +1,7 @@
 import uuid
 from datetime import datetime
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, computed_field, model_validator
 
 
 class OrderItemCreate(BaseModel):
@@ -24,6 +24,9 @@ class OrderItemCreate(BaseModel):
     unit_name: str | None = None
     units_per_package: float | None = None
     package_price: float | None = None
+    # A price typed by the cashier (POS). Every other POS line is priced by the server (unit_price.resolve_unit_price) and the
+    # unit_price sent is ignored; a manual price still meets the cost floor and the price-override rule.
+    manual_price: bool = False
 
     @model_validator(mode="after")
     def compute_line_total(self):
@@ -65,3 +68,9 @@ class OrderItemRead(BaseModel):
     package_quantity: float | None = None
     package_price: float | None = None
     created_at: datetime | None = None
+
+    @computed_field
+    @property
+    def base_qty(self) -> float:
+        """The quantity in the product's base unit (stock, cost, returns). Same as quantity; named for readers of package lines."""
+        return self.quantity

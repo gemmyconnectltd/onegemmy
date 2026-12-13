@@ -158,6 +158,16 @@ def _qty(q: float) -> str:
     return f"{q:g}"
 
 
+def sold_as(item) -> tuple[str, float]:
+    """A line's quantity and unit price as sold: a package line reads "1 Bundle (30)" at the bundle's price, never 30 at a price
+    divided by 30 (stock keeps the base quantity). Any other line is its quantity at its unit price."""
+    if getattr(item, "packaging_id", None) and getattr(item, "package_quantity", None) is not None and getattr(item, "package_price", None) is not None:
+        size = getattr(item, "units_per_package", None)
+        name = getattr(item, "unit_name", None) or "Package"
+        return f"{float(item.package_quantity):g} {name}" + (f" ({float(size):g})" if size else ""), float(item.package_price)
+    return _qty(item.quantity), float(item.unit_price)
+
+
 TREATMENT_LABELS = {"standard": "Standard", "zero_rated": "Zero-rated", "exempt": "Exempt", "out_of_scope": "Out of scope"}
 INK = colors.HexColor("#1f2937")
 SOFT = colors.HexColor("#9ca3af")
@@ -355,10 +365,11 @@ def _items_table(items, s: dict, m, tenant: Tenant, units: dict | None = None, s
         variant = _variant_text(getattr(item, "variant_attributes", None)) if show_variants else ""
         if variant:
             desc.append([Paragraph(esc(variant), s["td_sku"])])
-        row = [Paragraph(str(n), s["td_c"]), _box(desc, [widths[1] - 8]), Paragraph(_qty(item.quantity), s["td_r"])]
+        qty_text, price = sold_as(item)
+        row = [Paragraph(str(n), s["td_c"]), _box(desc, [widths[1] - 8]), Paragraph(esc(qty_text), s["td_r"])]
         if show_unit:
             row.append(Paragraph(esc(unit_of(item)), s["td"]))
-        row.append(Paragraph(m(item.unit_price), s["td_r"]))
+        row.append(Paragraph(m(price), s["td_r"]))
         if show_disc:
             row.append(Paragraph(m(item.discount) if item.discount else "—", s["td_rm"]))
         if show_tax:

@@ -51,6 +51,17 @@ async def count_all(db: AsyncSession) -> int:
     return await TenantRepository(db).count_all()
 
 
+async def follow_country_timezone(db: AsyncSession, tenant) -> None:
+    """A business that never chose a time zone ("UTC", the default) takes its country's, so its sale times read on its own clock."""
+    if (tenant.timezone or "UTC") != "UTC":
+        return
+    from app.core.country_timezones import timezone_for_country
+    from app.modules.tax.rules import jurisdiction_for
+    zone = timezone_for_country(await jurisdiction_for(db, tenant))
+    if zone:
+        tenant.timezone = zone
+
+
 async def update_tenant(db: AsyncSession, tenant_id: uuid.UUID, data: TenantUpdate) -> TenantRead:
     tenant = await TenantRepository(db).get(tenant_id)
     if tenant is None:
@@ -99,6 +110,7 @@ async def update_tenant(db: AsyncSession, tenant_id: uuid.UUID, data: TenantUpda
         # Tax Management follows the business: a new currency or country moves its tax country (and the templates offered).
         from app.modules.tax.rules import follow_business
         await follow_business(db, tenant)
+        await follow_country_timezone(db, tenant)
     await db.commit()
     log.info("tenants.update.success", extra={"_extra_fields": {"tenant_id": str(tenant_id)}})
     return TenantRead.model_validate(tenant)

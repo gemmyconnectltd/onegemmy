@@ -1,4 +1,5 @@
 "use client";
+import { purchaseQuantity } from "@/lib/quantity";
 import { useState } from "react";
 import Link from "next/link";
 import { procurementApi } from "@/lib/api/procurement";
@@ -50,7 +51,7 @@ export function PurchaseDetails({id}: {id: string}) {
     </section>
     <section className="space-y-3"><h2 className="pesaa-card-title">Ordered items</h2><TableWrap><table className="w-full min-w-[800px] text-left text-sm"><thead><tr>{["Product", "SKU", "Ordered", "Received", "Remaining", "Unit cost", "Line total"].map(label => <th key={label} className="p-4">{label}</th>)}</tr></thead><tbody className="divide-y divide-border">{order.items.map(item => {
       const received = Number(item.received_quantity ?? (order.status === "Received" ? item.quantity : 0));
-      return <tr key={item.id}><td className="p-4">{item.product_name}{item.variant_attributes && <span className="block text-xs text-muted">{Object.values(item.variant_attributes).join(" / ")}</span>}</td><td className="p-4 text-muted">{item.sku || "—"}</td><td className="p-4">{item.quantity}</td><td className="p-4">{received}</td><td className="p-4">{item.quantity - received}</td><td className="p-4 text-right tabular-nums">{money(item.unit_cost)}</td><td className="p-4 text-right font-semibold tabular-nums">{money(item.line_total)}</td></tr>;
+      return <tr key={item.id}><td className="p-4">{item.product_name}{item.variant_attributes && <span className="block text-xs text-muted">{Object.values(item.variant_attributes).join(" / ")}</span>}</td><td className="p-4 text-muted">{item.sku || "—"}</td><td className="p-4">{purchaseQuantity(item.quantity, item)}</td><td className="p-4">{purchaseQuantity(received, item)}</td><td className="p-4">{purchaseQuantity(item.quantity - received, item)}</td><td className="p-4 text-right tabular-nums">{money(item.unit_cost)}</td><td className="p-4 text-right font-semibold tabular-nums">{money(item.line_total)}</td></tr>;
     })}</tbody></table></TableWrap><p className="text-xs text-muted">Unit costs are inclusive. Inventory changes only for confirmed receipts; branch attribution does not create a separate warehouse balance.</p>
       <dl className="ml-auto w-full max-w-sm space-y-1.5 rounded-xl border border-border bg-card p-4 text-sm">
         <div className="flex justify-between"><dt className="text-muted">Subtotal</dt><dd className="tabular-nums">{money(order.subtotal)}</dd></div>

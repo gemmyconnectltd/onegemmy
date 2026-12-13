@@ -55,7 +55,7 @@ async function httpError(res: Response): Promise<ApiError> {
   const detail = Array.isArray(body.detail)
     ? body.detail.map((e: { msg: string }) => e.msg).join(", ")
     : body.detail || body.message || res.statusText;
-  return { status: res.status, detail: String(detail || `Request failed (${res.status})`), kind: "http" };
+  return { status: res.status, detail: String(detail || `Request failed (${res.status})`), kind: "http", ...(body.errors != null ? { errors: body.errors } : {}) };
 }
 
 export function clearApiCache() {

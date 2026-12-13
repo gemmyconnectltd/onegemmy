@@ -204,10 +204,11 @@ def _lines(order, brand, ink, m, inclusive) -> list:
         extra = " · ".join(x for x in (i.sku, base._variant_text(getattr(i, "variant_attributes", None))) if x)
         if extra:
             desc.append([Paragraph(esc(extra), _ps(6.8, color=MUTED))])
-        row = [Paragraph(str(n), _ps(8, color=MUTED, align=1)), _box(desc, [widths[1] - 8]), Paragraph(base._qty(i.quantity), _ps(8.5, align=2))]
+        qty_text, price = base.sold_as(i)
+        row = [Paragraph(str(n), _ps(8, color=MUTED, align=1)), _box(desc, [widths[1] - 8]), Paragraph(esc(qty_text), _ps(8.5, align=2))]
         if show_unit:
             row.append(Paragraph(esc(getattr(i, "unit", None) or ""), _ps(8, color=MUTED)))
-        row.append(Paragraph(m(i.unit_price), _ps(8.5, align=2)))
+        row.append(Paragraph(m(price), _ps(8.5, align=2)))
         if show_disc:
             row.append(Paragraph(m(i.discount) if i.discount else "—", _ps(8.5, color=MUTED, align=2)))
         if show_vat:

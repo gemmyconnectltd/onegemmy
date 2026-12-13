@@ -26,6 +26,16 @@ class ConflictError(AppError):
     detail = "Resource already exists"
 
 
+class PriceChangedError(ConflictError):
+    """The till's prices differ from the server's: refused with the corrected lines (in `errors`) for the till to show."""
+
+    detail = "The prices changed"
+
+    def __init__(self, detail: str | None = None, errors=None):
+        super().__init__(detail)
+        self.errors = errors
+
+
 class UnauthorizedError(AppError):
     status_code = status.HTTP_401_UNAUTHORIZED
     detail = "Not authenticated"
@@ -63,7 +73,7 @@ async def app_error_handler(request: Request, exc: AppError) -> JSONResponse:
             "method": request.method,
         }},
     )
-    return error_response(message=exc.detail, status_code=exc.status_code)
+    return error_response(message=exc.detail, status_code=exc.status_code, errors=getattr(exc, "errors", None))
 
 
 async def unhandled_exception_handler(request: Request, exc: Exception) -> JSONResponse:

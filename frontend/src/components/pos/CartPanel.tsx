@@ -4,7 +4,7 @@ import { useAuth } from "@/lib/auth";
 import { VAT_LABELS, type TaxPreviewLine } from "@/lib/api/sales";
 import { Pencil } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import { Check, ChevronDown, FileText, Minus, Pause, Plus, ShoppingCart, Trash2, UserRound, Wallet } from "lucide-react";
+import { Check, ChevronDown, FileText, Minus, Pause, Plus, ShoppingCart, Trash2, UserRound } from "lucide-react";
 
 import { Drawer } from "@/components/ui/Drawer";
 import { QtyInput } from "./QtyInput";
@@ -50,14 +50,12 @@ interface CartPanelProps {
   onQuote?: () => void;
   quoting?: boolean;
   /** Show a per-line "Received" input so cash can be recorded item-by-item. */
-  showCashReceived?: boolean;
-  onUpdateCashReceived?: (id: string, value: number) => void;
 }
 
 export function CartPanel({
   cart, customers, customerId, customerName, notes, currencySymbol, fmt,
   onCustomerChange, saleAt, onSaleAtChange, team = [], salespersonId = "", onSalespersonChange, onNotesChange, onUpdateQty, onRemoveItem, onClear, onHold, onQuote, quoting = false,
-  showCashReceived, onUpdateCashReceived, onUpdatePrice, onChangeUnit, priceEditingDisabled, linePricing, lineVat,
+  onUpdatePrice, onChangeUnit, priceEditingDisabled, linePricing, lineVat,
 }: CartPanelProps) {
   const totalItems = cart.reduce((s, i) => s + i.qty, 0);
 
@@ -297,18 +295,6 @@ export function CartPanel({
                         <button aria-label={`Remove ${item.name}`} onClick={() => onRemoveItem(item.id)} className="flex h-7 w-7 items-center justify-center rounded-lg text-muted transition-colors hover:bg-red-500/10 hover:text-red-600 focus-visible:outline-2 focus-visible:outline-accent"><Trash2 size={13} /></button>
                       </div>
                     </div>
-                    {showCashReceived && onUpdateCashReceived && (
-                      <label className="mt-1.5 flex w-full items-center gap-2 rounded-lg bg-surface px-2 py-1 focus-within:ring-1 focus-within:ring-accent">
-                        <Wallet size={13} className="shrink-0 text-muted" aria-hidden />
-                        <span className="shrink-0 text-[11px] font-medium text-muted">Cash received</span>
-                        {/* 16px text on phones stops iPhone from zooming the screen when the box is tapped. */}
-                        <span className="ml-auto flex min-w-0 items-center gap-1">
-                          <span className="shrink-0 font-mono text-[11px] text-muted">{currencySymbol}</span>
-                          <input type="number" inputMode="decimal" min={0} value={item.cashReceived || ""} onChange={(e) => onUpdateCashReceived(item.id, Number(e.target.value) || 0)} placeholder="0"
-                            aria-label={`Cash received for ${item.name}`} className="h-7 w-full min-w-0 max-w-28 bg-transparent text-right font-mono text-base tabular-nums text-foreground outline-none sm:text-[12px]" />
-                        </span>
-                      </label>
-                    )}
                   </div>
                 </div>
               );

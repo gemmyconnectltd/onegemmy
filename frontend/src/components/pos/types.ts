@@ -1,3 +1,5 @@
+import type { PriceSource } from "@/lib/pricing";
+
 export type BusinessType = {
   id: string;
   label: string;
@@ -64,9 +66,11 @@ export type CartItem = {
   qty: number;
   emoji: string;
   discount: number;
-  /** Cash recorded as received against this specific line, for cashiers who
-   * collect payment item-by-item rather than one lump sum at the end. */
-  cashReceived?: number;
+  /** A price typed by the cashier. Every other line is priced by the one rule in lib/pricing.ts, again on every mode, unit or
+   *  quantity change; a manual price survives a mode switch only after the cashier confirms it. */
+  manual_price?: number | null;
+  /** The product's prices when the line was added, so the line can be repriced even when the product is off the catalogue page. */
+  source?: PriceSource;
   image_url?: string | null;
   sku?: string | null;
   variant_attributes?: Record<string, string> | null;

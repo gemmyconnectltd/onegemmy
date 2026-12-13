@@ -1,5 +1,6 @@
 "use client";
 
+import { lineQuantity } from "@/lib/quantity";
 import { X } from "lucide-react";
 import type { ApiOrder } from "@/lib/api";
 import { Button } from "@/components/ui/Button";
@@ -61,7 +62,7 @@ export function SaleDetailPanel({ order, branchName, fmt, onClose, onRecordPayme
         <ul className="space-y-2">
           {o.items.map((i) => (
             <li key={i.id} className="flex items-start justify-between gap-3">
-              <span className="min-w-0 break-words">{i.product_name}{i.quantity !== 1 && <span className="text-muted"> × {i.quantity}</span>}</span>
+              <span className="min-w-0 break-words">{i.product_name}{(i.quantity !== 1 || i.packaging_id) && <span className="text-muted"> × {lineQuantity(i, i.unit)}</span>}</span>
               <span className="shrink-0 tabular-nums">{fmt(Number(i.line_total))}</span>
             </li>
           ))}
