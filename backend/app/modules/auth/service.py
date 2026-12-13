@@ -72,9 +72,11 @@ def _build_token_claims(user: User) -> dict:
         "role": user.role,
         "role_id": str(user.role_id) if user.role_id else None,
         "is_superuser": user.is_superuser,
-        "branch_ids": getattr(user, "branch_ids", None),
         "branch_id": str(user.branch_id) if user.branch_id else None,
-        "permissions": _get_permission_names(user),
+        # Identity only, never a list that grows with modules or data (permissions, branch ids): with every permission the
+        # token passed 8 KB and nginx refused the Authorization header (400 before the API, production incident Dec 2026).
+        # The server authorises from the database on every request (core/deps.py); the apps read permissions and branches
+        # from the login/refresh reply and /users/me. tests/test_token_size.py keeps the header under 2 KB.
     }
 
 

@@ -51,7 +51,7 @@ function mapUser(u: ApiTokenUserInfo): User {
     tenantId: u.tenant_id,
     tenantName: u.tenant_name,
     tenantSlug: u.tenant_slug,
-    permissions: u.permissions,
+    permissions: u.permissions ?? [],
   };
 }
 
@@ -90,9 +90,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
     const init = async () => {
       const token = getStoredToken();
+      // A token without a permission list (all new ones) is only a snapshot: refresh to read the person's permissions.
       if (token && !isTokenExpired(token)) {
         const payload = decodeToken(token);
-        if (payload) {
+        if (payload?.permissions) {
           if (!cancelled) setUser(mapUser(payload));
           if (!cancelled) setIsLoading(false);
           return;

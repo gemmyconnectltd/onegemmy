@@ -28,9 +28,17 @@ export function clearApiCache() {
   clearApiQueryCache();
 }
 
+/** An access token issued before permissions left it can exceed the proxy's 8 KB header limit, and every request then fails
+ *  (400 before the API). Such a token is dropped so the refresh token signs the person in again with a small one. */
+const OVERSIZED_TOKEN = 6000;
 export function getStoredToken(): string | null {
   if (typeof window === "undefined") return null;
-  return localStorage.getItem("onegemmy_token");
+  const token = localStorage.getItem("onegemmy_token");
+  if (token && token.length > OVERSIZED_TOKEN) {
+    localStorage.removeItem("onegemmy_token");
+    return null;
+  }
+  return token;
 }
 
 export function setStoredToken(token: string) {

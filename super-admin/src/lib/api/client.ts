@@ -47,9 +47,18 @@ function setStored(key: string, value: string, remember?: boolean) {
   storage.setItem(key, value);
 }
 
+/** An access token issued before permissions left it can exceed the proxy's 8 KB header limit, and every request then fails
+ *  (400 before the API). Such a token is dropped so the refresh token signs the person in again with a small one. */
+const OVERSIZED_TOKEN = 6000;
 export function getStoredToken(): string | null {
   if (typeof window === "undefined") return null;
-  return sessionStorage.getItem("onegemmy_token") ?? localStorage.getItem("onegemmy_token");
+  const token = sessionStorage.getItem("onegemmy_token") ?? localStorage.getItem("onegemmy_token");
+  if (token && token.length > OVERSIZED_TOKEN) {
+    sessionStorage.removeItem("onegemmy_token");
+    localStorage.removeItem("onegemmy_token");
+    return null;
+  }
+  return token;
 }
 
 export function setStoredToken(token: string, remember?: boolean) {
