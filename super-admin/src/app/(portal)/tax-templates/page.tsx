@@ -24,7 +24,12 @@ const rateText = (t: TaxTemplate) => t.method === "brackets" ? `${t.brackets?.le
 export default function TaxTemplatesPage() {
   const jurisdictions = useQuery({ queryKey: [...KEY, "jurisdictions"], queryFn: () => taxTemplatesApi.jurisdictions().then((x) => x.data) });
   const [selected, setSelected] = useState<string | null>(null);
+  const [search, setSearch] = useState("");
+  const [onlyPending, setOnlyPending] = useState(false);
   const current = jurisdictions.data?.find((j) => j.id === selected) ?? jurisdictions.data?.[0];
+  const term = search.trim().toLowerCase();
+  const shown = (jurisdictions.data ?? []).filter((j) => (!term || j.name.toLowerCase().includes(term) || j.code.toLowerCase() === term || j.currency.toLowerCase() === term)
+    && (!onlyPending || j.templates > 0));
   const templates = useQuery({ queryKey: [...KEY, "templates", current?.id], queryFn: () => taxTemplatesApi.templates(current!.id).then((x) => x.data), enabled: !!current });
   const [editingJurisdiction, setEditingJurisdiction] = useState<Jurisdiction | "new" | null>(null);
   const [editingTemplate, setEditingTemplate] = useState<TaxTemplate | "new" | null>(null);
@@ -37,13 +42,18 @@ export default function TaxTemplatesPage() {
       {jurisdictions.isLoading ? <PageLoader variant="compact" /> : jurisdictions.isError ? <ErrorState message="Could not load the jurisdictions." onRetry={() => void jurisdictions.refetch()} />
         : !current ? <EmptyState icon={Landmark} title="No jurisdictions yet" action={<Button onClick={() => setEditingJurisdiction("new")}>Add jurisdiction</Button>} /> : (
           <div className="grid gap-4 lg:grid-cols-[16rem_1fr]">
-            <ul className="h-fit divide-y divide-border rounded-xl border border-border bg-card">
-              {jurisdictions.data!.map((j) => (
+            <div className="h-fit space-y-2">
+            <Input aria-label="Search countries" placeholder={`Search ${jurisdictions.data!.length} countries`} value={search} onChange={(e) => setSearch(e.target.value)} />
+            <label className="flex items-center gap-2 px-1 text-xs text-muted"><input type="checkbox" className="size-4 accent-(--primary)" checked={onlyPending} onChange={(e) => setOnlyPending(e.target.checked)} /> Only countries with templates</label>
+            <ul className="max-h-[70vh] divide-y divide-border overflow-y-auto rounded-xl border border-border bg-card">
+              {shown.length === 0 && <li className="px-4 py-3 text-sm text-muted">No country matches.</li>}
+              {shown.map((j) => (
                 <li key={j.id}><button type="button" onClick={() => setSelected(j.id)} className={`flex w-full items-center justify-between gap-2 px-4 py-3 text-left hover:bg-surface ${j.id === current.id ? "bg-surface" : ""}`}>
                   <span className="min-w-0"><span className="block text-sm font-medium">{j.name} <span className="text-muted">({j.code})</span></span>
                     <span className="block text-xs text-muted">{j.currency} · {j.templates} templates{j.is_active ? "" : " · inactive"}</span></span>
                 </button></li>))}
             </ul>
+            </div>
             <section className="rounded-xl border border-border bg-card">
               <header className="flex flex-wrap items-start justify-between gap-3 px-5 pt-4 pb-3">
                 <div><h2 className="pesaa-card-title">{current.name}</h2><p className="text-xs text-muted">{current.authority ?? "No authority recorded"} · {current.currency}</p></div>

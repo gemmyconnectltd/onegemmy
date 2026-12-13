@@ -127,7 +127,8 @@ async def update_profile(data: schemas.ProfileUpdate, db: DbSession, user: Curre
     changes = data.model_dump(exclude_unset=True)
     if changes.get("jurisdiction_code"):
         changes["jurisdiction_code"] = changes["jurisdiction_code"].upper()
-        if not (await db.execute(select(TaxJurisdiction.id).where(TaxJurisdiction.code == changes["jurisdiction_code"]))).first():
+        if not (await db.execute(select(TaxJurisdiction.id).where(TaxJurisdiction.code == changes["jurisdiction_code"],
+                                                                   TaxJurisdiction.is_active.is_(True)))).first():
             raise ValidationError("Unknown jurisdiction")
     for k, v in changes.items():
         if k == "jurisdiction_code" and not v:
@@ -305,6 +306,14 @@ def _can_preview(user: CurrentUser) -> uuid.UUID:
 @router.post("/preview")
 async def preview(data: schemas.PreviewIn, db: DbSession, tenant_id: Annotated[uuid.UUID, Depends(_can_preview)]):
     return _ok(await rules.preview(db, tenant_id, data.amount, [c.upper() for c in data.codes], data.on or datetime.now(UTC).date(), data.mode, data.quantity))
+
+
+@router.get("/jurisdictions")
+async def jurisdictions(db: DbSession, user: CurrentUser):
+    """The countries Pesaa keeps tax templates for, to choose the business's own in its tax profile."""
+    allow(user, "tax_settings")
+    rows = (await db.execute(select(TaxJurisdiction).where(TaxJurisdiction.is_active.is_(True)).order_by(TaxJurisdiction.name))).scalars().all()
+    return _ok([{"code": j.code, "name": j.name, "currency": j.currency, "authority": j.authority} for j in rows])
 
 
 @router.get("/templates")

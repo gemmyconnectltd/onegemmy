@@ -9,7 +9,7 @@ import { Field, FormFooter, Input, Select, Textarea } from "@/components/ui/Form
 import { LoadError, Skeleton } from "@/components/ui/LoadState";
 import { TableWrap } from "@/components/ui/Table";
 import { ErrorNote, Panel, StatusBadge, TaxPageHeader, errorText, runAction, shortDate, TAX_TABLE } from "@/components/tax/shared";
-import { TAX_TYPES, taxApi, useTaxAction, useTaxProfile, type Profile, type Registration } from "@/lib/api/taxManagement";
+import { TAX_TYPES, taxApi, useTaxAction, useTaxJurisdictions, useTaxProfile, type Profile, type Registration } from "@/lib/api/taxManagement";
 import { useAuth } from "@/lib/auth";
 
 const NEW_REGISTRATION: Partial<Registration> = { tax_type: "vat", status: "active", filing_frequency: "monthly" };
@@ -65,13 +65,20 @@ export default function TaxProfilePage() {
 }
 
 function IdentityPanel({ profile, canEdit }: { profile: Profile; canEdit: boolean }) {
-  const [form, setForm] = useState(() => ({ legal_name: profile.legal_name ?? "", tin: profile.tin ?? "", contact_name: profile.contact_name ?? "", contact_email: profile.contact_email ?? "", contact_phone: profile.contact_phone ?? "" }));
+  const countries = useTaxJurisdictions();
+  const [form, setForm] = useState(() => ({ jurisdiction_code: profile.jurisdiction_code, legal_name: profile.legal_name ?? "", tin: profile.tin ?? "", contact_name: profile.contact_name ?? "", contact_email: profile.contact_email ?? "", contact_phone: profile.contact_phone ?? "" }));
   const [error, setError] = useState<string | null>(null);
   const save = useTaxAction(taxApi.updateProfile);
   const set = (k: keyof typeof form) => (e: React.ChangeEvent<HTMLInputElement>) => setForm({ ...form, [k]: e.target.value });
   return (
     <Panel title="Tax identity" description={profile.jurisdiction ? `${profile.jurisdiction.name} · ${profile.jurisdiction.authority ?? ""}` : profile.jurisdiction_code} className="xl:col-span-2">
       <form className="grid gap-3 sm:grid-cols-2" onSubmit={(e) => { e.preventDefault(); setError(null); void runAction(() => save.mutateAsync(form), "Tax profile saved", setError); }}>
+        <Field label="Country" hint="Tax templates are offered for this country. Codes you already have stay as they are.">
+          <Select value={form.jurisdiction_code} disabled={!canEdit} onChange={(e) => setForm({ ...form, jurisdiction_code: e.target.value })}>
+            {!(countries.data ?? []).some((c) => c.code === form.jurisdiction_code) && <option value={form.jurisdiction_code}>{profile.jurisdiction?.name ?? form.jurisdiction_code}</option>}
+            {(countries.data ?? []).map((c) => <option key={c.code} value={c.code}>{c.name} ({c.currency})</option>)}
+          </Select>
+        </Field>
         <Field label="Legal name"><Input value={form.legal_name} onChange={set("legal_name")} disabled={!canEdit} maxLength={255} /></Field>
         <Field label="Tax identification number (TIN)"><Input value={form.tin} onChange={set("tin")} disabled={!canEdit} maxLength={50} /></Field>
         <Field label="Tax contact"><Input value={form.contact_name} onChange={set("contact_name")} disabled={!canEdit} maxLength={160} /></Field>

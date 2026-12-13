@@ -85,6 +85,9 @@ const send = <T,>(method: string, path: string, body?: unknown) =>
 
 export const useTaxOverview = (from?: string, to?: string) =>
   useQuery({ queryKey: [...KEY, "overview", from, to], queryFn: () => get<Overview>(`/overview${qs({ from, to })}`), placeholderData: keepPreviousData });
+export interface TaxCountry { code: string; name: string; currency: string; authority: string | null }
+/** The countries Pesaa keeps tax templates for (to choose the business's own). */
+export const useTaxJurisdictions = (enabled = true) => useQuery({ queryKey: [...KEY, "jurisdictions"], queryFn: () => get<TaxCountry[]>("/jurisdictions"), enabled, staleTime: 3_600_000 });
 export const useTaxProfile = (enabled = true) => useQuery({ queryKey: [...KEY, "profile"], queryFn: () => get<Profile>("/profile"), enabled });
 export const useTaxHealth = () => useQuery({ queryKey: [...KEY, "health"], queryFn: () => get<HealthCheck[]>("/health") });
 export const useTaxAccounts = () => useQuery({ queryKey: [...KEY, "accounts"], queryFn: () => get<AccountRow[]>("/accounts") });
