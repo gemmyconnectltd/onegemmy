@@ -12,18 +12,24 @@ export interface BillingPlan {
   version: number; prices: BillingTerms[];
 }
 export interface BillingSubscription {
+  /** The business's PESAA Business Identification Code (PSA-YYYYMMDD-XXXX). */
+  business_code?: string | null;
   id: string; tenant_id: string; tenant_name?: string; plan_id: string; plan_name?: string; cycle: "monthly" | "annual";
   currency: string; status: string; recurring: number; seats: number; branches: number;
   terms: BillingTerms; credit: number; period_start: string; period_end: string;
   trial_end: string | null; cancel_at_end: boolean; revision: number; discount_bps: number;
 }
 export interface BillingInvoice {
+  /** The business's PESAA Business Identification Code (PSA-YYYYMMDD-XXXX). */
+  business_code?: string | null;
   id: string; tenant_id: string; tenant_name?: string; subscription_id: string;
   number: string; currency: string; created_at: string; due_at: string; period_start: string;
   period_end: string; status: string; subtotal: number; tax: number; total: number; paid: number;
   lines: { description: string; amount: number; credit_applied?: number }[];
 }
 export interface BillingPayment {
+  /** The business's PESAA Business Identification Code (PSA-YYYYMMDD-XXXX). */
+  business_code?: string | null;
   id: string; tenant_id: string; tenant_name?: string; invoice_id: string; reference: string;
   currency: string; amount: number; status: string; provider: string; method: string;
   failure_reason: string | null; created_at: string;

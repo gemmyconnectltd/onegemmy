@@ -199,7 +199,7 @@ async def register(db: AsyncSession, data: RegisterRequest) -> RegisterResponse:
             sender="admin",
         )
 
-    return RegisterResponse(pending_approval=True, tenant_slug=tenant.slug)
+    return RegisterResponse(pending_approval=True, tenant_slug=tenant.slug, business_code=tenant.business_code)
 
 
 async def login(db: AsyncSession, data: LoginRequest) -> TokenResponse:

@@ -15,8 +15,7 @@ from app.modules.inventory.schemas.product import ProductCreate, ProductUpdate
 from app.modules.inventory.service import product as products
 from app.modules.procurement.schemas.purchase import PurchaseCreate, PurchaseItemCreate
 from app.modules.procurement.schemas.purchase_return import PurchaseReturnCreate
-from app.modules.procurement.service import purchase
-from app.modules.procurement.service import purchase_return
+from app.modules.procurement.service import purchase, purchase_return
 from app.modules.tenants.models import Branch, Tenant, User
 
 pytestmark = pytest.mark.db
@@ -117,5 +116,7 @@ async def test_a_packaged_product_is_not_sold_at_wholesale_until_selling_by_the_
     await db.flush()
     sale = OrderCreate(status="Completed", amount_paid=50000, payment_method="cash", sales_channel="wholesale",
                        items=[OrderItemCreate(product_id=made.id, product_name=made.name, unit_price=50000, quantity=60)])
-    with pytest.raises(ValidationError, match="per Box"):
-        await orders.create_order(db, s.t.id, s.owner.id, sale, active_branch_id=s.branch.id)
+    # The product's wholesale price is per Box: a loose unit has no wholesale price, so it sells at its retail price
+    # (unit_price.resolve_unit_price, rule e), never 50,000 a unit and never 50,000 / 60.
+    priced = await orders._wholesale_prices(db, s.t.id, sale, "RWF", "RWF", 1, s.branch.id)
+    assert priced.items[0].unit_price == float(made.price)

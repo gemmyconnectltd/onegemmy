@@ -128,6 +128,8 @@ class TenantRead(BaseModel):
     id: uuid.UUID
     name: str
     slug: str
+    # PESAA Business Identification Code (PSA-YYYYMMDD-XXXX): read-only, issued by the server, never in an update schema.
+    business_code: str | None = None
     is_active: bool
     archived_at: datetime | None = None
     suspended_at: datetime | None = None

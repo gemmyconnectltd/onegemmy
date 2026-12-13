@@ -45,6 +45,8 @@ export interface Tenant {
   id: string;
   name: string;
   slug: string;
+  /** PESAA Business Identification Code (PSA-YYYYMMDD-XXXX): issued by PESAA, read-only. */
+  business_code?: string | null;
   is_active: boolean;
   logo_url: string | null;
   brand_color: string | null;

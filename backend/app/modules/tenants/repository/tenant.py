@@ -35,8 +35,9 @@ class TenantRepository(BaseRepository[Tenant]):
         conditions = []
         if query := filters.get("q"):
             like = f"%{query.strip()}%"
-            conditions.append(or_(Tenant.name.ilike(like), Tenant.slug.ilike(like),
-                                  Tenant.phone.ilike(like), Tenant.website.ilike(like)))
+            # A Business Identification Code matches exactly (any case) or by part ("20261210", "PSA-20261210-00").
+            conditions.append(or_(Tenant.name.ilike(like), Tenant.slug.ilike(like), Tenant.business_code == query.strip().upper(),
+                                  Tenant.business_code.ilike(like), Tenant.phone.ilike(like), Tenant.website.ilike(like)))
         status = filters.get("status")
         if status == "active":
             conditions.append(Tenant.is_active.is_(True))

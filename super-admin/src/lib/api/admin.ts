@@ -23,6 +23,8 @@ export interface SalespersonRules {
 export interface AdminTenant {
   id: string;
   name: string;
+  /** PESAA Business Identification Code (PSA-YYYYMMDD-XXXX): issued by the server, read-only. */
+  business_code?: string | null;
   /** The business's own contact email (receipts, invoices). */
   email?: string | null;
   slug: string;

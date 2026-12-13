@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/Button";
 import { TableScroll } from "@/components/ui/TableScroll";
 import { fmtRelative } from "@/lib/date";
 import { type AdminTenantRecord, type AdminBranch, type AdminTenant, type AdminTenantStats, type TenantLimits } from "@/lib/api/admin";
+import { BusinessCode } from "@/components/business/BusinessCode";
 import { useBillingOverview, useUsageTenant } from "@/lib/api/hooks";
 import { billingDate, billingMoney } from "@/components/billing/BillingShared";
 import { TenantStatusBadge } from "@/components/tenants/StatusBadge";
@@ -55,7 +56,7 @@ export function OverviewPanel({ tenant, stats, limits, branches, usersCount, go,
   const subscription = billing.data?.subscription;
   const planLabel = billing.data?.plan_name ?? (/^[a-f0-9-]{36}$/i.test(tenant.subscription_plan) ? "Managed plan" : tenant.subscription_plan);
   const profile: [string, ReactNode][] = ([
-    ["Business name", tenant.name], ["Country", tenant.country], ["City", tenant.city], ["Address", tenant.address], ["Website", tenant.website && <a key="w" href={tenant.website} target="_blank" rel="noopener noreferrer" className="text-accent hover:underline">{tenant.website}</a>],
+    ["Business name", tenant.name], ["Business Identification Code", tenant.business_code && <BusinessCode key="code" code={tenant.business_code} />], ["Country", tenant.country], ["City", tenant.city], ["Address", tenant.address], ["Website", tenant.website && <a key="w" href={tenant.website} target="_blank" rel="noopener noreferrer" className="text-accent hover:underline">{tenant.website}</a>],
     ["Industry", tenant.industry], ["Business category", tenant.business_category], ["Business type", BUSINESS_TYPE_LABELS[tenant.business_type ?? ""] ?? tenant.business_type],
     ["Phone", tenant.phone], ["Prefers to be contacted by", ({ email: "Email", phone: "Phone call", whatsapp: "WhatsApp", all: "All (WhatsApp, phone call and email)" } as Record<string, string>)[tenant.preferred_contact ?? ""] ?? null],
     ["Business location", tenant.business_location], ["Employees", tenant.employee_count], ["Heard about us", tenant.heard_about], ["Registered", tenant.created_at ? new Date(tenant.created_at).toLocaleDateString() : null],

@@ -2,7 +2,7 @@ import hashlib
 import uuid
 from datetime import datetime
 
-from sqlalchemy import func, select, text, update
+from sqlalchemy import func, or_, select, text, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import lazyload
@@ -302,17 +302,19 @@ class BillingRepository(BaseRepository):
         stmt = select(model)
         total_stmt = select(func.count()).select_from(model)
         if kind != "plans":
-            stmt = select(model, Tenant.name).join(Tenant, Tenant.id == model.tenant_id)
+            stmt = select(model, Tenant.name, Tenant.business_code).join(Tenant, Tenant.id == model.tenant_id)
             total_stmt = total_stmt.join(Tenant, Tenant.id == model.tenant_id)
         if kind == "subscriptions":
             stmt = (
-                select(model, Tenant.name, BillingPlan.name)
+                select(model, Tenant.name, BillingPlan.name, Tenant.business_code)
                 .join(Tenant, Tenant.id == model.tenant_id)
                 .join(BillingPlan, BillingPlan.id == model.plan_id)
             )
         if filters.get("q"):
-            col = BillingPlan.name if kind == "plans" else Tenant.name
-            conditions.append(col.ilike(f"%{filters['q']}%"))
+            if kind == "plans":
+                conditions.append(BillingPlan.name.ilike(f"%{filters['q']}%"))
+            else:  # a business by name or by its Business Identification Code
+                conditions.append(or_(Tenant.name.ilike(f"%{filters['q']}%"), Tenant.business_code.ilike(f"%{filters['q'].strip()}%")))
         total = int(await self.db.scalar(total_stmt.where(*conditions)) or 0)
         rows = (
             await self.db.execute(
@@ -347,6 +349,7 @@ class BillingRepository(BaseRepository):
                 item["prices"] = prices_by_plan.get(row[0].id, [])
             else:
                 item["tenant_name"] = row[1]
+                item["business_code"] = row[-1]
                 if kind == "subscriptions":
                     item["plan_name"] = row[2]
             result.append(item)

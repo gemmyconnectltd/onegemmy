@@ -7,6 +7,7 @@ import { resolveUploadUrl } from "@/lib/api/client";
 import { TenantLogo, TenantStatusBadge } from "@/components/tenants/StatusBadge";
 import { cn } from "@/lib/utils";
 import { SecondaryNav, SectionLayout } from "@/components/ui/SecondaryNav";
+import { BusinessCode } from "@/components/business/BusinessCode";
 
 export interface BusinessTab { /** the heading it sits under in the business sidebar */ group: string; key: string; label: string; icon: typeof Home; /** the page `?tab=` values this tab covers; the first is where the tab opens */ panels: string[]; href?: (id: string) => string }
 
@@ -41,6 +42,7 @@ export function BusinessShell({ tenant, panel, actions, notice, children }: { te
           <TenantLogo name={tenant.name} src={resolveUploadUrl(tenant.logo_url)} size={44} />
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-2"><h1 className="truncate text-xl font-bold tracking-tight text-foreground sm:text-2xl">{tenant.name}</h1><TenantStatusBadge tenant={tenant} /></div>
+            <BusinessCode code={tenant.business_code} className="mt-0.5" />
             <p className="mt-0.5 truncate text-[12.5px] text-muted">{[tenant.country, tenant.created_at ? `Registered ${new Date(tenant.created_at).toLocaleDateString()}` : null, tenantStatusLabel(tenant) === "Active" ? null : tenantStatusLabel(tenant)].filter(Boolean).join(" · ")}</p>
           </div>
         </div>

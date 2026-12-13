@@ -1238,7 +1238,10 @@ async def create_order(
         if data.sales_channel == "wholesale":
             data = await _wholesale_prices(db, tenant_id, data, currency_code, base_ccy, fx_rate, sale_branch)
         else:
-            data = await _server_prices(db, tenant_id, sale_branch, data, currency_code, base_ccy, fx_rate, authoritative=data.pricing_channel == "pos")
+            # The till that sends what it showed (expected_lines_total) is priced by the server line by line, except prices typed by
+            # hand (manual_price). Older clients (the mobile app) keep their negotiated prices, checked as before.
+            data = await _server_prices(db, tenant_id, sale_branch, data, currency_code, base_ccy, fx_rate,
+                                        authoritative=data.pricing_channel == "pos" and data.expected_lines_total is not None)
             await _check_price_overrides(db, tenant_id, user_id, data, currency_code, base_ccy, fx_rate, sale_branch)
         _refuse_changed_prices(data, currency_code)
 

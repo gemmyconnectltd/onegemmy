@@ -150,8 +150,8 @@ function AdminTenantsPageInner() {
         if (all.length >= res.data.total || res.data.items.length === 0) break;
       }
       const out = sortRows(all, sort.key, sort.dir);
-      const head = ["Business", "Slug", "Plan", "Industry", "Business size", "Account status", "Subscription status", "Users", "Country", "City", "Phone", "Created"];
-      const lines = [head, ...out.map((t) => [t.name, t.slug, t.subscription_plan, t.industry ?? "", t.employee_count ?? "", tenantStatusLabel(t), t.subscription_status, t.usage?.users ?? "", t.country ?? "", t.city ?? "", t.phone ?? "", t.created_at?.slice(0, 10) ?? ""])];
+      const head = ["Business", "Business code", "Slug", "Plan", "Industry", "Business size", "Account status", "Subscription status", "Users", "Country", "City", "Phone", "Created"];
+      const lines = [head, ...out.map((t) => [t.name, t.business_code ?? "", t.slug, t.subscription_plan, t.industry ?? "", t.employee_count ?? "", tenantStatusLabel(t), t.subscription_status, t.usage?.users ?? "", t.country ?? "", t.city ?? "", t.phone ?? "", t.created_at?.slice(0, 10) ?? ""])];
       const url = URL.createObjectURL(new Blob(["﻿" + lines.map((r) => r.map(csvCell).join(",")).join("\n")], { type: "text/csv;charset=utf-8" }));
       const a = document.createElement("a");
       a.href = url; a.download = `pesaa_tenants_${new Date().toISOString().slice(0, 10)}.csv`; a.click();
@@ -210,7 +210,7 @@ function AdminTenantsPageInner() {
       {/* Filters: one compact row; the less-used ones sit behind "More filters" */}
       <section aria-label="Filters" className="space-y-2">
         <div className="flex flex-wrap items-center gap-2">
-          <SearchBox value={f.q} onChange={(v) => update({ q: v })} placeholder="Search name, phone, website" />
+          <SearchBox value={f.q} onChange={(v) => update({ q: v })} placeholder="Search name, business code, phone, website" />
           <Select aria-label="Industry" value={f.industry} onChange={(e) => update({ industry: e.target.value })} className="w-auto! max-w-[180px]"><option value="">All industries</option>{pick(options?.industries, f.industry)}</Select>
           <Select aria-label="Business size (people)" value={f.size} onChange={(e) => update({ size: e.target.value })} className="w-auto!"><option value="">Any size</option>{pick(options?.sizes, f.size)}</Select>
           <Select aria-label="Country" value={f.country} onChange={(e) => update({ country: e.target.value })} className="w-auto! max-w-[170px]"><option value="">All countries</option>{pick(options?.countries, f.country)}</Select>
@@ -264,7 +264,7 @@ function AdminTenantsPageInner() {
             <tbody className="divide-y divide-border">
               {pageRows.map((t) => (
                 <tr key={t.id} className="group transition-colors hover:bg-surface/40">
-                  <td className="px-4 py-3"><Link href={`/tenants/${t.id}`} className="flex items-center gap-3"><TenantLogo name={t.name} src={resolveUploadUrl(t.logo_url)} /><span className="min-w-0"><span className="block truncate text-sm font-semibold text-foreground group-hover:text-accent">{t.name}</span><span className="block truncate font-mono text-[11px] text-muted">{t.slug}</span></span></Link></td>
+                  <td className="px-4 py-3"><Link href={`/tenants/${t.id}`} className="flex items-center gap-3"><TenantLogo name={t.name} src={resolveUploadUrl(t.logo_url)} /><span className="min-w-0"><span className="block truncate text-sm font-semibold text-foreground group-hover:text-accent">{t.name}</span><span className="block truncate font-mono text-[11px] text-muted">{t.business_code ?? t.slug}</span></span></Link></td>
                   <td className="px-4 py-3"><span className={`rounded-lg px-2 py-1 text-[11px] font-semibold capitalize ${PLAN_COLORS[t.subscription_plan] ?? "bg-surface text-muted"}`}>{stats.data?.plan_names?.[t.subscription_plan] ?? t.subscription_plan}</span></td>
                   <td className="max-w-[150px] truncate px-4 py-3 text-[12px] text-muted" title={t.industry ?? undefined}>{t.industry || "—"}</td>
                   <td className="whitespace-nowrap px-4 py-3 text-[12px] text-muted">{t.employee_count || "—"}</td>

@@ -85,6 +85,7 @@ class RegisterResponse(BaseModel):
 
     pending_approval: bool = True
     tenant_slug: str
+    business_code: str | None = None  # the PESAA Business Identification Code issued at sign-up
 
 
 class ForgotPasswordRequest(TrimmedModel):

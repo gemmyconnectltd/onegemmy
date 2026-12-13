@@ -532,7 +532,7 @@ async def detail(
     else:
         record = await repo.scoped(model, own, id)
     tenant = await repo.tenant(record.tenant_id)
-    return {**serialize(record), "tenant_name": getattr(record, "bill_to", tenant.name)}
+    return {**serialize(record), "tenant_name": getattr(record, "bill_to", tenant.name), "business_code": tenant.business_code}
 
 
 async def billing_report(

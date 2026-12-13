@@ -11,6 +11,7 @@ import { Toggle } from "@/components/ui/Toggle";
 import type { Tenant } from "@/lib/api";
 import { PageLoader } from "@/components/ui/PageLoader";
 import { NotAvailable, SaveBar, SettingsCard } from "@/components/settings/parts";
+import { BusinessCode } from "@/components/settings/BusinessCode";
 
 const URL_RE = /^https?:\/\/\S+\.\S+$/i;
 
@@ -53,6 +54,11 @@ function BusinessInfoForm({ tenant }: { tenant: Tenant }) {
       <div className="grid items-start gap-4 lg:grid-cols-2">
       <SettingsCard title="Business Information" description="Basic details about your business." icon={Building2}>
       <div className="grid gap-4 py-3 sm:grid-cols-2">
+        <div className="sm:col-span-2">
+          <p className="mb-1.5 text-[12px] font-semibold text-foreground">Business Identification Code</p>
+          <BusinessCode code={tenant.business_code} />
+          <p className="mt-1 text-[11px] text-muted">Your permanent PESAA business number. Give it to PESAA support to find your business quickly. It never changes.</p>
+        </div>
         <Field label="Business name" required><Input value={form.name} onChange={(e) => set("name", e.target.value)} placeholder="My Shop" aria-invalid={!!nameErr} />{nameErr && <p role="alert" className="mt-1 text-[11px] text-red-600">{nameErr}</p>}</Field>
         <Field label="Phone"><Input type="tel" value={form.phone} onChange={(e) => set("phone", e.target.value)} placeholder="+250 7XX XXX XXX" /></Field>
         <Field label="Business email"><Input type="email" value={form.email} onChange={(e) => set("email", e.target.value)} placeholder="info@mybusiness.com" aria-invalid={!!emailErr} />{emailErr && <p role="alert" className="mt-1 text-[11px] text-red-600">{emailErr}</p>}</Field>

@@ -15,6 +15,10 @@ class Tenant(UUIDPKMixin, TimestampMixin, Base):
 
     name: Mapped[str] = mapped_column(String(255), nullable=False)
     slug: Mapped[str] = mapped_column(String(100), unique=True, index=True, nullable=False)
+    # PESAA Business Identification Code, PSA-YYYYMMDD-XXXX: issued once by the server when the business is first saved
+    # (tenants/business_code.py), never edited (a database trigger refuses any change) and never reused. A label for people:
+    # the internal id stays the key for every relationship, permission and tenant boundary.
+    business_code: Mapped[str] = mapped_column(String(20), unique=True, nullable=False)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
     archived_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     # Who suspended / reactivated the business, when, and why (platform admins only; kept as the last action).
@@ -142,3 +146,7 @@ class Tenant(UUIDPKMixin, TimestampMixin, Base):
     roles = relationship("Role", back_populates="tenant", lazy="select", passive_deletes=True)
     branches = relationship("Branch", back_populates="tenant", lazy="select", passive_deletes=True)
     departments = relationship("Department", back_populates="tenant", lazy="select", passive_deletes=True)
+
+
+# Every new business gets its Business Identification Code when it is first saved (one listener, one service).
+from app.modules.tenants import business_code as _business_code  # noqa: F401
