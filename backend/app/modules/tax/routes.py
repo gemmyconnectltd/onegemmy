@@ -11,7 +11,7 @@ from fastapi import APIRouter, Depends, Query
 from sqlalchemy import func, or_, select
 
 from app.core.branches import has_branch_restriction, visible_branches
-from app.core.deps import CurrentUser, DbSession, get_current_active_superuser
+from app.core.deps import CurrentUser, DbSession, get_current_active_superuser, require_feature
 from app.core.exceptions import ConflictError, ForbiddenError, NotFoundError, ValidationError
 from app.core.pagination import PageQuery
 from app.core.response import paginated_response, success_response
@@ -32,7 +32,9 @@ from app.modules.tax.models import (
     TaxRuleTemplate,
 )
 
-router = APIRouter(prefix="/tax", tags=["Tax Management"])
+# Its own module: Pesaa sells and switches it per business (Super Admin), and a business administrator can turn it off.
+# It sits inside the Accounting router, so Accounting's switch and write guard apply as well.
+router = APIRouter(prefix="/tax", tags=["Tax Management"], dependencies=[Depends(require_feature("tax"))])
 admin_router = APIRouter(prefix="/admin/tax", tags=["Super Admin - Tax templates"], dependencies=[Depends(get_current_active_superuser)])
 
 
@@ -394,6 +396,14 @@ async def create_period(data: schemas.PeriodCreate, db: DbSession, user: Current
     await db.commit()
     await db.refresh(p)
     return _ok(await operations.period_dict(db, p), "Period added", 201)
+
+
+@router.post("/periods/common")
+async def create_common_periods(data: schemas.PeriodBulk, db: DbSession, user: CurrentUser):
+    tenant_id = _company(user, "tax_returns", "create")
+    result = await operations.create_common_periods(db, tenant_id, user, data)
+    await db.commit()
+    return _ok(result, f"{result['created']} periods added" + (f", {result['skipped']} already there" if result["skipped"] else ""), 201)
 
 
 @router.patch("/periods/{period_id}")

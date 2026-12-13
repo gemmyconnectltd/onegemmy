@@ -14,7 +14,7 @@ import { Select } from "@/components/ui/Form";
 import { LoadError, Skeleton } from "@/components/ui/LoadState";
 import { PeriodFilter } from "@/components/ui/PeriodFilter";
 import { TableScroll } from "@/components/ui/TableScroll";
-import { useMoneyPosition, useOverview, useWorkspaceBranches } from "@/lib/api/hooks";
+import { useMoneyPosition, useMyEntitlements, useOverview, useWorkspaceBranches } from "@/lib/api/hooks";
 import { useTaxOverview } from "@/lib/api/taxManagement";
 import type { CashKindTotal, MoneyPosition, OverviewData } from "@/lib/api/reports";
 import { useAppConfig } from "@/lib/appConfig";
@@ -411,7 +411,9 @@ export function Overview() {
   const search = useSearchParams();
   const query = search.toString();
   const { user, activeBranchId, hasPermission, hasModuleAccess } = useAuth();
-  const showTax = hasModuleAccess("tax") && hasPermission("tax_ledger:read");
+  const entitlements = useMyEntitlements();
+  // Tax Management is a module of its own: the tile shows only where it is switched on and the person can read the tax ledger.
+  const showTax = entitlements.data?.features?.tax === true && hasModuleAccess("tax") && hasPermission("tax_ledger:read");
   const { theme } = useAppConfig();
   const c = chartPalette(theme === "dark");
   const period = useMemo(() => periodFromSearch(query), [query]);

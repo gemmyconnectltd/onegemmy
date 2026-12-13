@@ -38,6 +38,9 @@ class PurchaseItem(UUIDPKMixin, Base):
     tax_amount: Mapped[Decimal | None] = mapped_column(Numeric(14, 2), nullable=True)
     vat_recoverable: Mapped[bool | None] = mapped_column(Boolean, nullable=True)  # NULL = recoverable (the default treatment)
     stock_factor: Mapped[Decimal | None] = mapped_column(Numeric(14, 3), nullable=True)
+    # The package this line is bought in (quantity is in packages; stock_factor is its size, frozen). NULL: the product's default.
+    packaging_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
+    unit_name: Mapped[str | None] = mapped_column(String(100), nullable=True)
     received_quantity: Mapped[Decimal] = mapped_column(Numeric(12, 3), default=0, server_default="0")
     update_catalog_cost: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
     selling_price: Mapped[Decimal | None] = mapped_column(Numeric(12, 2), nullable=True)

@@ -164,6 +164,15 @@ class PeriodCreate(_Trim):
     notes: str | None = Field(default=None, max_length=2000)
 
 
+class PeriodBulk(_Trim):
+    """A whole year of one calendar at once (e.g. VAT monthly for 2026). Due days left empty come from that tax's registration."""
+    tax_types: list[TaxType] = Field(min_length=1, max_length=8)
+    frequency: Frequency
+    year: int = Field(ge=2000, le=2100)
+    filing_due_days: int | None = Field(default=None, ge=0, le=366)
+    payment_due_days: int | None = Field(default=None, ge=0, le=366)
+
+
 class PeriodUpdate(_Trim):
     filing_due: date | None = None
     payment_due: date | None = None

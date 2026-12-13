@@ -106,7 +106,9 @@ async def test_existing_business_users_can_read_operational_modules_without_expl
     inventory = [(p, code, body) for module, method, p, code, body in results
                  if module == "inventory" and method == "GET"]
     assert inventory
-    # The stock valuation file is all cost prices: it needs the explicit "See cost prices" grant (cost_prices:read).
-    needs_cost_grant = {"/api/v1/tenants/inventory/reports/valuation/export"}
+    # The stock valuation file and the value-by-warehouse/category reports are all cost prices: they need the explicit
+    # "See cost prices" grant (cost_prices:read).
+    needs_cost_grant = {"/api/v1/tenants/inventory/reports/valuation/export", "/api/v1/tenants/inventory/reports/valuation-by-warehouse",
+                        "/api/v1/tenants/inventory/reports/valuation-by-category"}
     assert not [(p, code) for p, code, body in inventory if code == 403 and "permission" in body.lower() and p not in needs_cost_grant]
     assert any(code == 200 for _, code, _ in inventory)

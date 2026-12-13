@@ -94,6 +94,15 @@ async def get_product_by_barcode(db: AsyncSession, tenant_id: uuid.UUID, barcode
     product = await ProductRepository(db).get_by_barcode(tenant_id, barcode)
     if product is not None:
         return ProductRead.model_validate(product)
+    from app.modules.inventory.models.packaging import ProductPackaging
+    pack = (await db.execute(select(ProductPackaging).where(ProductPackaging.tenant_id == tenant_id, ProductPackaging.barcode == barcode.strip(),
+                                                             ProductPackaging.is_active.is_(True)))).unique().scalar_one_or_none()
+    if pack is not None:
+        product = await ProductRepository(db).get_by_id_for_tenant(tenant_id, pack.product_id)
+        if product is not None and product.is_active:
+            read = ProductRead.model_validate(product)
+            read.scanned_package_id = pack.id  # a package's own barcode: the till adds one of that package
+            return read
     raise NotFoundError("No product found for this barcode")
 
 
@@ -222,6 +231,9 @@ async def create_product(db: AsyncSession, tenant_id: uuid.UUID, data: ProductCr
     obj = _product_with_sku(tenant_id, payload, await _last_sku_number(db, tenant_id) + 1)
     _apply_vat_classification(obj, {k: v for k, v in payload.items() if k in VAT_FIELDS and v is not None}, actor)
     obj = await ProductRepository(db).save(obj)
+    if Decimal(str(obj.conversion_factor or 1)) != 1:
+        from app.modules.inventory.service.packaging import sync_from_product_form
+        await sync_from_product_form(db, tenant_id, actor, obj)  # the form's package becomes the product's first package
     await record_product_change(db, obj, "product.created", {}, data.model_dump(), actor)
     await db.commit()
     obj = await ProductRepository(db).get_by_id_for_tenant(tenant_id, obj.id)
@@ -311,6 +323,9 @@ async def update_product(db: AsyncSession, tenant_id: uuid.UUID, id: uuid.UUID, 
     if "item_type" in updates and before["item_type"] != obj.item_type:
         await reclassify_item_type(db, obj, before["item_type"], actor)
     obj = await ProductRepository(db).save(obj)
+    if "conversion_factor" in updates or "purchase_unit_id" in updates:
+        from app.modules.inventory.service.packaging import sync_from_product_form
+        await sync_from_product_form(db, tenant_id, actor, obj)
     await record_product_change(db, obj, "product.updated", before, updates, actor)
     await db.commit()
     obj = await ProductRepository(db).get_by_id_for_tenant(tenant_id, id)

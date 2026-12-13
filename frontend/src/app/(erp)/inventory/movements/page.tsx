@@ -45,7 +45,7 @@ function StockMovements() {
         {can("stock", "create") && <Link href="/inventory/transfers?create=1" className={buttonVariants({ variant: "default" })}><ArrowLeftRight size={15} aria-hidden /> Move stock between branches</Link>}
         <ExportButton build={async () => {
           const all = await fetchEvery((p, s) => warehousesApi.movements(p, f, s), 200);
-          return { filename: "stock-movements", headers: ["Date and time", "Product", "Branch · warehouse", "Type", "Before", "Change", "After", "Reference", "By", "Note"], rows: all.map((m) => [fmtDateTime(m.created_at), m.product ?? "", places.label(m.warehouse_id, m.warehouse), MOVEMENT_LABEL[m.movement_type] ?? m.movement_type, m.balance_before ?? "", m.quantity, m.balance_after ?? "", m.reference_number ?? "", m.user ?? "", m.note ?? ""]) };
+          return { filename: "stock-movements", headers: ["Date and time", "Product", "SKU", "Branch · warehouse", "Type", "Before", "Change", "Unit", "Change in packages", "After", "Reference", "By", "Note"], rows: all.map((m) => [fmtDateTime(m.created_at), m.product ?? "", m.sku ?? "", places.label(m.warehouse_id, m.warehouse), MOVEMENT_LABEL[m.movement_type] ?? m.movement_type, m.balance_before ?? "", m.quantity, m.unit ?? "", m.quantity_display ?? "", m.balance_after ?? "", m.reference_number ?? "", m.user ?? "", m.note ?? ""]) };
         }} />
         </div>
       </header>
@@ -63,11 +63,11 @@ function StockMovements() {
                 <tbody className="divide-y divide-border">{rows.map((m) => (
                   <tr key={m.id} className="align-top">
                     <td className="whitespace-nowrap px-4 py-3 text-xs text-muted">{fmtDateTime(m.created_at)}</td>
-                    <td className="px-4 py-3 font-medium">{m.product ?? "—"}{m.note && <span className="block text-xs font-normal text-muted">{m.note}</span>}</td>
+                    <td className="px-4 py-3 font-medium">{m.product ?? "—"}{m.sku && <span className="block font-mono text-xs font-normal text-muted">{m.sku}</span>}{m.note && <span className="block text-xs font-normal text-muted">{m.note}</span>}</td>
                     <td className="px-4 py-3"><WarehousePlace place={places.place(m.warehouse_id, m.warehouse)} /></td>
                     <td className="px-4 py-3">{MOVEMENT_LABEL[m.movement_type] ?? m.movement_type}</td>
                     <td className="px-4 py-3 text-right tabular-nums text-muted">{m.balance_before != null ? m.balance_before.toLocaleString() : "—"}</td>
-                    <td className={`px-4 py-3 text-right font-semibold tabular-nums ${m.direction === "in" ? "text-emerald-700" : "text-red-600"}`}>{m.quantity > 0 ? "+" : ""}{m.quantity.toLocaleString()}</td>
+                    <td className={`px-4 py-3 text-right font-semibold tabular-nums ${m.direction === "in" ? "text-emerald-700" : "text-red-600"}`}>{m.quantity > 0 ? "+" : ""}{m.quantity.toLocaleString()}{m.unit ? ` ${m.unit}` : ""}{m.quantity_display && <span className="block text-xs font-normal text-muted">{m.quantity_display}</span>}</td>
                     <td className={`px-4 py-3 text-right font-semibold tabular-nums ${m.balance_after != null && m.balance_after < 0 ? "text-red-600" : "text-foreground"}`}>{m.balance_after != null ? m.balance_after.toLocaleString() : "—"}</td>
                     <td className="px-4 py-3">{m.reference_number ?? <span className="text-muted">—</span>}</td>
                     <td className="px-4 py-3">{m.user ?? <span className="text-muted" title="Recorded by the system, or the person's account was removed">System</span>}</td>

@@ -305,3 +305,46 @@ async def test_setup_is_idempotent_and_obligations_are_not_duplicated(db, monkey
     n = await operations.generate_periods(db, tenant.id)
     assert n >= 1 and await operations.generate_periods(db, tenant.id) == 0
     assert (await db.execute(select(func.count()).select_from(TaxPeriod).where(TaxPeriod.tenant_id == tenant.id))).scalar_one() == n
+
+
+@pytest.mark.db
+async def test_common_periods_fill_a_year_once_and_take_due_days_from_the_registration(db, monkeypatch):
+    tenant, branch, _, cashier, owner = await _till(db, monkeypatch)
+    try:
+        async with _client(owner, tenant, branch) as c:
+            reg = await c.post(f"{API}/tax/registrations", json={"tax_type": "paye", "effective_from": "2030-01-01", "filing_due_days": 15})
+            assert reg.status_code == 201, reg.text
+            body = {"tax_types": ["paye", "rssb_employee", "rssb_employer"], "frequency": "monthly", "year": 2031}
+            first = await c.post(f"{API}/tax/periods/common", json=body)
+            assert first.status_code == 201, first.text
+            assert first.json()["data"] == {"created": 36, "skipped": 0}
+            assert (await c.post(f"{API}/tax/periods/common", json=body)).json()["data"] == {"created": 0, "skipped": 36}  # idempotent
+            # A quarter over months already there is skipped, not doubled.
+            quarterly = await c.post(f"{API}/tax/periods/common", json={"tax_types": ["paye"], "frequency": "quarterly", "year": 2031})
+            assert quarterly.json()["data"] == {"created": 0, "skipped": 4}
+            periods = (await c.get(f"{API}/tax/periods", params={"tax_type": "paye", "year": 2031})).json()["data"]
+            jan = next(p for p in periods if p["start_date"] == "2031-01-01")
+            assert jan["filing_due"] == "2031-02-15" and jan["payment_due"] is None  # from the registration; nothing invented
+            rssb = (await c.get(f"{API}/tax/periods", params={"tax_type": "rssb_employee", "year": 2031})).json()["data"]
+            assert all(p["filing_due"] is None for p in rssb)
+        async with _client(cashier, tenant, branch) as c:
+            assert (await c.post(f"{API}/tax/periods/common", json=body)).status_code == 403
+    finally:
+        app.dependency_overrides.clear()
+
+
+@pytest.mark.db
+async def test_switched_off_tax_management_stays_readable_but_takes_no_changes(db, monkeypatch):
+    tenant, branch, _, _, owner = await _till(db, monkeypatch)
+    tenant.module_activation = {**(tenant.module_activation or {}), "tax": False}
+    await db.flush()
+    try:
+        async with _client(owner, tenant, branch) as c:
+            assert (await c.get(f"{API}/tax/periods")).status_code == 200  # history is never locked away
+            refused = await c.post(f"{API}/tax/periods/common", json={"tax_types": ["vat"], "frequency": "monthly", "year": 2032})
+            assert refused.status_code == 403
+            tenant.module_activation = {**tenant.module_activation, "tax": True}
+            await db.flush()
+            assert (await c.post(f"{API}/tax/periods/common", json={"tax_types": ["vat"], "frequency": "monthly", "year": 2032})).status_code == 201
+    finally:
+        app.dependency_overrides.clear()

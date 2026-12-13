@@ -8,7 +8,7 @@ import { Field, Input, Select } from "@/components/ui/Form";
 import { LoadError, Skeleton } from "@/components/ui/LoadState";
 import { TableWrap } from "@/components/ui/Table";
 import { Toggle } from "@/components/ui/Toggle";
-import { Panel, TaxPageHeader, runAction } from "@/components/tax/shared";
+import { Panel, TaxPageHeader, runAction, TAX_TABLE } from "@/components/tax/shared";
 import { useAccounts } from "@/lib/api/hooks";
 import { taxApi, useTaxAccounts, useTaxAction, useTaxHealth, useTaxProfile } from "@/lib/api/taxManagement";
 import { useAuth } from "@/lib/auth";
@@ -63,7 +63,7 @@ export default function TaxSettingsPage() {
       </div>
       <Panel title="Tax accounts" description="Where each kind of tax posts. The default account is created on first use; map another account of the same type if your chart uses one." flush>
         {accounts.isError ? <LoadError error={accounts.error} onRetry={() => accounts.refetch()} compact /> : !accounts.data ? <div className="p-4"><Skeleton className="h-40" /></div> : (
-          <TableWrap className="rounded-none border-0">
+          <TableWrap className={`rounded-none border-0 ${TAX_TABLE}`}>
             <table>
               <thead><tr><th>Purpose</th><th>Account type</th><th>Account used</th><th>Status</th></tr></thead>
               <tbody>{accounts.data.map((a) => (

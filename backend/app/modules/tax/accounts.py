@@ -96,7 +96,7 @@ async def describe(db: AsyncSession, tenant_id: uuid.UUID) -> list[dict]:
             problem = f"Expected a {kind} account, this one is {acc.type}"
         out.append({"purpose": purpose, "label": label, "default_code": code, "account_type": kind, "side": side, "tax_type": tax_type,
                     "mapped": purpose in mapped, "account_id": acc.id if acc else None, "account_code": acc.code if acc else code,
-                    "account_name": acc.name if acc else f"{code} (created on first use)", "problem": problem})
+                    "account_name": acc.name if acc else f"{label} (created on first use)", "problem": problem})
     return out
 
 

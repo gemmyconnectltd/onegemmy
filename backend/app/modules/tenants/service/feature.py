@@ -44,12 +44,15 @@ DEPENDENCIES: dict[str, tuple[str, ...]] = {
     "pos": ("sales",),  # the till rings up sales orders, customers and returns
     "discounts": ("sales",),  # discounts price quotations, sales and returns
     "reports": ("sales",),  # every business report is built on sales records
+    "tax": ("accounting",),  # the tax ledger reads posted journals; tax payments and adjustments post journals
 }
 
 # POS, Discounts and Reports used to be part of Sales. Plans made before each was separated cover it wherever they cover
 # Sales; the frozen price history is not rewritten. Plans made from that date on list them like any other module.
 SPLIT_DATE = datetime(2026, 11, 10, tzinfo=UTC)
 SPLIT_FROM_SALES: dict[str, datetime] = {"pos": SPLIT_DATE, "discounts": SPLIT_DATE, "reports": datetime(2026, 11, 22, tzinfo=UTC)}
+# Tax Management shipped inside Accounting; plans priced before it had its own flag cover it wherever they cover Accounting.
+SPLIT_FROM_ACCOUNTING: dict[str, datetime] = {"tax": datetime(2026, 12, 14, tzinfo=UTC)}
 
 
 
@@ -58,6 +61,8 @@ def plan_modules(modules: list[str] | None, priced_at: datetime | None) -> set[s
     out = set(modules or [])
     if "sales" in out and priced_at is not None:
         out |= {key for key, split in SPLIT_FROM_SALES.items() if priced_at < split}
+    if "accounting" in out and priced_at is not None:
+        out |= {key for key, split in SPLIT_FROM_ACCOUNTING.items() if priced_at < split}
     return out
 
 
@@ -129,9 +134,11 @@ async def _resolve_modules(db: AsyncSession, tenant_id: uuid.UUID) -> dict[str, 
     price_id = getattr(sub, "price_id", None)
     created = (await db.execute(select(BillingPrice.created_at).where(BillingPrice.id == price_id))).scalar_one_or_none() if price_id else None
     covers_sales = bool(included and "sales" in included and created is not None)
+    covers_accounting = bool(included and "accounting" in included and created is not None)
 
-    def legacy_bundle(key: str) -> bool:  # an older plan that sold this module as part of Sales
-        return covers_sales and key in SPLIT_FROM_SALES and created < SPLIT_FROM_SALES[key]
+    def legacy_bundle(key: str) -> bool:  # an older plan that sold this module as part of Sales (or Tax as part of Accounting)
+        return (covers_sales and key in SPLIT_FROM_SALES and created < SPLIT_FROM_SALES[key]) \
+            or (covers_accounting and key in SPLIT_FROM_ACCOUNTING and created < SPLIT_FROM_ACCOUNTING[key])
     states: dict[str, str] = {}
     for f in flags:
         if not enforce:
@@ -161,6 +168,8 @@ async def get_effective_features(db: AsyncSession, tenant_id: uuid.UUID) -> dict
     # (discount_settings.enabled), which the POS and the pricing engine check separately.
     features["discounts"] = sales and features.get("discounts", False)
     features["reports"] = sales and features.get("reports", False)  # reports read sales records
+    if "tax" in features:
+        features["tax"] = features.get("accounting", False) and features["tax"]  # the tax ledger reads the books
     return features
 
 

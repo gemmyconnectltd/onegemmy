@@ -77,6 +77,7 @@ export function ReceiptDocument({ sale, tenant, currencySymbol, fmt, vatEnabled 
       <tbody>{sale.items.map((item, index) => <tr key={item.id} className="border-b border-dotted border-border/70 last:border-0">
         <td className="receipt-num py-1.5 align-top tabular-nums text-muted">{index + 1}</td>
         <td className="py-1.5 pr-2 align-top"><p className="receipt-item-name break-words font-bold">{titleCase(item.name)}</p>
+          {item.packaging_id && item.unit_name && <small className="receipt-meta block text-muted">{item.unit_name}{item.units_per_package ? ` of ${Number(item.units_per_package)}` : ""}</small>}
           {item.variant_attributes && <small className="receipt-meta block text-muted">{Object.values(item.variant_attributes).filter(Boolean).map((a) => titleCase(String(a))).join(" · ")}</small>}
           {item.discount > 0 && <small className="receipt-meta block font-semibold text-muted">Discount −{money(item.discount)}</small>}</td>
         <td className="receipt-qty py-1.5 text-center align-top font-bold tabular-nums">{item.qty}</td>

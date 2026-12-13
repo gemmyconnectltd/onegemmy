@@ -8,9 +8,11 @@ import { Drawer } from "@/components/ui/Drawer";
 import { Field, FormFooter, Input, Select, Textarea } from "@/components/ui/Form";
 import { LoadError, Skeleton } from "@/components/ui/LoadState";
 import { TableWrap } from "@/components/ui/Table";
-import { Empty, ErrorNote, Panel, StatusBadge, TaxPageHeader, errorText, runAction, shortDate } from "@/components/tax/shared";
+import { ErrorNote, Panel, StatusBadge, TaxPageHeader, errorText, runAction, shortDate, TAX_TABLE } from "@/components/tax/shared";
 import { TAX_TYPES, taxApi, useTaxAction, useTaxProfile, type Profile, type Registration } from "@/lib/api/taxManagement";
 import { useAuth } from "@/lib/auth";
+
+const NEW_REGISTRATION: Partial<Registration> = { tax_type: "vat", status: "active", filing_frequency: "monthly" };
 
 export default function TaxProfilePage() {
   const { hasPermission } = useAuth();
@@ -21,9 +23,7 @@ export default function TaxProfilePage() {
   const p = q.data;
   return (
     <>
-      <TaxPageHeader title="Tax Profile" description="Who the business is to the tax authority, its registrations and its filing calendar.">
-        {canEdit && <Button onClick={() => setEditing({ tax_type: "vat", status: "active", filing_frequency: "monthly" })}><Plus aria-hidden />Add registration</Button>}
-      </TaxPageHeader>
+      <TaxPageHeader title="Tax Profile" description="Who the business is to the tax authority, its registrations and its filing calendar." />
       {!p ? <Skeleton className="h-64" /> : (
         <>
           <div className="grid gap-4 xl:grid-cols-3">
@@ -38,9 +38,14 @@ export default function TaxProfilePage() {
               <Link href="/settings/financial" className="mt-3 inline-block text-xs font-semibold text-accent hover:underline">Change VAT settings</Link>
             </Panel>
           </div>
-          <Panel title="Registrations and filing calendar" description="Each registration creates its obligations (periods) with their filing and payment deadlines" flush>
-            {!p.registrations.length ? <Empty>No registrations yet. Add VAT (and PAYE, withholding… when registered) with how often you file.</Empty> : (
-              <TableWrap className="rounded-none border-0">
+          <Panel title="Registrations and filing calendar" description="Each registration creates its obligations (periods) with their filing and payment deadlines" flush
+            action={canEdit && p.registrations.length > 0 ? <Button size="sm" onClick={() => setEditing(NEW_REGISTRATION)}><Plus aria-hidden />Add registration</Button> : undefined}>
+            {!p.registrations.length ? (
+              <div className="flex flex-col items-center gap-3 px-4 pb-8 pt-2 text-center">
+                <p className="text-sm text-muted">No registrations yet. Add VAT (and PAYE, withholding… when registered) with how often you file: Pesaa then creates each period and its deadlines.</p>
+                {canEdit && <Button onClick={() => setEditing(NEW_REGISTRATION)}><Plus aria-hidden />Add registration</Button>}
+              </div>) : (
+              <TableWrap className={`rounded-none border-0 ${TAX_TABLE}`}>
                 <table>
                   <thead><tr><th>Tax</th><th>Number</th><th>From</th><th>Until</th><th>Files</th><th>Return due</th><th>Payment due</th><th>Status</th><th><span className="sr-only">Edit</span></th></tr></thead>
                   <tbody>{p.registrations.map((r) => (

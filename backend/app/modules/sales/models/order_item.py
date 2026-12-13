@@ -43,6 +43,13 @@ class OrderItem(UUIDPKMixin, Base):
     tax_amount: Mapped[Decimal | None] = mapped_column(Numeric(14, 2), nullable=True)
     # The approved VAT rule version that set this line's rate (Tax Management); None for lines priced before rule versions.
     tax_rule_version_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
+    # Sold by the package (e.g. 1 Carton of 6): `quantity` stays in base units (6) for stock, cost and returns; these keep what was
+    # sold, as sold, so a later packaging or price edit never changes this line. NULL: sold in the base unit.
+    packaging_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
+    unit_name: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    units_per_package: Mapped[Decimal | None] = mapped_column(Numeric(14, 3), nullable=True)
+    package_quantity: Mapped[Decimal | None] = mapped_column(Numeric(12, 3), nullable=True)
+    package_price: Mapped[Decimal | None] = mapped_column(Numeric(12, 2), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
     order = relationship("Order", back_populates="items")

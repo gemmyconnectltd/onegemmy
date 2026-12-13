@@ -462,7 +462,10 @@ async def correct_order(db: AsyncSession, tenant_id: uuid.UUID, id: uuid.UUID, d
     if data.customer_id and await CustomerRepository(db).get_by_id_for_tenant(tenant_id, data.customer_id) is None:
         raise ValidationError("Choose a customer belonging to this business")
 
-    # Work out the new figures first, before anything is touched.
+    # Work out the new figures first, before anything is touched. Package lines become base quantities at their package price.
+    correction_ccy = await get_base_currency(db, tenant_id)
+    data = data.model_copy(update={"items": await _apply_packaging(db, tenant_id, data.items, getattr(obj, "sales_channel", None) or "retail",
+                                                                   obj.currency_code or correction_ccy, correction_ccy, obj.exchange_rate or Decimal(1), obj.branch_id)})
     subtotal = round(sum(item.line_total for item in data.items), 2)
     gross = round(subtotal - data.discount, 2)
     if gross < 0:
@@ -534,7 +537,7 @@ async def correct_order(db: AsyncSession, tenant_id: uuid.UUID, id: uuid.UUID, d
         refuse_unsaleable(product)
         row = OrderItem(id=uuid.uuid4(), requested_batch_id=item_data.batch_id, order_id=obj.id, product_id=variant.product_id if variant else item_data.product_id, variant_id=variant.id if variant else None,
                         product_name=name, sku=sku, variant_attributes=attributes, unit_price=item_data.unit_price, quantity=item_data.quantity,
-                        discount=item_data.discount, line_total=item_data.line_total)
+                        discount=item_data.discount, line_total=item_data.line_total, **_package_snapshot(item_data))
         snapshot_tax(row, vat_lines.lines[len(new_rows)])
         stock_before = Decimal(str(product.stock)) if product is not None else Decimal(0)
         line_cogs = _complete_sale_item(row, name, item_data.quantity, variant, product, sale_stock)
@@ -961,6 +964,9 @@ async def _wholesale_prices(db: AsyncSession, tenant_id: uuid.UUID, data: OrderC
     items = []
     retail: list[int] = []
     for item in data.items:
+        if item.packaging_id:
+            items.append(item)  # sold by the package: already priced at its package price
+            continue
         product = products.get(item.product_id) if item.product_id else None
         variant = variants.get(item.variant_id) if item.variant_id else None
         if product is None and variant is None:
@@ -979,10 +985,9 @@ async def _wholesale_prices(db: AsyncSession, tenant_id: uuid.UUID, data: OrderC
             continue
         pack_of = product if product is not None else await db.get(Product, variant.product_id)
         if pack_of is not None and Decimal(str(pack_of.conversion_factor or 1)) != 1:
-            # With a package size, the wholesale price is per package. Until sales can be made by the package (next phase), a
-            # packaged product is not sold at wholesale: charging the package price per base unit would be wrong.
+            # With a package size, the product's wholesale price is per package: charging it per base unit would be wrong.
             raise ValidationError(f"{name}: its wholesale price is per {pack_of.purchase_unit.name if pack_of.purchase_unit else 'package'}. "
-                                  "Selling by the package is not available yet; sell it at retail for now.")
+                                  "Sell it by the package, or at retail.")
         minimum = (variant.wholesale_min_qty if variant is not None and variant.wholesale_min_qty is not None else None) \
             or (product.wholesale_min_qty if product is not None else None)
         if minimum is not None and Decimal(str(item.quantity)) < Decimal(str(minimum)):
@@ -1007,8 +1012,8 @@ async def _check_price_overrides(db: AsyncSession, tenant_id: uuid.UUID, user_id
         return
     below = []
     for item in data.items:
-        if not item.product_id and not item.variant_id:
-            continue
+        if (not item.product_id and not item.variant_id) or item.packaging_id:
+            continue  # a package line is at its own package price, which is the list price for that package
         variant = await db.get(ProductVariant, item.variant_id) if item.variant_id else None
         product = await db.get(Product, variant.product_id if variant else item.product_id)
         if product is None or product.tenant_id != tenant_id:
@@ -1039,6 +1044,59 @@ async def _check_price_overrides(db: AsyncSession, tenant_id: uuid.UUID, user_id
                        changes={"approved_by": str(request.decided_by), "lines": request.payload.get("lines")})
 
 
+def _package_snapshot(item) -> dict:
+    """What a line was sold in, frozen on the sale line (empty for a line in the base unit)."""
+    if not getattr(item, "packaging_id", None):
+        return {}
+    return {"packaging_id": item.packaging_id, "unit_name": item.unit_name, "units_per_package": item.units_per_package,
+            "package_quantity": item.package_quantity, "package_price": item.package_price}
+
+
+async def _apply_packaging(db: AsyncSession, tenant_id: uuid.UUID, lines: list, channel: str, currency_code: str, base_ccy: str, fx_rate,
+                           branch_id: uuid.UUID | None) -> list:
+    """Lines sold by the package (1 Carton of aluminium foil = 6 pieces) become base quantities (6) for stock, cost and returns, priced at
+    the package's exact price: its own retail or wholesale price, else its base units at this branch's unit price. Whole packages only.
+    Any snapshot sent by the client is replaced; a line without a package carries none."""
+    if not any(getattr(i, "packaging_id", None) or getattr(i, "unit_name", None) or getattr(i, "package_price", None) is not None for i in lines):
+        return lines
+    from app.modules.inventory.service import packaging as pk
+    from app.modules.inventory.service.branch_pricing import branch_prices, is_enabled
+    clear = {"unit_name": None, "units_per_package": None, "package_quantity": None, "package_price": None}
+    rate = Decimal(str(fx_rate or 1)) if currency_code != base_ccy else Decimal(1)
+    ids = {i.product_id for i in lines if i.packaging_id and i.product_id}
+    own = await branch_prices(db, tenant_id, branch_id, ids) if ids and branch_id is not None and await is_enabled(db, tenant_id) else {}
+    out = []
+    for item in lines:
+        if not item.packaging_id:
+            out.append(item.model_copy(update=clear))
+            continue
+        if item.variant_id or not item.product_id:
+            raise ValidationError(f"'{item.product_name}': packages are sold for products without variants")
+        product = await db.get(Product, item.product_id)
+        if product is None or product.tenant_id != tenant_id:
+            raise ValidationError("A line refers to a product that is not in this business")
+        pack = await pk.resolve(db, tenant_id, product.id, item.packaging_id, purpose="sale")
+        count = Decimal(str(item.package_quantity if item.package_quantity is not None else item.quantity))
+        if count <= 0 or count != count.to_integral_value():
+            raise ValidationError(f"{product.name}: sell whole {pack.name} packages (1, 2, 3…), or sell loose units")
+        if channel == "wholesale" and pack.wholesale_min_qty is not None and count < Decimal(str(pack.wholesale_min_qty)):
+            raise ValidationError(f"{product.name}: the wholesale minimum is {Decimal(str(pack.wholesale_min_qty)).normalize():f} {pack.name}")
+        unit_price = Decimal(str(own.get(product.id, product.price) or 0))
+        price, explicit = pk.package_price(pack, channel, unit_price)
+        if channel == "wholesale" and not explicit:
+            price, _ = pk.package_price(pack, "retail", unit_price)  # no wholesale package price: the package sells at its retail price
+        price = (price / rate).quantize(Decimal("0.01"))
+        size = Decimal(str(pack.units_per_package))
+        gross = (price * count).quantize(Decimal("0.01"))
+        if Decimal(str(item.discount or 0)) > gross:
+            raise ValidationError(f"The discount on '{product.name}' is more than its price")
+        out.append(item.model_copy(update={
+            "quantity": float(count * size), "package_quantity": float(count), "unit_price": float(price / size),
+            "line_total": float(gross - Decimal(str(item.discount or 0))), "unit_name": pack.name, "units_per_package": float(size),
+            "package_price": float(price)}))
+    return out
+
+
 async def _server_prices(db: AsyncSession, tenant_id: uuid.UUID, branch_id: uuid.UUID | None, data: OrderCreate,
                          currency_code: str, base_ccy: str, fx_rate) -> OrderCreate:
     """Branch prices: the price of each product line is the server's, never the one sent: this branch's price when it has one,
@@ -1060,8 +1118,8 @@ async def _server_prices(db: AsyncSession, tenant_id: uuid.UUID, branch_id: uuid
     rate = Decimal(str(fx_rate or 1)) if currency_code != base_ccy else Decimal(1)
     items = []
     for item in data.items:
-        base = (variant_own.get(item.variant_id) if item.variant_id
-                else own.get(item.product_id, defaults.get(item.product_id)) if item.product_id else None)
+        base = None if item.packaging_id else (variant_own.get(item.variant_id) if item.variant_id
+                                                else own.get(item.product_id, defaults.get(item.product_id)) if item.product_id else None)
         if base is None:
             items.append(item)
             continue
@@ -1119,6 +1177,8 @@ async def create_order(
     await _refuse_hidden_products(db, tenant_id, sale_branch, data.items)
     if data.sales_channel == "wholesale" and not await wholesale_enabled(db, tenant_id):
         raise ValidationError("Wholesale isn't switched on for this business. Sell at retail, or contact Pesaa to switch wholesale on.")
+    # Lines sold by the package: base quantity for stock, and the exact package price (never derived from a rounded unit price).
+    data = data.model_copy(update={"items": await _apply_packaging(db, tenant_id, data.items, data.sales_channel, currency_code, base_ccy, fx_rate, sale_branch)})
     if not preserve_quotation_prices:
         if data.sales_channel == "wholesale":
             data = await _wholesale_prices(db, tenant_id, data, currency_code, base_ccy, fx_rate, sale_branch)
@@ -1317,6 +1377,7 @@ async def create_order(
             quantity=item_data.quantity,
             discount=item_data.discount,
             line_total=item_data.line_total,
+            **_package_snapshot(item_data),
         )
         snapshot_tax(item, vat_lines.lines[len(created_items)])
         db.add(item)

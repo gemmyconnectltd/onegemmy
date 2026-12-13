@@ -154,6 +154,11 @@ async def _describe(db: AsyncSession, tenant_id: uuid.UUID, kind: str, subject_i
         if variant is None or variant.product_id != product.id:
             raise NotFoundError("Variant not found")
     name = f"{product.name}" + (f" ({variant.sku or 'variant'})" if variant else "")
+    if kind == "stock_adjustment" and payload.get("adjustment_id"):
+        # A stock adjustment document (Inventory › Stock Adjustments): it was validated when it was raised and is posted on approval.
+        sign = "+" if payload.get("direction") == "increase" else "−"
+        return (f"Stock adjustment {payload.get('number')}: {sign}{payload.get('quantity_label')} {name}",
+                {"old_stock": payload.get("stock_before"), "new_stock": payload.get("stock_after")})
     if kind == "price_change":
         new_price = payload.get("new_price")
         if new_price is None or float(new_price) < 0:
@@ -211,6 +216,7 @@ async def decide(db: AsyncSession, user, request_id: uuid.UUID, *, approve: bool
     request.status = "approved" if approve else "rejected"
     if approve:
         await execute(db, request, user)
+    await _sync_adjustment(db, request)
     await record_audit(db, tenant_id=user.tenant_id, actor_user_id=user.id, actor_name=request.decided_by_name, action=f"approval.{request.status}",
                        entity_type="approval", entity_id=str(request.id), summary=f"{KIND_LABEL[request.kind]} {request.status}: {request.title}", changes={"note": note, "payload": request.payload})
     await db.commit()
@@ -285,6 +291,10 @@ async def _apply(db: AsyncSession, request: ApprovalRequest) -> None:
         return
     if request.kind == "stock_transfer":
         return  # approval unlocks the transfer; the people doing it still move it along
+    if request.kind == "stock_adjustment" and payload.get("adjustment_id"):
+        from app.modules.inventory.service.adjustment import post_approved
+        await post_approved(db, request)
+        return
     from app.modules.inventory.repository import ProductRepository
     await ProductRepository(db).lock_stock(request.tenant_id, {request.subject_id}, set())
     product = await db.get(Product, request.subject_id)
@@ -347,10 +357,20 @@ async def cancel(db: AsyncSession, user, request_id: uuid.UUID) -> ApprovalReque
     if request.status != "pending":
         raise ConflictError(f"This request was already {request.status}")
     request.status = "cancelled"
+    await _sync_adjustment(db, request)
     await record_audit(db, tenant_id=user.tenant_id, actor_user_id=user.id, actor_name=user.full_name or user.email, action="approval.cancelled",
                        entity_type="approval", entity_id=str(request.id), summary=f"{KIND_LABEL[request.kind]} withdrawn: {request.title}")
     await db.commit()
     return request
+
+
+async def _sync_adjustment(db: AsyncSession, request: ApprovalRequest) -> None:
+    """A stock adjustment document follows its request: rejected or withdrawn here, it is rejected or cancelled there (an approved one
+    is posted by execute, or keeps waiting with the reason when posting failed)."""
+    if request.kind != "stock_adjustment" or not (request.payload or {}).get("adjustment_id"):
+        return
+    from app.modules.inventory.service.adjustment import follow_request
+    await follow_request(db, request)
 
 
 async def _get(db: AsyncSession, tenant_id: uuid.UUID, request_id: uuid.UUID, lock: bool = False) -> ApprovalRequest:

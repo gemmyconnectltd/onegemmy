@@ -19,10 +19,13 @@ import { FileDropzone } from "@/components/ui/FormKit";
 import { useConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { useDebouncedValue } from "@/lib/useDebouncedValue";
 
-type Row = { isService: boolean; expenseAccount: string; taxRate: 0 | 18; id: string; product: ApiProduct | null; productId: string; name: string; sku: string | null; variantId: string; cost: string; quantity: string; updateCost: boolean; updatePrice: boolean; sellingPrice: string };
-const newRow = (id: string): Row => ({isService: false, expenseAccount: "", taxRate: 18, id, product: null, productId: "", name: "", sku: null, variantId: "", cost: "", quantity: "1", updateCost: false, updatePrice: false, sellingPrice: ""});
+type Row = { isService: boolean; expenseAccount: string; taxRate: 0 | 18; id: string; product: ApiProduct | null; productId: string; name: string; sku: string | null; variantId: string; cost: string; quantity: string; updateCost: boolean; updatePrice: boolean; sellingPrice: string;
+  /** What the line is bought in: "" the product's default purchase package, "base" loose base units, or a package id. */
+  unit: string };
+const newRow = (id: string): Row => ({isService: false, expenseAccount: "", taxRate: 18, id, product: null, productId: "", name: "", sku: null, variantId: "", cost: "", quantity: "1", updateCost: false, updatePrice: false, sellingPrice: "", unit: ""});
 
-export function PurchaseEditor({ initial, onClose, onSaved, page = false }: { initial?: PurchaseOrder; onClose: () => void; onSaved: (purchase: PurchaseOrder) => void; page?: boolean }) {
+/** prefillProductId: start a new order with this product on the first line (the reorder link of Inventory Reports → stock alerts). */
+export function PurchaseEditor({ initial, onClose, onSaved, page = false, prefillProductId }: { initial?: PurchaseOrder; onClose: () => void; onSaved: (purchase: PurchaseOrder) => void; page?: boolean; prefillProductId?: string }) {
   const { currency, vatEnabled } = useAppConfig();
   const { hasPermission, activeBranchId, user } = useAuth();
   const canPrice = hasPermission("pricing:update");
@@ -39,7 +42,16 @@ export function PurchaseEditor({ initial, onClose, onSaved, page = false }: { in
   const [instructions, setInstructions] = useState(initial?.delivery_instructions || "");
   const [notes, setNotes] = useState(initial?.notes || "");
   const [dirty, setDirty] = useState(false);
-  const [rows, setRows] = useState<Row[]>(() => initial ? initial.items.map(item => ({isService: !!item.is_service, expenseAccount: item.expense_account_id || "", taxRate: Number(item.tax_rate ?? 18) === 0 ? 0 : 18, id: item.id, product: null, productId: item.product_id || "", name: item.product_name, sku: item.sku, variantId: item.variant_id || "", cost: String(item.unit_cost), quantity: String(item.quantity), updateCost: !!item.update_catalog_cost, updatePrice: item.selling_price != null, sellingPrice: item.selling_price != null ? String(item.selling_price) : ""})) : [newRow("first")]);
+  const [rows, setRows] = useState<Row[]>(() => initial ? initial.items.map(item => ({isService: !!item.is_service, expenseAccount: item.expense_account_id || "", taxRate: Number(item.tax_rate ?? 18) === 0 ? 0 : 18, id: item.id, product: null, productId: item.product_id || "", name: item.product_name, sku: item.sku, variantId: item.variant_id || "", cost: String(item.unit_cost), quantity: String(item.quantity), updateCost: !!item.update_catalog_cost, updatePrice: item.selling_price != null, sellingPrice: item.selling_price != null ? String(item.selling_price) : "",
+    unit: item.packaging_id ? String(item.packaging_id) : item.stock_factor != null && Number(item.stock_factor) === 1 ? "base" : ""})) : [newRow("first")]);
+  const prefill = useProduct(!initial ? prefillProductId : undefined);
+  useEffect(() => {
+    const value = prefill.data;
+    if (!value) return;
+    queueMicrotask(() => setRows(previous => previous.length === 1 && !previous[0].productId
+      ? [{...previous[0], product: value, productId: value.id, name: value.name, sku: value.sku, cost: (Number(purchaseLineMinor(String(value.cost), String(value.conversion_factor || 1)) || BigInt(0)) / 100).toFixed(2), sellingPrice: String(value.price)}]
+      : previous));
+  }, [prefill.data]);
   const branchId = initial?.branch_id || activeBranchId || undefined;
   const branch = useMyBranch(branchId, {enabled: !!branchId});
   const create = useCreatePurchaseOrder(), update = useUpdatePurchaseOrder();
@@ -72,7 +84,8 @@ export function PurchaseEditor({ initial, onClose, onSaved, page = false }: { in
     submitting.current = true;
     if (!clientReference.current) clientReference.current = crypto.randomUUID();
     try {
-      const data = {supplier_id: supplier || null, branch_id: initial?.branch_id || activeBranchId || null, order_date: orderDate, payment_terms_days: terms === "" ? null : Number(terms), supplier_reference: supplierRef.trim() || null, delivery_instructions: instructions.trim() || null, expected_date: expected || null, notes: notes.trim() || null, status, client_reference: clientReference.current, currency_code: code, items: rows.map(row => ({is_service: row.isService, expense_account_id: row.isService ? row.expenseAccount : null, tax_rate: vatEnabled ? row.taxRate : 0 as 0 | 18, product_id: row.productId || null, variant_id: row.variantId || null, product_name: row.name, sku: row.sku, unit_cost: row.cost, quantity: row.quantity, update_catalog_cost: row.updateCost, selling_price: row.updatePrice ? row.sellingPrice : null}))};
+      const data = {supplier_id: supplier || null, branch_id: initial?.branch_id || activeBranchId || null, order_date: orderDate, payment_terms_days: terms === "" ? null : Number(terms), supplier_reference: supplierRef.trim() || null, delivery_instructions: instructions.trim() || null, expected_date: expected || null, notes: notes.trim() || null, status, client_reference: clientReference.current, currency_code: code, items: rows.map(row => ({is_service: row.isService, expense_account_id: row.isService ? row.expenseAccount : null, tax_rate: vatEnabled ? row.taxRate : 0 as 0 | 18, product_id: row.productId || null, variant_id: row.variantId || null, product_name: row.name, sku: row.sku, unit_cost: row.cost, quantity: row.quantity, update_catalog_cost: row.updateCost, selling_price: row.updatePrice ? row.sellingPrice : null,
+        packaging_id: !row.isService && row.unit && row.unit !== "base" ? row.unit : null, base_unit: !row.isService && row.unit === "base"}))};
       const result = initial ? await update.mutateAsync({id: initial.id, data}) : await create.mutateAsync(data);
       setSavingFiles(true);
       for (const file of files) await attach.mutateAsync({id: result.data.id, file});
@@ -97,7 +110,7 @@ export function PurchaseEditor({ initial, onClose, onSaved, page = false }: { in
           </div>
         </section>
         <section className="min-w-0 rounded-xl border border-border bg-card"><div className="flex items-center justify-between p-4"><h2 className="pesaa-card-title">Purchase items</h2><Button variant="outline" size="sm" disabled={rows.length >= 200} onClick={() => {setDirty(true); setRows(previous => [...previous, newRow(crypto.randomUUID())]);}}><Plus size={14} />Add item</Button></div>
-          <TableScroll mobileLayout="cards" label="Purchase items"><table className="w-full min-w-[900px] table-fixed text-left text-sm"><colgroup><col /><col className="w-28" /><col className="w-24" /><col className="w-32" /><col className="w-36" /><col className="w-32" /><col className="w-12" /></colgroup><thead><tr><th className="px-3 py-2.5 whitespace-nowrap">Product / variant</th><th className="px-3 py-2.5 whitespace-nowrap">SKU</th><th className="px-3 py-2.5 whitespace-nowrap text-right">Qty</th><th className="px-3 py-2.5 whitespace-nowrap text-right">Unit cost</th><th className="px-3 py-2.5 whitespace-nowrap">Tax</th><th className="px-3 py-2.5 whitespace-nowrap text-right">Line total</th><th className="px-3 py-2.5"><span className="sr-only">Remove</span></th></tr></thead><tbody className="divide-y divide-border">{rows.map((row, index) => <PurchaseRow key={row.id} row={row} index={index} currency={code} catalogCurrency={currency} money={money} canPrice={canPrice} vatEnabled={vatEnabled} onChange={patch => change(row.id, patch)} onRemove={rows.length > 1 ? () => {setDirty(true); setRows(previous => previous.filter(item => item.id !== row.id));} : undefined} />)}</tbody></table></TableScroll>
+          <TableScroll mobileLayout="cards" label="Purchase items"><table className="w-full min-w-[900px] table-fixed text-left text-sm"><colgroup><col /><col className="w-28" /><col className="w-40" /><col className="w-32" /><col className="w-36" /><col className="w-32" /><col className="w-12" /></colgroup><thead><tr><th className="px-3 py-2.5 whitespace-nowrap">Product / variant</th><th className="px-3 py-2.5 whitespace-nowrap">SKU</th><th className="px-3 py-2.5 whitespace-nowrap text-right">Qty and unit</th><th className="px-3 py-2.5 whitespace-nowrap text-right">Cost per unit</th><th className="px-3 py-2.5 whitespace-nowrap">Tax</th><th className="px-3 py-2.5 whitespace-nowrap text-right">Line total</th><th className="px-3 py-2.5"><span className="sr-only">Remove</span></th></tr></thead><tbody className="divide-y divide-border">{rows.map((row, index) => <PurchaseRow key={row.id} row={row} index={index} currency={code} catalogCurrency={currency} money={money} canPrice={canPrice} vatEnabled={vatEnabled} onChange={patch => change(row.id, patch)} onRemove={rows.length > 1 ? () => {setDirty(true); setRows(previous => previous.filter(item => item.id !== row.id));} : undefined} />)}</tbody></table></TableScroll>
           <p className="p-4 text-xs text-muted">Costs are VAT-inclusive. Catalog price changes apply only when received. Service lines post to their selected expense account and never increase stock.</p>
         </section>
         <section className="space-y-4 rounded-xl border border-border bg-card p-4"><h2 className="pesaa-card-title">Notes and attachments</h2><div className="grid gap-3 sm:grid-cols-2"><Field label="Purchase notes"><Textarea rows={3} maxLength={5000} placeholder="e.g. Reorder for Q4 stock, urgent delivery…" value={notes} onChange={event => setNotes(event.target.value)} /></Field><Field label="Delivery instructions"><Textarea rows={3} maxLength={2000} placeholder="e.g. Deliver to main store, before 5 PM…" value={instructions} onChange={event => setInstructions(event.target.value)} /></Field></div><FileDropzone label="Attachments" files={files} onChange={setFiles} hint="PDF, PNG or JPEG. Up to 10 files, 5 MB each. Files upload after the order is saved." /></section>
@@ -106,6 +119,27 @@ export function PurchaseEditor({ initial, onClose, onSaved, page = false }: { in
     </fieldset>
   </form>;
   return page ? content : <Drawer open title={initial ? "Edit Purchase" : "New Purchase"} size="xl" onClose={leave}><div className="p-5">{content}</div></Drawer>;
+}
+
+/** Buy by the package (3 Cartons of 6 = 18 pieces) or in loose base units. The cost follows the unit picked; stock receives
+ *  quantity × the package size, which is frozen on the order line. */
+function PurchaseUnit({product, row, currency, catalogCurrency, onChange, index}: {product: ApiProduct; row: Row; currency: string; catalogCurrency: string; onChange: (patch: Partial<Row>) => void; index: number}) {
+  const packages = (product.packages ?? []).filter(item => item.can_purchase);
+  const base = product.unit?.name || "unit";
+  const fallback = packages.find(item => item.is_purchase_default);
+  if (!packages.length) return <p className="text-right text-[11px] text-muted">per {base}</p>;
+  const size = (unit: string) => unit === "base" ? 1 : (packages.find(item => item.id === unit) ?? fallback)?.units_per_package ?? Number(product.conversion_factor || 1);
+  const choose = (unit: string) => onChange({unit, cost: currency === catalogCurrency ? (Number(product.cost || 0) * size(unit)).toFixed(2) : row.cost});
+  const factor = size(row.unit);
+  const qty = Number(row.quantity || 0);
+  return <>
+    <Select aria-label={`Unit ${index + 1}`} className="text-xs" value={row.unit} onChange={event => choose(event.target.value)}>
+      {fallback && <option value="">{fallback.name} of {fallback.units_per_package}</option>}
+      {packages.filter(item => item.id !== fallback?.id).map(item => <option key={item.id} value={item.id}>{item.name} of {item.units_per_package}</option>)}
+      <option value="base">{base} (loose)</option>
+    </Select>
+    {factor !== 1 && qty > 0 && <p className="text-right text-[11px] text-muted">= {Number((qty * factor).toFixed(3)).toLocaleString()} {base}</p>}
+  </>;
 }
 
 function PurchaseRow({row, index, currency, catalogCurrency, money, canPrice, vatEnabled, onChange, onRemove}: {row: Row; index: number; currency: string; catalogCurrency: string; money: (value: string | number, code?: string) => string; canPrice: boolean; vatEnabled: boolean; onChange: (patch: Partial<Row>) => void; onRemove?: () => void}) {
@@ -135,7 +169,8 @@ function PurchaseRow({row, index, currency, catalogCurrency, money, canPrice, va
       </>}
     </td>
     <td className="px-3 py-3 text-xs text-muted whitespace-nowrap break-keep">{row.sku || "—"}</td>
-    <td className="px-3 py-3"><Input aria-label={`Quantity ${index + 1}`} className="text-right tabular-nums" inputMode="decimal" required value={row.quantity} onChange={event => onChange({quantity: event.target.value})} /></td>
+    <td className="space-y-1.5 px-3 py-3"><Input aria-label={`Quantity ${index + 1}`} className="text-right tabular-nums" inputMode="decimal" required value={row.quantity} onChange={event => onChange({quantity: event.target.value})} />
+      {!row.isService && product && !product.has_variants && <PurchaseUnit product={product} row={row} currency={currency} catalogCurrency={catalogCurrency} onChange={onChange} index={index} />}</td>
     <td className="px-3 py-3"><Input aria-label={`Unit cost ${index + 1}`} className="text-right tabular-nums" inputMode="decimal" required value={row.cost} onChange={event => onChange({cost: event.target.value})} /></td>
     <td className="px-3 py-3"><Select aria-label={`Tax ${index + 1}`} disabled={!vatEnabled} value={vatEnabled ? row.taxRate : 0} onChange={event => onChange({taxRate: Number(event.target.value) as 0 | 18})}><option value={18}>VAT 18% included</option><option value={0}>Exempt / no VAT</option></Select></td>
     <td className="whitespace-nowrap px-3 py-3 text-right font-semibold tabular-nums">{total === null ? "—" : money(Number(total) / 100, currency)}</td>

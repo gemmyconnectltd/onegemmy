@@ -177,12 +177,15 @@ async def health(db: AsyncSession, tenant_id: uuid.UUID) -> list[dict]:
 
     add("tin", profile and profile.tin, "Tax identification number", "Recorded" if profile and profile.tin else "Add the business's TIN to the tax profile", "/tax/profile")
     vat_on = bool(getattr(tenant, "vat_enabled", False))
+    not_needed = "Not needed: the business is not VAT-registered"
     add("vat_registration", not vat_on or any(r.tax_type == "vat" for r in regs), "VAT registration and filing calendar",
-        "Set up" if any(r.tax_type == "vat" for r in regs) else "Add the VAT registration with its filing frequency so obligations are created", "/tax/profile")
-    add("calendar", all(r.filing_frequency for r in regs), "Filing calendars", "Every registration has a filing frequency" if all(r.filing_frequency for r in regs)
+        "Set up" if any(r.tax_type == "vat" for r in regs) else not_needed if not vat_on
+        else "Add the VAT registration with its filing frequency so obligations are created", "/tax/profile")
+    add("calendar", all(r.filing_frequency for r in regs), "Filing calendars", "No registrations yet" if not regs else "Every registration has a filing frequency" if all(r.filing_frequency for r in regs)
         else "Some registrations have no filing frequency: no obligations are created for them", "/tax/profile")
     vat = await _current_version(db, tenant_id, "vat")
-    add("vat_rule", not vat_on or vat, "Approved VAT rule in force", "In force" if vat else "No approved standard VAT rate in force today", "/tax/rules", "critical")
+    add("vat_rule", not vat_on or vat, "Approved VAT rule in force", "In force" if vat else not_needed if not vat_on else "No approved standard VAT rate in force today",
+        "/tax/rules", "critical")
     pending = (await db.execute(select(func.count()).select_from(TaxRuleVersion).where(TaxRuleVersion.tenant_id == tenant_id,
                                                                                        TaxRuleVersion.status.in_(("draft", "pending_review"))))).scalar_one()
     add("pending_rules", pending == 0, "Rules waiting for review", "None" if not pending else f"{pending} rule version(s) wait for professional review and approval: they do not calculate until approved", "/tax/rules", "info")
@@ -194,7 +197,8 @@ async def health(db: AsyncSession, tenant_id: uuid.UUID) -> list[dict]:
     unreviewed = (await db.execute(select(func.count()).select_from(Product).where(Product.tenant_id == tenant_id, Product.is_active.is_(True),
                                                                                    Product.vat_treatment.is_(None)))).scalar_one()
     add("classification", not vat_on or unreviewed == 0, "Product VAT classification",
-        "All products classified" if not unreviewed else f"{unreviewed} active product(s) not reviewed (priced as standard-rated)", "/tax/classification", "info")
+        "All products classified" if not unreviewed else not_needed if not vat_on else f"{unreviewed} active product(s) not reviewed (priced as standard-rated)",
+        "/tax/classification", "info")
     unread = await ledger.unread(db, tenant_id)
     add("ledger", unread == 0, "Tax ledger up to date", "Up to date" if not unread else f"{unread} journal(s) waiting to be read", "/tax/ledger", "info")
     start = today.replace(month=1, day=1)
@@ -265,7 +269,9 @@ async def dashboard(db: AsyncSession, tenant_id: uuid.UUID, start: date, end: da
     for b in branches.values():
         b["net"] = b["output"] - b["input"]
 
-    recent = (await db.execute(select(TaxLedgerEntry).where(TaxLedgerEntry.tenant_id == tenant_id, *([TaxLedgerEntry.branch_id.in_(branch_ids)] if branch_ids is not None else []))
+    # Lines that carry tax: a zero-tax line (an exempt sale, or a sale before VAT registration) is in the ledger, not in this short list.
+    recent = (await db.execute(select(TaxLedgerEntry).where(TaxLedgerEntry.tenant_id == tenant_id, TaxLedgerEntry.tax_amount != 0,
+                                                            *([TaxLedgerEntry.branch_id.in_(branch_ids)] if branch_ids is not None else []))
                                .order_by(TaxLedgerEntry.entry_no.desc()).limit(10))).scalars().all()
 
     out = {"start": start, "end": end, "kpis": {"output_tax": total_output, "input_tax": total_input, "net_tax": total_output - total_input,

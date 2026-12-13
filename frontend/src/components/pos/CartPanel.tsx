@@ -37,6 +37,8 @@ interface CartPanelProps {
   onUpdateQty: (id: string, delta: number) => void;
   onUpdateDiscount: (id: string, discount: number) => void;
   onUpdatePrice?: (id: string, price: number) => void;
+  /** Switch a line between loose units ("") and one of the product's packages. */
+  onChangeUnit?: (id: string, packagingId: string) => void;
   priceEditingDisabled?: boolean;
   linePricing?: { ref: string; discount: string; net: string; rules: { name: string; amount: string; kind: string }[] }[];
   /** Each line's VAT treatment from the server's tax engine (shown only when it is not the standard rate). */
@@ -55,7 +57,7 @@ interface CartPanelProps {
 export function CartPanel({
   cart, customers, customerId, customerName, notes, currencySymbol, fmt,
   onCustomerChange, saleAt, onSaleAtChange, team = [], salespersonId = "", onSalespersonChange, onNotesChange, onUpdateQty, onRemoveItem, onClear, onHold, onQuote, quoting = false,
-  showCashReceived, onUpdateCashReceived, onUpdatePrice, priceEditingDisabled, linePricing, lineVat,
+  showCashReceived, onUpdateCashReceived, onUpdatePrice, onChangeUnit, priceEditingDisabled, linePricing, lineVat,
 }: CartPanelProps) {
   const totalItems = cart.reduce((s, i) => s + i.qty, 0);
 
@@ -272,6 +274,17 @@ export function CartPanel({
                       </p>
                     )}
                     {appliedDiscount > 0 && <div className="flex flex-wrap items-center gap-2 text-xs"><s className="text-muted">{currencySymbol} {fmt(item.price * item.qty)}</s><span className="text-accent">{priced?.rules.map(rule => rule.name).join(" · ") || "Manual discount"}</span></div>}
+                    {/* Sold by the unit or by one of the product's packages */}
+                    {onChangeUnit && item.unitOptions && (
+                      <div className="mt-1 flex items-center gap-1.5 text-[11px]">
+                        <label htmlFor={`unit-${item.id}`} className="shrink-0 text-muted">Sell by</label>
+                        <select id={`unit-${item.id}`} value={item.packaging_id ?? ""} onChange={(e) => onChangeUnit(item.id, e.target.value)}
+                          className="h-6 min-w-0 max-w-[11rem] truncate rounded-md border border-border bg-card px-1.5 text-[11px] font-semibold text-foreground outline-none focus:border-accent focus-visible:outline-2 focus-visible:outline-accent">
+                          {item.unitOptions.map(option => <option key={option.id} value={option.id}>{option.label}</option>)}
+                        </select>
+                        {item.units_per_package ? <span className="truncate text-muted">= {Number((item.qty * item.units_per_package).toFixed(3))} units</span> : null}
+                      </div>
+                    )}
                     {/* Line 2: unit price, the stepper and remove */}
                     <div className="mt-1 flex items-center justify-between gap-2">
                       {onUpdatePrice ? <UnitPriceEditor key={`${item.id}:${item.price}:${item.cost ?? 0}`} item={item} currencySymbol={currencySymbol} fmt={fmt} disabled={priceEditingDisabled} onCommit={price => onUpdatePrice(item.id, price)} /> : <p className="min-w-0 truncate font-mono text-[10.5px] text-muted">{currencySymbol} {fmt(item.price)}</p>}

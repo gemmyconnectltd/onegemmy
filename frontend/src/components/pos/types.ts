@@ -28,6 +28,18 @@ export type Product = {
   subcategory?: string | null;
   has_variants?: boolean;
   variants?: Variant[];
+  /** Packages the product is also sold in (1 Carton = 6 pieces): their own prices, else their base units at the unit price. */
+  packages?: SellPackage[];
+};
+
+export type SellPackage = {
+  id: string;
+  name: string;
+  units_per_package: number;
+  barcode?: string | null;
+  retail_price: number | null;
+  wholesale_price: number | null;
+  wholesale_min_qty: number | null;
 };
 
 export type Variant = {
@@ -60,6 +72,12 @@ export type CartItem = {
   variant_attributes?: Record<string, string> | null;
   /** Brand and unit of the product, shown under the line so the cashier sees exactly which product was added. */
   details?: string | null;
+  /** Sold by the package: qty counts packages, price is one package's price and each holds units_per_package base units. */
+  packaging_id?: string | null;
+  unit_name?: string | null;
+  units_per_package?: number | null;
+  /** The units this line can be switched to ("" = loose base units), filled by the till for products with packages. */
+  unitOptions?: { id: string; label: string }[];
 };
 
 export type HeldOrder = {

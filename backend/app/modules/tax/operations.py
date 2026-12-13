@@ -193,6 +193,41 @@ async def create_period(db: AsyncSession, tenant_id: uuid.UUID, user, data) -> T
     return p
 
 
+async def create_common_periods(db: AsyncSession, tenant_id: uuid.UUID, user, data) -> dict:
+    """Every period of one calendar year for each tax chosen. A period that already exists, or overlaps one of the same tax
+    (e.g. a quarter where months are already open), is skipped, so running it twice changes nothing. No deadline is invented:
+    due days not given are taken from that tax's registration, otherwise left empty."""
+    starts, day = [], date(data.year, 1, 1)
+    while day.year == data.year:
+        start, end = _bounds(day, data.frequency)
+        starts.append((start, end))
+        day = end + timedelta(days=1)
+    created = skipped = 0
+    for tax_type in dict.fromkeys(data.tax_types):
+        reg = (await db.execute(select(TaxRegistration).where(TaxRegistration.tenant_id == tenant_id, TaxRegistration.tax_type == tax_type)
+                                .order_by(TaxRegistration.effective_from.desc()).limit(1))).scalar_one_or_none()
+        filing_days = data.filing_due_days if data.filing_due_days is not None else (reg.filing_due_days if reg else None)
+        payment_days = data.payment_due_days if data.payment_due_days is not None else (reg.payment_due_days if reg else None)
+        existing = (await db.execute(select(TaxPeriod.start_date, TaxPeriod.end_date).where(
+            TaxPeriod.tenant_id == tenant_id, TaxPeriod.tax_type == tax_type, TaxPeriod.end_date >= date(data.year, 1, 1),
+            TaxPeriod.start_date <= date(data.year, 12, 31)))).all()
+        for start, end in starts:
+            if any(s <= end and e >= start for s, e in existing):
+                skipped += 1
+                continue
+            db.add(TaxPeriod(tenant_id=tenant_id, tax_type=tax_type, frequency=data.frequency, start_date=start, end_date=end,
+                             filing_due=end + timedelta(days=filing_days) if filing_days is not None else None,
+                             payment_due=end + timedelta(days=payment_days) if payment_days is not None else None,
+                             opening_balance=0, status="open"))
+            created += 1
+    await db.flush()
+    names = ", ".join(TAX_TYPE_LABELS.get(t, t) for t in dict.fromkeys(data.tax_types))
+    await record_audit(db, tenant_id=tenant_id, actor_user_id=user.id, actor_name=user.full_name, action="tax.period.create", entity_type="tax_period",
+                       entity_id=None, summary=f"Added {created} {data.frequency} periods for {data.year} ({names}); {skipped} already there",
+                       changes={"tax_types": list(dict.fromkeys(data.tax_types)), "frequency": data.frequency, "year": data.year, "created": created, "skipped": skipped})
+    return {"created": created, "skipped": skipped}
+
+
 async def update_period(db: AsyncSession, tenant_id: uuid.UUID, user, period_id: uuid.UUID, data) -> TaxPeriod:
     p = await get_period(db, tenant_id, period_id, lock=True)
     if p.status == "closed":

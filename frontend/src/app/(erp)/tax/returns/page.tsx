@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useState } from "react";
 import { AlertTriangle } from "lucide-react";
@@ -9,7 +10,7 @@ import { ExportButton } from "@/components/ui/ExportButton";
 import { Field, Input, Select, Textarea } from "@/components/ui/Form";
 import { LoadError, Skeleton } from "@/components/ui/LoadState";
 import { TableWrap } from "@/components/ui/Table";
-import { Empty, ErrorNote, Panel, StatusBadge, TaxPageHeader, dateTime, errorText, shortDate, todayISO, useTaxMoney, words } from "@/components/tax/shared";
+import { Empty, ErrorNote, Panel, StatusBadge, TaxPageHeader, dateTime, errorText, shortDate, todayISO, useTaxMoney, words, TAX_TABLE } from "@/components/tax/shared";
 import { taxApi, useTaxAction, useTaxReturn, useTaxReturns, type TaxReturn } from "@/lib/api/taxManagement";
 import { useAuth } from "@/lib/auth";
 
@@ -33,8 +34,8 @@ function Returns() {
         <Field label="Status"><Select value={status} onChange={(e) => setStatus(e.target.value)}><option value="">All</option>
           {["draft", "under_review", "approved", "filed", "paid", "closed"].map((s) => <option key={s} value={s}>{words(s)}</option>)}</Select></Field>
       </div>
-      {!q.data ? <Skeleton className="h-64" /> : !q.data.length ? <Panel title="No returns yet"><Empty>Prepare a return from Tax Periods.</Empty></Panel> : (
-        <TableWrap>
+      {!q.data ? <Skeleton className="h-64" /> : !q.data.length ? <Panel title="No returns yet"><Empty>A return is prepared from its period: open <Link href="/tax/periods" className="font-semibold text-accent hover:underline">Tax Periods</Link> and choose Prepare return.</Empty></Panel> : (
+        <TableWrap className={TAX_TABLE}>
           <table>
             <thead><tr><th>Return</th><th>Period</th><th>Due</th><th>Filed</th><th>Submission ref.</th><th className="text-right">Net tax</th><th>Status</th></tr></thead>
             <tbody>{q.data.map((r) => (
@@ -85,7 +86,7 @@ function ReturnDrawer({ id, onClose }: { id: string; onClose: () => void }) {
           {r.variance && Number(r.variance) !== 0 && <div className="flex items-start gap-2 rounded-lg border border-(--warning)/40 bg-(--warning)/10 px-3 py-2.5 text-sm">
             <AlertTriangle size={16} className="mt-0.5 shrink-0 text-(--warning)" aria-hidden />
             <span>The ledger now shows a net of {money(r.ledger_net_now)} for this period, {money(r.variance)} different from the frozen return. {r.status === "draft" ? "Refresh the draft." : "Record an adjustment or explain it in the reconciliation."}</span></div>}
-          <TableWrap>
+          <TableWrap className={TAX_TABLE}>
             <table><tbody>{r.lines.map((l) => (
               <tr key={l.box} className={l.box === "net" ? "font-semibold" : undefined}><td>{l.label}</td><td className="text-right tabular-nums">{money(l.amount)}</td></tr>))}</tbody></table>
           </TableWrap>

@@ -205,6 +205,23 @@ class RestockRequest(BaseModel):
     notes: str | None = None
 
 
+class PackageRead(BaseModel):
+    """One package of the product (Carton = 6 pieces), with its exact prices; stock is always in the base unit."""
+    model_config = ConfigDict(from_attributes=True)
+
+    id: uuid.UUID
+    name: str
+    unit_id: uuid.UUID | None = None
+    units_per_package: float
+    barcode: str | None = None
+    retail_price: float | None = None
+    wholesale_price: float | None = None
+    wholesale_min_qty: float | None = None
+    is_purchase_default: bool = False
+    can_sell: bool = True
+    can_purchase: bool = True
+
+
 class ProductRead(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
@@ -247,6 +264,9 @@ class ProductRead(BaseModel):
     purchase_unit: UnitRead | None = None
     supplier: SupplierRead | None = None
     variants: list[VariantRead] = []
+    packages: list[PackageRead] = []  # active packages, largest first
+    # Set by a barcode scan that matched one of the packages (the till adds that package).
+    scanned_package_id: uuid.UUID | None = None
     created_at: datetime | None = None
     updated_at: datetime | None = None
     # Set only on the till's list for a business with branch prices: price is then this branch's price.

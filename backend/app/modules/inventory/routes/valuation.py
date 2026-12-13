@@ -1,3 +1,4 @@
+import uuid
 from datetime import date
 from urllib.parse import quote
 
@@ -66,3 +67,41 @@ async def inventory_overview_report(db: DbSession, current_user: CurrentUser, ac
     from app.modules.accounting.service.workspace import encoded
     from app.modules.inventory.service.overview import inventory_overview
     return success_response(data=encoded(await inventory_overview(db, current_user, from_date, to_date, active_branch)), message="Inventory overview retrieved")
+
+
+@router.get("/inventory/reports/alerts")
+async def stock_alerts(db: DbSession, current_user: CurrentUser, active_branch: ActiveBranchId, status: str | None = Query(None, pattern="^(low|out)$"),
+                       warehouse_id: uuid.UUID | None = None):
+    """Low and out-of-stock items with their reorder level and a suggested order (whole purchase packages)."""
+    from app.modules.inventory.service import reports
+    return success_response(data=await reports.alerts(db, current_user, active_branch, status=status, warehouse_id=warehouse_id), message="Stock alerts retrieved")
+
+
+@router.get("/inventory/reports/valuation-by-warehouse")
+async def valuation_by_warehouse(db: DbSession, current_user: CurrentUser, active_branch: ActiveBranchId):
+    from app.core.cost_visibility import refuse_view
+    from app.modules.inventory.service import reports
+    await refuse_view(db, current_user, "stock value by warehouse")
+    return success_response(data=await reports.value_by_warehouse(db, current_user, active_branch), message="Stock value by warehouse retrieved")
+
+
+@router.get("/inventory/reports/valuation-by-category")
+async def valuation_by_category(db: DbSession, current_user: CurrentUser, active_branch: ActiveBranchId):
+    from app.core.cost_visibility import refuse_view
+    from app.modules.inventory.service import reports
+    await refuse_view(db, current_user, "stock value by category")
+    return success_response(data=await reports.by_category(db, current_user, active_branch), message="Stock value by category retrieved")
+
+
+@router.get("/inventory/reports/abc")
+async def abc_analysis(db: DbSession, current_user: CurrentUser, active_branch: ActiveBranchId, from_date: date, to_date: date):
+    if to_date < from_date:
+        raise ValidationError("The end date is before the start date")
+    from app.modules.inventory.service import reports
+    return success_response(data=await reports.abc(db, current_user, active_branch, from_date, to_date), message="ABC analysis generated")
+
+
+@router.get("/inventory/reports/ageing")
+async def ageing_stock(db: DbSession, current_user: CurrentUser, active_branch: ActiveBranchId):
+    from app.modules.inventory.service import reports
+    return success_response(data=await reports.ageing(db, current_user, active_branch), message="Ageing stock generated")

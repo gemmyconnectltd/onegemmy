@@ -194,6 +194,8 @@ async def stock_rows(db: AsyncSession, tenant_id: uuid.UUID, *, warehouse_id: uu
         select(StockMovement.warehouse_id, StockMovement.product_id, StockMovement.variant_id, func.max(StockMovement.created_at))
         .where(StockMovement.tenant_id == tenant_id, StockMovement.product_id.in_(pids)).group_by(StockMovement.warehouse_id, StockMovement.product_id, StockMovement.variant_id))).all()}
     wh = {w.id: w for w in (await db.execute(select(Warehouse).where(Warehouse.tenant_id == tenant_id))).unique().scalars()}
+    from app.modules.inventory.service.packaging import describe, packages_for
+    packs = await packages_for(db, tenant_id, pids)
     out = []
     needle = (search or "").strip().lower()
     for (w, p, v), qty in bal.items():
@@ -212,7 +214,8 @@ async def stock_rows(db: AsyncSession, tenant_id: uuid.UUID, *, warehouse_id: uu
             continue
         out.append({"warehouse_id": w, "warehouse": wh[w].name, "warehouse_code": wh[w].code, "branch_id": wh[w].branch_id, "product_id": p, "variant_id": v, "name": name, "sku": sku or None,
                     "unit": (product.unit.abbreviation or product.unit.name) if product.unit else None, "on_hand": _q(qty), "reserved": 0.0, "available": _q(qty), "in_transit": _q(coming),
-                    "minimum": _q(minimum), "status": state, "last_movement": last.get((w, p, v))})
+                    "minimum": _q(minimum), "status": state, "last_movement": last.get((w, p, v)),
+                    "on_hand_display": describe(qty, packs.get(p, []) if not v else [], product.unit.name if product.unit else None)})
     out.sort(key=lambda r: (r["name"].lower(), r["warehouse"]))
     return out[offset:offset + limit], len(out)
 
@@ -234,7 +237,16 @@ async def movements(db: AsyncSession, tenant_id: uuid.UUID, *, warehouse_id: uui
         stmt = stmt.where(StockMovement.created_at < datetime.combine(end, time.max, UTC))
     total = (await db.execute(select(func.count()).select_from(stmt.subquery()))).scalar_one()
     rows = (await db.execute(stmt.order_by(StockMovement.created_at.desc(), StockMovement.seq.desc()).offset(offset).limit(limit))).unique().scalars().all()
-    names = {p.id: p.name for p in (await db.execute(select(Product.id, Product.name).where(Product.id.in_({r.product_id for r in rows} or [None])))).all()}
+    from app.modules.inventory.models.unit import Unit
+    from app.modules.inventory.service.packaging import describe, packages_for
+    product_rows = (await db.execute(select(Product.id, Product.name, Product.sku, Unit.name).outerjoin(Unit, Unit.id == Product.unit_id)
+                                     .where(Product.id.in_({r.product_id for r in rows} or [None])))).all()
+    names = {i: n for i, n, _, _ in product_rows}
+    skus = {i: k for i, _, k, _ in product_rows}
+    base_units = {i: u for i, _, _, u in product_rows}
+    packs = await packages_for(db, tenant_id, set(names))
+    branches = {w: b for w, b in (await db.execute(select(Warehouse.id, Branch.name).outerjoin(Branch, Branch.id == Warehouse.branch_id)
+                                                     .where(Warehouse.id.in_({r.warehouse_id for r in rows} or [None])))).all()}
     users = {u.id: u.full_name for u in (await db.execute(select(User.id, User.full_name).where(User.id.in_({r.user_id for r in rows if r.user_id} or [None])))).all()}
     from app.modules.procurement.models.purchase_order import PurchaseOrder
     from app.modules.sales.models.order import Order
@@ -249,7 +261,10 @@ async def movements(db: AsyncSession, tenant_id: uuid.UUID, *, warehouse_id: uui
              "variant_id": r.variant_id, "product": names.get(r.product_id), "quantity": _q(_dec(r.quantity)),
              "balance_before": _q(_dec(r.balance_before)) if r.balance_before is not None else None, "balance_after": _q(_dec(r.balance_after)) if r.balance_after is not None else None,
              "user_id": r.user_id, "direction": "in" if r.quantity > 0 else "out", "movement_type": r.movement_type,
-             "reference_type": r.reference_type, "reference_number": r.reference_number or numbers.get(r.reference_id), "note": r.note, "user": users.get(r.user_id), "status": "Posted"} for r in rows], total
+             "reference_type": r.reference_type, "reference_number": r.reference_number or numbers.get(r.reference_id), "note": r.note, "user": users.get(r.user_id), "status": "Posted",
+             "sku": skus.get(r.product_id), "unit": base_units.get(r.product_id), "branch": branches.get(r.warehouse_id), "reference_id": r.reference_id,
+             "quantity_display": describe(abs(_dec(r.quantity)), packs[r.product_id], base_units.get(r.product_id))
+             if packs.get(r.product_id) and not r.variant_id else None} for r in rows], total
 
 
 async def receive_stock(db: AsyncSession, tenant_id: uuid.UUID, user: User, warehouse_id: uuid.UUID, lines: list[dict], note: str | None, reference: str | None) -> dict:

@@ -10,7 +10,7 @@ import { Field, FormFooter, Input, Select, Textarea } from "@/components/ui/Form
 import { LoadError, Skeleton } from "@/components/ui/LoadState";
 import { Pagination } from "@/components/ui/Pagination";
 import { TableWrap } from "@/components/ui/Table";
-import { Empty, ErrorNote, FilterBar, Panel, StatusBadge, TaxPageHeader, errorText, newClientReference, runAction, shortDate, todayISO, useTaxMoney, words } from "@/components/tax/shared";
+import { Empty, ErrorNote, FilterBar, Panel, StatusBadge, TaxPageHeader, errorText, newClientReference, runAction, shortDate, todayISO, useTaxMoney, words, TAX_TABLE } from "@/components/tax/shared";
 import { useAccounts } from "@/lib/api/hooks";
 import { TAX_TYPES, taxApi, useTaxAction, useTaxPayments, useTaxPeriods, type Payment, type TaxType } from "@/lib/api/taxManagement";
 import { useAuth } from "@/lib/auth";
@@ -44,8 +44,8 @@ function Payments() {
         <Field label="Status"><Select value={status} onChange={(e) => { setStatus(e.target.value); setPage(1); }}><option value="">All</option>
           {["pending", "posted", "reversed", "rejected", "legacy"].map((s) => <option key={s} value={s}>{words(s)}</option>)}</Select></Field>
       </FilterBar>
-      {!d ? <Skeleton className="h-64" /> : !d.items.length ? <Panel title="No tax payments"><Empty>No payments recorded yet.</Empty></Panel> : (
-        <TableWrap>
+      {!d ? <Skeleton className="h-64" /> : !d.items.length ? <Panel title="No tax payments"><Empty action={hasPermission("tax_payments:create") ? <span className="flex justify-center"><Button size="sm" onClick={() => setRecording(true)}><Plus aria-hidden />Record payment</Button></span> : undefined}>No payments recorded for these filters. A payment to the tax authority reduces what is owed for its periods.</Empty></Panel> : (
+        <TableWrap className={TAX_TABLE}>
           <table>
             <thead><tr><th>Reference</th><th>Date</th><th>Tax</th><th>Paid from</th><th>Bank / authority ref.</th><th>Settles</th><th className="text-right">Amount</th><th>Status</th><th><span className="sr-only">Actions</span></th></tr></thead>
             <tbody>{d.items.map((p) => (

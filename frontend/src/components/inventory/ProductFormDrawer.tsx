@@ -1,4 +1,5 @@
 "use client";
+import Link from "next/link";
 
 import { useState, useRef } from "react";
 import { XCircle, ImagePlus, X } from "lucide-react";
@@ -428,6 +429,9 @@ function SingleForm({ initial, onClose, onSubmit, color, stockNote, minStockLabe
           </div>
           {packSize > 1 && <p className="text-xs font-medium text-foreground">1 {packName} = {packSize.toLocaleString()} {baseName}. Stock stays in {baseName}; it is shown with its equivalent in {packName}.</p>}
           {packProblem && <p role="alert" className="text-xs text-red-600">{packProblem}</p>}
+          <p className="text-xs text-muted">{productId
+            ? <>More packages (e.g. Carton and Pack), their barcodes and retail prices: <Link href={`/inventory/packaging?product=${productId}`} className="font-medium text-accent hover:underline">Manage packaging</Link>.</>
+            : "After saving, add more packages, their barcodes and retail prices in Packaging & Units."}</p>
         </fieldset>
         <div className={`grid grid-cols-1 gap-3 ${askCost ? "sm:grid-cols-2" : ""}`}>
           {askCost && <Field label={baseName ? `Cost per ${baseName}` : "Purchase price"} required hint={packSize > 1 ? `One ${packName} costs ${packSize.toLocaleString()} × this` : undefined}>

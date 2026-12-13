@@ -3,6 +3,7 @@ from app.modules.inventory.models.branch_reorder import BranchReorderLevel
 from app.modules.inventory.models.branch_setting import ProductBranchSetting, VariantBranchSetting
 from app.modules.inventory.models.brand import Brand
 from app.modules.inventory.models.category import Category
+from app.modules.inventory.models.packaging import ProductPackaging, StockAdjustment
 from app.modules.inventory.models.product import Product
 from app.modules.inventory.models.product_image import ProductImage
 from app.modules.inventory.models.serial import ProductSerial, WarrantyClaim
@@ -25,8 +26,10 @@ __all__ = [
     "Product",
     "ProductBranchSetting",
     "ProductImage",
+    "ProductPackaging",
     "ProductSerial",
     "ProductVariant",
+    "StockAdjustment",
     "StockCount",
     "StockCountLine",
     "StockMovement",

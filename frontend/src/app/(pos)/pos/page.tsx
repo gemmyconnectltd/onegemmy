@@ -13,7 +13,7 @@ import { PaymentPanel, type Checkout } from "@/components/pos/PaymentPanel";
 import { ConfirmSaleDialog } from "@/components/pos/ConfirmSaleDialog";
 import { ProductCard } from "@/components/pos/ProductCard";
 import { Receipt } from "@/components/pos/Receipt";
-import type { CartItem, HeldOrder, PaymentMethod, Product, SaleResult, Variant } from "@/components/pos/types";
+import type { CartItem, HeldOrder, PaymentMethod, Product, SaleResult, SellPackage, Variant } from "@/components/pos/types";
 import { PosDiscounts, type ManualRequest } from "@/components/pos/PosDiscounts";
 import { usePricingExpiry } from "@/components/pos/usePricingExpiry";
 import { Button } from "@/components/ui/Button";
@@ -62,6 +62,12 @@ function apiToProduct(p: ApiProduct): Product {
       wholesale_min_qty: v.wholesale_min_qty ?? null,
       cost: v.cost,
       stock: v.stock,
+    })),
+    packages: p.has_variants ? [] : (p.packages ?? []).filter((k) => k.can_sell).map((k) => ({
+      id: k.id, name: k.name, units_per_package: Number(k.units_per_package), barcode: k.barcode,
+      retail_price: k.retail_price == null ? null : Number(k.retail_price),
+      wholesale_price: k.wholesale_price == null ? null : Number(k.wholesale_price),
+      wholesale_min_qty: k.wholesale_min_qty == null ? null : Number(k.wholesale_min_qty),
     })),
   };
 }
@@ -193,6 +199,7 @@ export default function POSPage() {
           (p.name.toLowerCase().includes(search.toLowerCase()) ||
             (p.sku ?? "").toLowerCase().includes(search.toLowerCase()) ||
             (p.barcode ?? "").toLowerCase().includes(search.toLowerCase()) ||
+            (p.packages ?? []).some(pack => (pack.barcode ?? "").toLowerCase() === search.toLowerCase() && search !== "") ||
             (p.variants ?? []).some(variant => ((variant.sku ?? "").toLowerCase().includes(search.toLowerCase()) || (variant.barcode ?? "").toLowerCase().includes(search.toLowerCase()))))
       )
       // Wholesale: every product stays listed; only the price changes (its wholesale price, else its retail price).
@@ -268,11 +275,69 @@ export default function POSPage() {
     window.setTimeout(() => setBumpId((c) => (c === id ? null : c)), 220);
   };
 
+  /** One package's price on this channel, as the server prices it: its own price, else its base units at the unit price;
+   *  wholesale without a package wholesale price sells the package at its retail price. */
+  const packagePrice = (productId: string, pack: SellPackage): { price: number; minQty: number } => {
+    const raw = products.find((product) => product.id === productId);
+    const unit = Number(pricesByProduct[productId]?.original_unit_price ?? raw?.price ?? 0);
+    const retail = pack.retail_price ?? Math.round(unit * pack.units_per_package * 100) / 100;
+    if (channel === "wholesale" && pack.wholesale_price != null) return { price: pack.wholesale_price, minQty: Math.max(1, Math.ceil(pack.wholesale_min_qty ?? 1)) };
+    return { price: retail, minQty: channel === "wholesale" ? Math.max(1, Math.ceil(pack.wholesale_min_qty ?? 1)) : 1 };
+  };
+  const packageLine = (p: Product, pack: SellPackage, qty: number): CartItem => ({
+    id: `${p.id}::pkg::${pack.id}`, product_id: p.id, variant_id: null, name: p.name, price: packagePrice(p.id, pack).price,
+    cost: (p.cost ?? 0) * pack.units_per_package, qty, emoji: p.emoji, discount: 0, image_url: p.image_url, sku: p.sku, variant_attributes: null,
+    details: [p.brand, `${pack.name} of ${pack.units_per_package}${p.unit ? ` ${p.unit}` : ""}`].filter(Boolean).join(" · "),
+    packaging_id: pack.id, unit_name: pack.name, units_per_package: pack.units_per_package,
+  });
+  const addPackageToCart = (p: Product, pack: SellPackage) => {
+    const fits = Math.floor(p.stock / pack.units_per_package);
+    if (saleInFlight.current || fits <= 0) {
+      if (fits <= 0) setSaleError(`Not enough ${p.name} in stock for one ${pack.name} (${pack.units_per_package} needed).`);
+      return;
+    }
+    const line = packageLine(p, pack, Math.min(fits, packagePrice(p.id, pack).minQty));
+    setCart((prev) => prev.some((i) => i.id === line.id)
+      ? prev.map((i) => i.id === line.id ? { ...i, qty: Math.min(fits, i.qty + 1) } : i)
+      : [...prev, line]);
+    setCashGiven("");
+    setBumpId(line.id);
+    window.setTimeout(() => setBumpId((c) => (c === line.id ? null : c)), 220);
+  };
+  /** Switch a line between loose units and one of the product's packages, keeping the count (2 pieces → 2 cartons). */
+  const changeUnit = (id: string, packId: string) => {
+    if (saleInFlight.current) return;
+    const line = cart.find((item) => item.id === id);
+    const product = products.find((item) => item.id === line?.product_id);
+    if (!line || !product) return;
+    const pack = product.packages?.find((item) => item.id === packId);
+    let next: CartItem;
+    if (pack) {
+      const fits = Math.floor(product.stock / pack.units_per_package);
+      if (fits <= 0) return setSaleError(`Not enough ${product.name} in stock for one ${pack.name} (${pack.units_per_package} needed).`);
+      next = packageLine(product, pack, Math.min(fits, Math.max(line.qty, packagePrice(product.id, pack).minQty)));
+    } else {
+      const priced = channelPrice(product);
+      if (!priced) return notWholesale(product.name);
+      next = { id: product.id, product_id: product.id, variant_id: null, name: product.name, price: priced.price, cost: product.cost,
+        qty: Math.min(product.stock, Math.max(line.qty, priced.minQty)), emoji: product.emoji, discount: 0, image_url: product.image_url,
+        sku: product.sku, variant_attributes: null, details: [product.brand, product.unit].filter(Boolean).join(" · ") || null };
+    }
+    setCart((prev) => {
+      const without = prev.filter((item) => item.id !== id && item.id !== next.id);
+      const at = prev.findIndex((item) => item.id === id);
+      without.splice(Math.min(at, without.length), 0, next);
+      return without;
+    });
+    setCashGiven(""); setApprovalId(undefined); setReview(null); setSaleError(null);
+  };
+
   const updateQty = (id: string, delta: number) => {
     if (saleInFlight.current) return;
     const line = cart.find(item => item.id === id);
     const product = products.find(product => product.id === line?.product_id);
-    const stock = line?.variant_id ? product?.variants?.find(variant => variant.id === line.variant_id)?.stock : product?.stock;
+    const base = line?.variant_id ? product?.variants?.find(variant => variant.id === line.variant_id)?.stock : product?.stock;
+    const stock = base != null && line?.units_per_package ? Math.floor(base / line.units_per_package) : base;
     setCart((prev) =>
       prev.map((i) => i.id === id ? { ...i, qty: Math.min(stock ?? Infinity, Math.max(0, i.qty + delta)) } : i).filter((i) => i.qty > 0)
     );
@@ -283,7 +348,8 @@ export default function POSPage() {
     if (saleInFlight.current || !Number.isFinite(price) || price < 0) return;
     const item = cart.find(line => line.id === id);
     const product = products.find(product => product.id === item?.product_id);
-    const cost = item?.variant_id ? product?.variants?.find(variant => variant.id === item.variant_id)?.cost : product?.cost;
+    const unitCost = item?.variant_id ? product?.variants?.find(variant => variant.id === item.variant_id)?.cost : product?.cost;
+    const cost = unitCost != null && item?.units_per_package ? unitCost * item.units_per_package : unitCost;
     if (price < (cost ?? item?.cost ?? 0)) {
       setSaleError("The price can't be lower than the product's cost.");
       return;
@@ -341,9 +407,12 @@ export default function POSPage() {
 
   const handleSearchKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
     if (e.key !== "Enter" || filtered.length === 0) return;
-    const match = filtered.find(product => product.barcode === search || product.sku === search) ?? filtered[0];
+    const packMatch = filtered.find(product => product.packages?.some(pack => pack.barcode === search));
+    const pack = packMatch?.packages?.find(item => item.barcode === search);
+    const match = filtered.find(product => product.barcode === search || product.sku === search) ?? packMatch ?? filtered[0];
     const variant = match.variants?.find(variant => variant.sku === search || variant.barcode === search);
-    if (variant) addVariantToCart(match, variant);
+    if (pack && packMatch && match === packMatch) addPackageToCart(packMatch, pack);
+    else if (variant) addVariantToCart(match, variant);
     else if (match.has_variants) toggleExpanded(match.id);
     else addToCart(match);
     setSearch("");
@@ -358,8 +427,12 @@ export default function POSPage() {
   const [approvalId, setApprovalId] = useState<string>();
   const requestDiscountApproval = useRequestDiscountApproval();
   const manualAvailable = !!discountSettings.data?.enabled && !!discountSettings.data?.manual_pos && hasPermission("discounts:apply");
+  /** Stock, discounts and tax count base units: a package line of 2 cartons of 6 at 5,700 is 12 units at 950. */
+  const baseQty = (i: CartItem) => i.units_per_package
+    ? { unit_price: i.price / i.units_per_package, quantity: i.qty * i.units_per_package }
+    : { unit_price: i.price, quantity: i.qty };
   const pricingInput = {
-    items: cart.map(i => ({ product_id: i.product_id ?? null, variant_id: i.variant_id ?? null, unit_price: i.price, quantity: i.qty, discount: manualAvailable ? i.discount : 0 })),
+    items: cart.map(i => ({ product_id: i.product_id ?? null, variant_id: i.variant_id ?? null, ...baseQty(i), discount: manualAvailable ? i.discount : 0 })),
     customer_id: customerId, channel: "pos" as const, manual_reason: discountReason || undefined, discount_approval_id: approvalId,
     coupon_codes: discountSettings.data?.enabled && discountSettings.data.coupons && couponCode.trim() ? [couponCode.trim()] : [],
     ...(manualAvailable && Number(manualValue) > 0 ? { manual_discount: { kind: manualKind, value: Number(manualValue), reason: discountReason } } : {}),
@@ -432,7 +505,7 @@ export default function POSPage() {
         ...(canPickSeller && salespersonId ? { salesperson_id: salespersonId } : {}),
         notes: notes.trim() || null,
         items: cart.map((i, index) => ({ product_id: i.product_id ?? null, variant_id: i.variant_id ?? null, product_name: i.name, sku: i.sku ?? null,
-          unit_price: i.price, quantity: i.qty, discount: pricingInput.items[index].discount })),
+          ...baseQty(i), discount: pricingInput.items[index].discount })),
       });
       // Show the saved quotation at once from the reply, instead of loading it again.
       queryClient.setQueryData(["sales", "quotations", created.data.id], created);
@@ -532,8 +605,8 @@ export default function POSPage() {
           product_name: i.name,
           sku: i.sku ?? null,
           variant_attributes: i.variant_attributes ?? null,
-          unit_price: i.price,
-          quantity: i.qty,
+          ...baseQty(i),
+          ...(i.packaging_id ? { packaging_id: i.packaging_id, package_quantity: i.qty } : {}),
           discount: pricingInput.items[index].discount,
           line_total: i.price * i.qty - pricingInput.items[index].discount,
         })),
@@ -602,8 +675,12 @@ export default function POSPage() {
             <CartPanel
               cart={cart.map(item => {
                 const product = products.find(product => product.id === item.product_id);
-                const cost = item.variant_id ? product?.variants?.find(variant => variant.id === item.variant_id)?.cost : product?.cost;
-                return { ...item, cost: cost ?? item.cost };
+                const unitCost = item.variant_id ? product?.variants?.find(variant => variant.id === item.variant_id)?.cost : product?.cost;
+                const cost = unitCost != null && item.units_per_package ? unitCost * item.units_per_package : unitCost;
+                const unitOptions = !item.variant_id && product?.packages?.length
+                  ? [{ id: "", label: product.unit || "Unit" }, ...product.packages.map(pack => ({ id: pack.id, label: `${pack.name} (${pack.units_per_package})` }))]
+                  : undefined;
+                return { ...item, cost: cost ?? item.cost, unitOptions };
               })}
               linePricing={livePricing?.lines}
               lineVat={vatLines?.lines}
@@ -623,6 +700,7 @@ export default function POSPage() {
               onUpdateQty={updateQty}
               onUpdateDiscount={updateDiscount}
               onUpdatePrice={updatePrice}
+              onChangeUnit={changeUnit}
               priceEditingDisabled={saving}
               onRemoveItem={removeItem}
               onClear={clearCart}

@@ -7,6 +7,7 @@ export const FALLBACK_MODULES: { key: string; name: string; module: string }[] =
   { key: "inventory", name: "Inventory", module: "inventory" },
   { key: "procurement", name: "Procurement", module: "procurement" },
   { key: "accounting", name: "Accounting", module: "accounting" },
+  { key: "tax", name: "Tax Management", module: "tax" },
   { key: "hr", name: "HR & Payroll", module: "hr" },
   { key: "reports", name: "Reports", module: "reports" },
   { key: "ai", name: "AI assistant", module: "ai" },

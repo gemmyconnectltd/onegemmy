@@ -133,6 +133,8 @@ export const taxApi = {
   preview: (body: { amount: string; codes: string[]; on?: string; mode: "inclusive" | "exclusive" }) =>
     send<{ mode: string; base: Money; tax: Money; gross: Money; taxes: { code: string; base: Money; rate: Money; tax: Money }[]; date: string; not_in_force: string[] }>("POST", "/preview", body),
   createPeriod: (body: Record<string, unknown>) => send<Period>("POST", "/periods", body),
+  createCommonPeriods: (body: { tax_types: TaxType[]; frequency: string; year: number; filing_due_days: number | null; payment_due_days: number | null }) =>
+    send<{ created: number; skipped: number }>("POST", "/periods/common", body),
   closePeriod: (id: string) => send<Period>("POST", `/periods/${id}/close`),
   prepareReturn: (periodId: string) => send<TaxReturn>("POST", `/periods/${periodId}/return`),
   moveReturn: ({ id, ...body }: { id: string; to: string; note?: string; submission_reference?: string; filed_at?: string; document_url?: string }) =>

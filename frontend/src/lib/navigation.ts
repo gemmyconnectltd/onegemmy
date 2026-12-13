@@ -40,13 +40,13 @@ export const ACCOUNTING_NAV = [
 /** Tax Management (Finance): its own module. Each tab needs its own tax_* permission; the server checks the same ones. */
 export const TAX_NAV = [
   { href: "/tax", label: "Overview", icon: LayoutDashboard, exact: true, requires: "tax_ledger:read" },
-  { href: "/tax/profile", label: "Tax Profile", icon: Building2, requires: "tax_settings:read" },
-  { href: "/tax/rules", label: "Rules & Codes", icon: ListChecks, requires: "tax_rules:read" },
-  { href: "/tax/classification", label: "Product Classification", icon: Tag, requires: "tax_rules:read" },
-  { href: "/tax/ledger", label: "Tax Ledger", icon: ListOrdered, requires: "tax_ledger:read" },
-  { href: "/tax/payments", label: "Tax Payments", icon: Landmark, requires: "tax_payments:read" },
-  { href: "/tax/periods", label: "Tax Periods", icon: CalendarDays, requires: "tax_returns:read" },
-  { href: "/tax/returns", label: "Returns & Filings", icon: FileText, requires: "tax_returns:read" },
+  { href: "/tax/profile", label: "Profile", icon: Building2, requires: "tax_settings:read" },
+  { href: "/tax/rules", label: "Rules", icon: ListChecks, requires: "tax_rules:read" },
+  { href: "/tax/classification", label: "Products", icon: Tag, requires: "tax_rules:read" },
+  { href: "/tax/ledger", label: "Ledger", icon: ListOrdered, requires: "tax_ledger:read" },
+  { href: "/tax/payments", label: "Payments", icon: Landmark, requires: "tax_payments:read" },
+  { href: "/tax/periods", label: "Periods", icon: CalendarDays, requires: "tax_returns:read" },
+  { href: "/tax/returns", label: "Returns", icon: FileText, requires: "tax_returns:read" },
   { href: "/tax/reconciliation", label: "Reconciliation", icon: Scale, requires: "tax_reconciliation:read" },
   { href: "/tax/reports", label: "Reports", icon: BarChart2, requires: "tax_ledger:read" },
   { href: "/tax/settings", label: "Settings", icon: Settings, requires: "tax_settings:read" },
@@ -141,19 +141,22 @@ export const MODULE_NAV: Record<ModuleKey, NavConfigItem[]> = {
   ],
   inventory: [
     { nameKey: "overview",  href: "/inventory",           icon: LayoutDashboard, exact: true },
-    { nameKey: "products",  href: "/inventory/products",   icon: Package, except: ["/inventory/products/settings"] },
-    // Right beside Products: a product's price per branch (only where branch prices are switched on, feature "branch_pricing").
-    { nameKey: "branchPrices", label: "Branch prices", href: "/inventory/branch-prices", icon: Tag, feature: "branch_pricing", requires: "branch_prices:manage" },
     { nameKey: "stock",     href: "/inventory/stock",      icon: Layers,
       activeFor: ["/inventory/serials", "/inventory/batches", "/inventory/warranty"] },
-    { nameKey: "stockMovements", label: "Movements", href: "/inventory/movements", icon: ArrowLeftRight },
-    { nameKey: "transfers", href: "/inventory/transfers",  icon: Truck },
-    { nameKey: "stockCounts", label: "Stock counts", href: "/inventory/counts", icon: ClipboardCheck },
-    { nameKey: "warehouses", label: "Warehouses", href: "/inventory/warehouses", icon: Warehouse },
-    { nameKey: "stockByWarehouse", label: "Stock by warehouse", href: "/inventory/stock-by-warehouse", icon: Layers },
-    // Categories, brands, units and attributes: how the catalogue is set up.
+    { nameKey: "products",  label: "Products / Items", href: "/inventory/products",   icon: Package, except: ["/inventory/products/settings"] },
+    // Right beside Products: a product's price per branch (only where branch prices are switched on, feature "branch_pricing").
+    { nameKey: "branchPrices", label: "Branch prices", href: "/inventory/branch-prices", icon: Tag, feature: "branch_pricing", requires: "branch_prices:manage" },
+    // How each product is bought and sold: its base unit and packages (1 Carton = 6 pieces), with their prices.
+    { nameKey: "packaging", label: "Packaging & Units", href: "/inventory/packaging", icon: Boxes, activeFor: ["/inventory/units"] },
+    { nameKey: "stockMovements", label: "Stock Movements", href: "/inventory/movements", icon: ArrowLeftRight },
+    { nameKey: "stockAdjustments", label: "Stock Adjustments", href: "/inventory/adjustments", icon: Scale },
+    { nameKey: "transfers", label: "Stock Transfers", href: "/inventory/transfers",  icon: Truck },
+    { nameKey: "stockCounts", label: "Stock Counts", href: "/inventory/counts", icon: ClipboardCheck },
+    { nameKey: "warehouses", label: "Warehouses", href: "/inventory/warehouses", icon: Warehouse, activeFor: ["/inventory/stock-by-warehouse"] },
+    { nameKey: "inventoryReports", label: "Inventory Reports", href: "/inventory/reports", icon: BarChart2 },
+    // Categories, brands and attributes: how the catalogue is set up.
     { nameKey: "productSettings", label: "Settings", href: "/inventory/products/settings", icon: Settings,
-      activeFor: ["/inventory/categories", "/inventory/brands", "/inventory/units", "/inventory/variants"] },
+      activeFor: ["/inventory/categories", "/inventory/brands", "/inventory/variants"] },
   ],
   reports: [
     { nameKey: "overview",   label: "Overview",               href: "/reports",            icon: LayoutDashboard, exact: true, activeFor: ["/reports/branches"], requires: "reports:read" },
@@ -237,7 +240,7 @@ export const PRIMARY_NAV_GROUPS: PrimaryNavGroup[] = [
     { name: "Expenses", href: "/expenses", icon: Receipt, feature: "accounting", module: "expenses" },
     { name: "Debt Management", href: "/debts", icon: ArrowLeftRight, feature: "accounting", module: "debts" },
     { name: CASH_MODULE_NAME, href: "/cash-management", icon: Banknote, feature: "accounting", module: "cash" },
-    { name: "Tax Management", href: "/tax", icon: ReceiptText, feature: "accounting", module: "tax" },
+    { name: "Tax Management", href: "/tax", icon: ReceiptText, feature: "tax", module: "tax" },
     { name: "Accounting", href: "/accounting", icon: HandCoins, feature: "accounting", module: "accounting" },
   ] },
   { id: "people", label: "People", items: [

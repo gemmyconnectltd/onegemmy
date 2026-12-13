@@ -20,8 +20,8 @@ async def check_tenant(db: AsyncSession, tenant_id) -> int:
     out = [r for r in rows if float(r.stock) <= 0]
     low = [r for r in rows if float(r.stock) > 0]
     sent = 0
-    for event, items, word, link in (("inventory.out_of_stock", out, "out of stock", "/inventory/products?stock=out"),
-                                     ("inventory.low_stock", low, "low on stock", "/inventory/products?stock=low")):
+    for event, items, word, link in (("inventory.out_of_stock", out, "out of stock", "/inventory/reports?tab=alerts&status=out"),
+                                     ("inventory.low_stock", low, "low on stock", "/inventory/reports?tab=alerts&status=low")):
         if items:
             names = ", ".join(r.name for r in items[:5]) + (f" and {len(items) - 5} more" if len(items) > 5 else "")
             sent += await publish(db, tenant_id, event, title=f"{len(items)} {'product is' if len(items) == 1 else 'products are'} {word}",

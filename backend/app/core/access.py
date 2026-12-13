@@ -96,6 +96,12 @@ EXACT: list[tuple[str, re.Pattern[str], tuple[str, ...]]] = [
     ("PUT", re.compile(r"^/inventory/products/[^/]+/variant-branches$"), ("branch_prices:manage",)),
     ("POST", re.compile(r"^/inventory/branch-prices/bulk$"), ("branch_prices:manage",)),
     ("PUT", re.compile(r"^/inventory/branch-pricing/status$"), ("tenants:update",)),
+    # Packaging is part of the product (package prices also need pricing:update, checked in the service).
+    ("POST", re.compile(r"^/inventory/products/[^/]+/packaging"), ("items:update",)),
+    ("PATCH", re.compile(r"^/inventory/products/[^/]+/packaging/[^/]+$"), ("items:update",)),
+    # Stock adjustments: asking needs stock:create; deciding needs approval authority (the route checks it again).
+    ("POST", re.compile(r"^/inventory/stock-adjustments/[^/]+/(approve|reject)$"), ("approvals:approve", "stock:approve")),
+    ("POST", re.compile(r"^/inventory/stock-adjustments(/[^/]+/cancel)?$"), ("stock:create",)),
     ("POST", re.compile(r"^/sales/customers(/bulk)?$"), ("contacts:create",)),
     ("POST", re.compile(r"^/sales/customers/[^/]+/status$"), ("contacts:update",)),
     ("PATCH", re.compile(r"^/sales/customers/[^/]+$"), ("contacts:update",)),

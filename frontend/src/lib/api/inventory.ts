@@ -41,6 +41,13 @@ export const PRODUCT_VAT_OPTIONS: { value: ProductVatTreatment; label: string; h
 ];
 export interface VatClassificationInput { product_ids: string[]; vat_treatment: ProductVatTreatment; tax_code?: string | null; vat_reason?: string | null }
 
+/** One package of a product: how many base units it holds, its own barcode and exact prices (null: priced as its base units). */
+export interface ApiPackage {
+  id: string; name: string; unit_id: string | null; units_per_package: number; barcode: string | null;
+  retail_price: number | null; wholesale_price: number | null; wholesale_min_qty: number | null;
+  is_purchase_default: boolean; can_sell: boolean; can_purchase: boolean;
+}
+
 export interface ApiProduct {
   id: string;
   name: string;
@@ -74,6 +81,10 @@ export interface ApiProduct {
   sale_unit?: { id: string; name: string; abbreviation: string | null } | null;
   supplier: { id: string; name: string } | null;
   variants: ApiVariant[];
+  /** Active packages (Carton = 6 pieces), largest first; stock is always in the base unit. See lib/api/inventoryManagement.ts. */
+  packages?: ApiPackage[];
+  /** Set when a barcode scan matched one of the packages: the till adds that package. */
+  scanned_package_id?: string | null;
   /** null = not reviewed yet (priced as standard-rated, as before VAT classification existed). */
   vat_treatment?: ProductVatTreatment | null;
   tax_code?: string | null;

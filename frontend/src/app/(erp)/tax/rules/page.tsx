@@ -7,13 +7,16 @@ import { Drawer } from "@/components/ui/Drawer";
 import { Field, FormFooter, Input, Select, Textarea } from "@/components/ui/Form";
 import { LoadError, Skeleton } from "@/components/ui/LoadState";
 import { TableWrap } from "@/components/ui/Table";
-import { Badge, Empty, ErrorNote, Panel, StatusBadge, TaxPageHeader, errorText, rateLabel, runAction, shortDate, todayISO, useTaxMoney } from "@/components/tax/shared";
+import { Badge, Empty, ErrorNote, Panel, StatusBadge, TaxPageHeader, errorText, rateLabel, runAction, shortDate, todayISO, useTaxMoney, TAX_TABLE } from "@/components/tax/shared";
 import { TAX_TYPES, taxApi, useTaxAction, useTaxCodes, useTaxTemplates, type RuleVersion, type TaxCode, type TaxType } from "@/lib/api/taxManagement";
 import { useAuth } from "@/lib/auth";
 
 type Band = { upto: string; rate: string };
 const method = (v: RuleVersion) => v.method === "brackets"
   ? `${v.brackets?.length ?? 0} bands (top ${rateLabel(v.brackets?.[v.brackets.length - 1]?.rate)})` : v.method === "fixed" ? `Fixed ${v.rate}` : rateLabel(v.rate);
+
+/** Rules carried over from before dates were kept start on 1 Jan 2000: say "Always" rather than a made-up date. */
+const since = (d: string) => (d <= "2000-01-01" ? "Always" : shortDate(d));
 
 export default function TaxRulesPage() {
   const { hasPermission } = useAuth();
@@ -44,7 +47,7 @@ export default function TaxRulesPage() {
         <Field label="Tax"><Select value={type} onChange={(e) => setType(e.target.value)}><option value="">All taxes</option>{TAX_TYPES.map((t) => <option key={t.value} value={t.value}>{t.label}</option>)}</Select></Field>
       </div>
       {!q.data ? <Skeleton className="h-64" /> : !codes.length ? <Panel title="No tax codes"><Empty>No codes for this tax yet.</Empty></Panel> : (
-        <TableWrap>
+        <TableWrap className={TAX_TABLE}>
           <table>
             <thead><tr><th><span className="sr-only">Expand</span></th><th>Code</th><th>Name</th><th>Tax</th><th>In force today</th><th>From</th><th>Waiting</th><th>Active</th></tr></thead>
             <tbody>{codes.map((c) => (
@@ -72,7 +75,7 @@ function CodeRows({ code: c, open, onToggle, can, onAddVersion, onApprove, onSub
         <td><button type="button" aria-expanded={open} aria-label={`Versions of ${c.code}`} onClick={(e) => { e.stopPropagation(); onToggle(); }}>{open ? <ChevronDown size={15} /> : <ChevronRight size={15} />}</button></td>
         <td className="font-mono text-xs font-semibold">{c.code}</td><td>{c.name}{c.statutory && <span className="ml-2"><Badge tone="neutral">Statutory</Badge></span>}</td>
         <td>{TAX_TYPES.find((t) => t.value === c.tax_type)?.label}{c.treatment ? ` · ${c.treatment.replace(/_/g, " ")}` : ""}</td>
-        <td>{c.current ? method(c.current) : <span className="text-(--warning)">None approved</span>}</td><td>{c.current ? shortDate(c.current.effective_from) : "—"}</td>
+        <td>{c.current ? method(c.current) : <span className="text-(--warning)">None approved</span>}</td><td className="whitespace-nowrap">{c.current ? since(c.current.effective_from) : "—"}</td>
         <td>{c.pending ? <Badge tone="warning">{c.pending}</Badge> : "—"}</td><td>{c.is_active ? "Yes" : "No"}</td>
       </tr>
       {open && (
@@ -82,7 +85,7 @@ function CodeRows({ code: c, open, onToggle, can, onAddVersion, onApprove, onSub
             <table>
               <thead><tr><th>Version</th><th>Rate</th><th>From</th><th>Until</th><th>Status</th><th>Reviewed by</th><th><span className="sr-only">Actions</span></th></tr></thead>
               <tbody>{c.versions.map((v) => (
-                <tr key={v.id}><td>v{v.version}</td><td>{method(v)}{v.compound ? " · compound" : ""}</td><td>{shortDate(v.effective_from)}</td><td>{shortDate(v.effective_to)}</td>
+                <tr key={v.id}><td>v{v.version}</td><td>{method(v)}{v.compound ? " · compound" : ""}</td><td className="whitespace-nowrap">{since(v.effective_from)}</td><td className="whitespace-nowrap">{shortDate(v.effective_to)}</td>
                   <td><StatusBadge status={v.status} /></td><td className="max-w-64 truncate text-xs" title={v.review_reference ?? undefined}>{v.review_reference ?? "—"}</td>
                   <td className="whitespace-nowrap text-right">
                     {v.status === "draft" && can.update && <Button size="sm" variant="secondary" onClick={() => onSubmit(v)}>Send for review</Button>}
@@ -180,7 +183,7 @@ function Templates({ onClose }: { onClose: () => void }) {
     <Drawer open onClose={onClose} side="center" size="wide" title="Pesaa tax templates" description="Templates for your jurisdiction. Adding one creates your own copy, pending review: nothing calculates until you approve it.">
       <div className="p-5">
         {!q.data ? <Skeleton className="h-40" /> : !q.data.length ? <Empty>No templates for your jurisdiction yet.</Empty> : (
-          <TableWrap>
+          <TableWrap className={TAX_TABLE}>
             <table>
               <thead><tr><th>Code</th><th>Name</th><th>Rate</th><th>Status</th><th>Source</th><th><span className="sr-only">Add</span></th></tr></thead>
               <tbody>{q.data.map((t) => (

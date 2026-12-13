@@ -22,7 +22,7 @@ COST_INPUTS = ("cost", "unit_cost")
 # Field names that carry a cost, or a figure that reveals it (a margin is price minus cost).
 COST_KEYS = frozenset({
     "cost", "unit_cost", "cost_price", "average_cost", "avg_cost", "last_cost", "landed_cost",
-    "cost_value", "value_cost", "stock_value_cost", "margin", "margin_pct", "unit_margin",
+    "cost_value", "value_cost", "stock_value_cost", "increase_cost_value", "decrease_cost_value", "margin", "margin_pct", "unit_margin",
     # Figures that are sales minus cost: they reveal the cost as surely as the cost itself.
     "gross_profit", "gross_margin", "cogs", "cost_of_goods", "total_cogs", "previous_gross_profit",
 })

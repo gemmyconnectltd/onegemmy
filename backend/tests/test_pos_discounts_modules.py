@@ -93,3 +93,21 @@ async def test_reports_is_its_own_module_kept_by_older_plans_and_needs_sales(db,
     assert not (await feature.get_effective_features(db, tenant.id))["reports"]
     tenant, _ = await states(db, monkeypatch, ["reports"], price_created=datetime(2027, 1, 1, tzinfo=UTC))
     assert not (await feature.get_effective_features(db, tenant.id))["reports"]  # no sales records to report on
+
+
+async def test_tax_management_is_its_own_module_kept_by_older_plans_and_needs_accounting(db, monkeypatch):
+    """Tax Management was split from Accounting on 14 Dec 2026: older plans keep it with Accounting; newer plans sell it
+    separately; a business administrator can switch it off; it needs Accounting."""
+    keys = {f.key: f for f in (await db.execute(select(FeatureFlag))).scalars().all()}
+    assert keys["tax"].name == "Tax Management" and feature.DEPENDENCIES["tax"] == ("accounting",)
+    _, got = await states(db, monkeypatch, ["accounting"], price_created=datetime(2026, 12, 1, tzinfo=UTC))
+    assert got["tax"] == "enabled"
+    _, got = await states(db, monkeypatch, ["sales"], price_created=datetime(2026, 12, 1, tzinfo=UTC))
+    assert got["tax"] == "not_included"
+    _, got = await states(db, monkeypatch, ["accounting"], price_created=datetime(2027, 1, 1, tzinfo=UTC))
+    assert got["tax"] == "not_included"
+    tenant, _ = await states(db, monkeypatch, ["accounting", "tax"], price_created=datetime(2027, 1, 1, tzinfo=UTC), activation={"tax": False})
+    got = await feature.get_effective_features(db, tenant.id)
+    assert got["accounting"] and not got["tax"]
+    tenant, _ = await states(db, monkeypatch, ["tax"], price_created=datetime(2027, 1, 1, tzinfo=UTC))
+    assert not (await feature.get_effective_features(db, tenant.id))["tax"]  # no books for the tax ledger to read

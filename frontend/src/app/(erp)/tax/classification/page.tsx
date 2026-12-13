@@ -10,7 +10,7 @@ import { Pagination } from "@/components/ui/Pagination";
 import { StatCard } from "@/components/ui/StatCard";
 import { TableWrap } from "@/components/ui/Table";
 import { VatClassifyDrawer } from "@/components/inventory/VatClassifyDrawer";
-import { Badge, Empty, TaxPageHeader, shortDate } from "@/components/tax/shared";
+import { Badge, Empty, TaxPageHeader, shortDate, TAX_TABLE } from "@/components/tax/shared";
 import { useProductVatSummary, useProducts } from "@/lib/api/hooks";
 import { PRODUCT_VAT_OPTIONS } from "@/lib/api/inventory";
 
@@ -48,7 +48,7 @@ export default function TaxClassificationPage() {
         <Field label="Search"><Input value={search} onChange={(e) => { setSearch(e.target.value); setPage(1); }} placeholder="Name, SKU or barcode" /></Field>
       </div>
       {!q.data ? <Skeleton className="h-64" /> : !items.length ? <Empty>No products match.</Empty> : (
-        <TableWrap>
+        <TableWrap className={TAX_TABLE}>
           <table>
             <thead><tr>{canClassify && <th><input type="checkbox" aria-label="Select all on this page" checked={items.every((p) => selected.includes(p.id))}
               onChange={(e) => setSelected(e.target.checked ? [...new Set([...selected, ...items.map((p) => p.id)])] : selected.filter((id) => !items.some((p) => p.id === id)))} /></th>}

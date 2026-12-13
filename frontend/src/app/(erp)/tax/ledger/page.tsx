@@ -10,7 +10,7 @@ import { Field, FormFooter, Input, Select, Textarea } from "@/components/ui/Form
 import { LoadError, Skeleton } from "@/components/ui/LoadState";
 import { Pagination } from "@/components/ui/Pagination";
 import { TableWrap } from "@/components/ui/Table";
-import { Empty, ErrorNote, FilterBar, Panel, PeriodField, StatusBadge, TaxPageHeader, errorText, rateLabel, runAction, shortDate, todayISO, useTaxMoney, words } from "@/components/tax/shared";
+import { Empty, ErrorNote, FilterBar, Panel, PeriodField, StatusBadge, TaxPageHeader, errorText, rateLabel, runAction, shortDate, todayISO, useTaxMoney, words, TAX_TABLE } from "@/components/tax/shared";
 import { useAccounts } from "@/lib/api/hooks";
 import { TAX_TYPES, fetchTaxLedgerPage, taxApi, useTaxAction, useTaxAdjustments, useTaxLedger, type TaxType } from "@/lib/api/taxManagement";
 import { useAuth } from "@/lib/auth";
@@ -60,8 +60,11 @@ function Ledger() {
         <Field label="Search"><Input value={search} onChange={(e) => { setSearch(e.target.value); setPage(1); }} placeholder="Reference, code or text" /></Field>
       </FilterBar>
       {d && <p className="text-sm text-muted">Charged <strong className="tabular-nums text-foreground">{money(d.totals.output ?? 0)}</strong> · claimable <strong className="tabular-nums text-foreground">{money(d.totals.input ?? 0)}</strong> · {d.total} lines</p>}
-      {!d ? <Skeleton className="h-64" /> : !d.items.length ? <Panel title="No tax lines"><Empty>Nothing recorded for these filters.</Empty></Panel> : (
-        <TableWrap>
+      {!d ? <Skeleton className="h-64" /> : !d.items.length ? <Panel title="No tax lines"><Empty action={<span className="flex flex-wrap justify-center gap-2">
+          {period.key !== "year" && <Button size="sm" variant="secondary" onClick={() => { setPeriod({ key: "year" }); setPage(1); }}>Show this year</Button>}
+          {active && <Button size="sm" variant="ghost" onClick={() => { setTaxType(""); setDirection(""); setSource(""); setSearch(""); setPage(1); }}>Clear filters</Button>}
+        </span>}>Nothing recorded for these filters.</Empty></Panel> : (
+        <TableWrap className={TAX_TABLE}>
           <table>
             <thead><tr><th>No</th><th>Date</th><th>Source</th><th>Tax</th><th>Treatment</th><th>Rate</th><th className="text-right">Taxable</th><th className="text-right">Tax</th><th>Journal</th></tr></thead>
             <tbody>{d.items.map((e) => (
@@ -90,7 +93,7 @@ function Adjustments() {
   return (
     <Panel title="Adjustments" description="Corrections and declarations. Each one posts its own journal once approved; the original transaction is never changed." flush>
       {!q.data ? <div className="p-4"><Skeleton className="h-24" /></div> : !q.data.length ? <Empty>No adjustments.</Empty> : (
-        <TableWrap className="rounded-none border-0">
+        <TableWrap className={`rounded-none border-0 ${TAX_TABLE}`}>
           <table>
             <thead><tr><th>Reference</th><th>Date</th><th>Type</th><th>Tax</th><th>Reason</th><th className="text-right">Tax</th><th>Status</th><th><span className="sr-only">Decide</span></th></tr></thead>
             <tbody>{q.data.map((a) => (

@@ -16,6 +16,14 @@ class OrderItemCreate(BaseModel):
     serial_ids: list[uuid.UUID] | None = None
     # A batch picked by hand; otherwise released batches are used first-expiry-first-out.
     batch_id: uuid.UUID | None = None
+    # Selling by the package (e.g. 1 Carton of 6). The server sets the base quantity (package_quantity × its size), the exact package
+    # price and the snapshot below; `quantity` is then the base quantity. Without it the line is in the product's base unit.
+    packaging_id: uuid.UUID | None = None
+    package_quantity: float | None = Field(default=None, gt=0, allow_inf_nan=False)
+    # Set by the server only (any value sent is replaced).
+    unit_name: str | None = None
+    units_per_package: float | None = None
+    package_price: float | None = None
 
     @model_validator(mode="after")
     def compute_line_total(self):
@@ -50,4 +58,10 @@ class OrderItemRead(BaseModel):
     tax_rate: float | None = None
     taxable_base: float | None = None
     tax_amount: float | None = None
+    # Sold by the package: what was sold, as sold (quantity above is in base units).
+    packaging_id: uuid.UUID | None = None
+    unit_name: str | None = None
+    units_per_package: float | None = None
+    package_quantity: float | None = None
+    package_price: float | None = None
     created_at: datetime | None = None

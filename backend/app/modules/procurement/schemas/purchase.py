@@ -25,6 +25,10 @@ class PurchaseItemCreate(BaseModel):
     vat_recoverable: bool = True
     update_catalog_cost: bool = False
     selling_price: Decimal | None = Field(default=None, ge=0, max_digits=12, decimal_places=2)
+    # The package this line is bought in (quantity and unit cost are per package; stock receives quantity × its size).
+    # None: the product's default purchase package; base_unit: loose base units.
+    packaging_id: uuid.UUID | None = None
+    base_unit: bool = False
 
     @model_validator(mode="after")
     def bounded_line(self):
@@ -58,6 +62,10 @@ class PurchaseItemRead(BaseModel):
     received_quantity: Decimal = Decimal(0)
     update_catalog_cost: bool = False
     selling_price: Decimal | None = None
+    # What the line is bought in: its package and how many base units each holds (frozen when the order was made).
+    packaging_id: uuid.UUID | None = None
+    unit_name: str | None = None
+    stock_factor: Decimal | None = None
 
 
 class PurchaseCreate(BaseModel):

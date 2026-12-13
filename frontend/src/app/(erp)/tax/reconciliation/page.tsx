@@ -5,22 +5,24 @@ import { useState } from "react";
 import { AlertTriangle, CheckCircle2, Info, Scale } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 import { Drawer } from "@/components/ui/Drawer";
-import { Field, FormFooter, Input, Textarea } from "@/components/ui/Form";
+import { Field, FormFooter, Textarea } from "@/components/ui/Form";
 import { LoadError, Skeleton } from "@/components/ui/LoadState";
 import { TableWrap } from "@/components/ui/Table";
-import { Empty, Panel, StatusBadge, TaxPageHeader, dateTime, runAction, shortDate, todayISO, useTaxMoney } from "@/components/tax/shared";
+import { Empty, Panel, PeriodField, StatusBadge, TaxPageHeader, dateTime, runAction, shortDate, todayISO, useTaxMoney, TAX_TABLE } from "@/components/tax/shared";
 import { taxApi, useTaxAction, useTaxReconciliations, type Finding, type Reconciliation } from "@/lib/api/taxManagement";
 import { useAuth } from "@/lib/auth";
+import { periodRange, type PeriodValue } from "@/lib/period";
 import { cn } from "@/lib/utils";
 
-const firstOfYear = () => `${new Date().getFullYear()}-01-01`;
 
 export default function TaxReconciliationPage() {
   const money = useTaxMoney();
   const { hasPermission } = useAuth();
   const q = useTaxReconciliations();
   const run = useTaxAction(taxApi.reconcile);
-  const [range, setRange] = useState({ start: firstOfYear(), end: todayISO() });
+  const [period, setPeriod] = useState<PeriodValue>({ key: "year" });
+  const r = periodRange(period);
+  const range = { start: r.from ?? `${new Date().getFullYear()}-01-01`, end: r.to ?? todayISO() };
   const [selected, setSelected] = useState<string | null>(null);
   const [resolving, setResolving] = useState<{ run: Reconciliation; finding: Finding } | null>(null);
   if (q.isError) return <LoadError title="Could not load reconciliations" error={q.error} onRetry={() => q.refetch()} />;
@@ -31,15 +33,14 @@ export default function TaxReconciliationPage() {
       <TaxPageHeader title="Reconciliation" description="The tax ledger against the general ledger, filed returns against the ledger, and payments against their journals. Every difference must be resolved before the periods it touches can close." />
       {hasPermission("tax_reconciliation:create") && (
         <form className="flex flex-wrap items-end gap-3" onSubmit={(e) => { e.preventDefault(); void runAction(() => run.mutateAsync(range), "Reconciliation complete").then((r) => r && setSelected(r.id)); }}>
-          <Field label="From"><Input type="date" value={range.start} onChange={(e) => setRange({ ...range, start: e.target.value })} /></Field>
-          <Field label="To"><Input type="date" value={range.end} onChange={(e) => setRange({ ...range, end: e.target.value })} /></Field>
+          <PeriodField label="Dates to check" value={period} onChange={setPeriod} clearable={false} />
           <Button type="submit" loading={run.isPending} loadingLabel="Reconciling…"><Scale aria-hidden />Run reconciliation</Button>
         </form>)}
       {!q.data ? <Skeleton className="h-64" /> : !current ? <Panel title="No reconciliations yet"><Empty>Run one for the dates you want to check.</Empty></Panel> : (
         <div className="grid gap-4 xl:grid-cols-3">
           <Panel title={`${shortDate(current.start_date)} – ${shortDate(current.end_date)}`} description={`Run ${dateTime(current.created_at)} · ${current.summary.critical} critical, ${current.summary.warnings} warnings, ${current.open} unresolved`} className="xl:col-span-2" flush
             action={<StatusBadge status={current.status} />}>
-            <TableWrap className="rounded-none border-0">
+            <TableWrap className={`rounded-none border-0 ${TAX_TABLE}`}>
               <table>
                 <thead><tr><th>Tax account</th><th className="text-right">General ledger</th><th className="text-right">Tax ledger</th><th className="text-right">Difference</th></tr></thead>
                 <tbody>{current.summary.ledger_vs_gl.map((r) => (

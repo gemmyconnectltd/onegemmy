@@ -68,6 +68,9 @@ class Product(UUIDPKMixin, TenantScopedMixin, TimestampMixin, Base):
     purchase_unit = relationship("Unit", foreign_keys=[purchase_unit_id], lazy="joined")
     supplier = relationship("Supplier", back_populates="products", lazy="joined")
     variants = relationship("ProductVariant", back_populates="product", lazy="selectin", cascade="all, delete-orphan")
+    # Active packages (Carton = 6 pieces), largest first: read-only here, managed in service/packaging.py.
+    packages = relationship("ProductPackaging", primaryjoin="and_(ProductPackaging.product_id == Product.id, ProductPackaging.is_active.is_(True))",
+                            order_by="ProductPackaging.units_per_package.desc()", lazy="selectin", viewonly=True)
     # Serials can run to thousands per product and no product response includes them; the serial endpoints query them.
     serials = relationship("ProductSerial", back_populates="product", lazy="select", cascade="all, delete-orphan")
 

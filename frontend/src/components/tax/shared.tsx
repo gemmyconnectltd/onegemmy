@@ -32,18 +32,21 @@ export function StatusBadge({ status, overdue }: { status: string; overdue?: boo
   return <span className="inline-flex flex-wrap items-center gap-1.5"><Badge tone={tone}>{label}</Badge>{overdue && <Badge tone="error">Overdue</Badge>}</span>;
 }
 
-/** The page header every Tax Management page uses: title and description left, filters and actions right. */
+/** The page header every Tax Management page uses: title and description left, actions top-right on every page (stacked on phones). */
 export function TaxPageHeader({ title, description, children }: { title: string; description: string; children?: ReactNode }) {
   return (
-    <header className="flex flex-wrap items-start justify-between gap-3 pesaa-responsive-toolbar">
-      <div className="min-w-0">
+    <header className="flex flex-col gap-3 md:flex-row md:items-start md:justify-between">
+      <div className="min-w-0 md:max-w-3xl">
         <h1 className="pesaa-page-title text-foreground">{title}</h1>
         <p className="mt-0.5 text-sm text-muted">{description}</p>
       </div>
-      {children && <div className="flex flex-wrap items-center gap-2">{children}</div>}
+      {children && <div className="flex shrink-0 flex-wrap items-center gap-2 md:justify-end">{children}</div>}
     </header>
   );
 }
+
+/** Tax tables: headers line up with their cells (left, or right for amounts). */
+export const TAX_TABLE = "[&_th]:text-left [&_th.text-right]:text-right";
 
 export function ErrorNote({ error }: { error: string | null }) {
   if (!error) return null;

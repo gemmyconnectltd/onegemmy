@@ -6,7 +6,7 @@ import { Field, Select } from "@/components/ui/Form";
 import { ExportButton } from "@/components/ui/ExportButton";
 import { LoadError, Skeleton } from "@/components/ui/LoadState";
 import { TableWrap } from "@/components/ui/Table";
-import { Empty, FilterBar, Panel, PeriodField, TaxPageHeader, useTaxMoney } from "@/components/tax/shared";
+import { Empty, FilterBar, Panel, PeriodField, TaxPageHeader, useTaxMoney, TAX_TABLE } from "@/components/tax/shared";
 import { useTaxReport, useTaxReportList } from "@/lib/api/taxManagement";
 import { useAuth } from "@/lib/auth";
 import { periodRange, type PeriodValue } from "@/lib/period";
@@ -44,7 +44,7 @@ export default function TaxReportsPage() {
       {q.isError ? <LoadError title="Could not load this report" error={q.error} onRetry={() => q.refetch()} /> : !r ? <Skeleton className="h-64" /> : (
         <Panel title={r.title} description={`${r.rows.length} ${r.rows.length === 1 ? "row" : "rows"}`} flush>
           {!r.rows.length ? <Empty>Nothing to report for these dates.</Empty> : (
-            <TableWrap className="rounded-none border-0">
+            <TableWrap className={`rounded-none border-0 ${TAX_TABLE}`}>
               <table>
                 <thead><tr>{r.columns.map((c) => <th key={c.key} className={c.numeric ? "text-right" : undefined}>{c.label}</th>)}</tr></thead>
                 <tbody>{r.rows.map((row, i) => (

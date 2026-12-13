@@ -94,6 +94,12 @@ export interface ApiOrderItem {
   tax_rate?: number | null;
   taxable_base?: number | null;
   tax_amount?: number | null;
+  /** Sold by the package (2 Carton of 6): quantity and unit_price stay in base units; these keep what the customer bought. */
+  packaging_id?: string | null;
+  unit_name?: string | null;
+  units_per_package?: number | null;
+  package_quantity?: number | null;
+  package_price?: number | null;
 }
 
 export interface ApiOrderPayment {

@@ -3,6 +3,7 @@ import uuid
 from datetime import UTC, date, datetime, timedelta
 from decimal import ROUND_HALF_UP, Decimal
 
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.currency import to_base_amount
@@ -120,6 +121,7 @@ async def _build_items(db: AsyncSession, tenant_id: uuid.UUID, purchase: Purchas
             if product.has_variants:
                 raise ValidationError(f"Product '{product.name}' has variants — pick a specific variant")
 
+        factor, unit_name, packaging_id = await _purchase_unit(db, tenant_id, product, variant, item_data)
         line_total = (item_data.unit_cost * item_data.quantity).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
         # Input VAT from the supplier's invoice: costs include VAT, so it is the VAT inside the line. A business that is
         # not VAT-registered, or a zero-rated / exempt / out-of-scope supply, carries none.
@@ -142,12 +144,37 @@ async def _build_items(db: AsyncSession, tenant_id: uuid.UUID, purchase: Purchas
             tax_treatment=treatment if vat_enabled else None,
             tax_amount=input_vat if vat_enabled else None,
             vat_recoverable=item_data.vat_recoverable if vat_enabled and input_vat else None,
-            stock_factor=Decimal(str(product.conversion_factor)) if product else None,
+            stock_factor=factor,
+            packaging_id=packaging_id,
+            unit_name=unit_name,
             update_catalog_cost=item_data.update_catalog_cost,
             selling_price=item_data.selling_price,
         )
         purchase.items.append(item)
         db.add(item)
+
+
+async def _purchase_unit(db: AsyncSession, tenant_id: uuid.UUID, product, variant, item_data) -> tuple[Decimal | None, str | None, uuid.UUID | None]:
+    """What a purchase line is bought in: (base units per purchase unit, its name, the package). Frozen on the line, so receiving,
+    returning and costing it later always use the size it was ordered in (3 Cartons of 6 = 18 pieces, even if the carton changes)."""
+    if product is None:
+        return None, None, None
+    base = product.unit.name if getattr(product, "unit", None) else None
+    from app.modules.inventory.models.packaging import ProductPackaging
+    from app.modules.inventory.service import packaging as pk
+    if getattr(item_data, "packaging_id", None):
+        if variant is not None:
+            raise ValidationError(f"'{product.name}': packages are bought for products without variants")
+        pack = await pk.resolve(db, tenant_id, product.id, item_data.packaging_id, purpose="purchase")
+        return Decimal(str(pack.units_per_package)), pack.name, pack.id
+    factor = Decimal(str(product.conversion_factor or 1))
+    if getattr(item_data, "base_unit", False) or factor == 1:
+        return Decimal(1), base, None
+    default = (await db.execute(select(ProductPackaging).where(ProductPackaging.product_id == product.id, ProductPackaging.is_active.is_(True),
+                                                                ProductPackaging.is_purchase_default.is_(True)))).unique().scalar_one_or_none()
+    if default is not None and Decimal(str(default.units_per_package)) == factor:
+        return factor, default.name, default.id
+    return factor, product.purchase_unit.name if getattr(product, "purchase_unit", None) else None, None
 
 
 async def _apply_receive(db: AsyncSession, tenant_id: uuid.UUID, user_id: uuid.UUID, purchase: PurchaseOrder, due_date: date | None = None, quantities: dict | None = None, receipt=None) -> None:

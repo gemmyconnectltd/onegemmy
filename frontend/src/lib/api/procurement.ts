@@ -17,6 +17,10 @@ export interface PurchaseItem {
   received_quantity?: string | number;
   update_catalog_cost?: boolean;
   selling_price?: string | number | null;
+  /** What the line is bought in: its package, and the base units each holds (frozen on the order). */
+  packaging_id?: string | null;
+  unit_name?: string | null;
+  stock_factor?: string | number | null;
 }
 
 export interface PurchaseOrder {
@@ -68,6 +72,10 @@ export interface PurchaseItemInput {
   quantity: number | string;
   update_catalog_cost?: boolean;
   selling_price?: string | null;
+  /** Bought in this package (quantity and cost are per package); none: the product's default purchase package. */
+  packaging_id?: string | null;
+  /** Bought in loose base units, even though the product has a default package. */
+  base_unit?: boolean;
 }
 
 export interface PurchaseCreateInput {

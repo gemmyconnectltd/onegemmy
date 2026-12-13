@@ -5,7 +5,7 @@ import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import {
   AlertTriangle, ArrowDownToLine, PackageCheck, ArrowLeftRight, ArrowUpFromLine, Boxes, ClipboardCheck, ClipboardList, Package, PackageX, ReceiptText,
-  SlidersHorizontal, Truck, Wallet, Warehouse as WarehouseIcon,
+  BarChart2, SlidersHorizontal, Truck, Wallet, Warehouse as WarehouseIcon,
 } from "lucide-react";
 import { DonutChart, PeriodTrendChart } from "@/components/charts/lazy";
 import { BranchesTable, ReceiveStock } from "@/components/inventory/BranchStock";
@@ -28,6 +28,7 @@ import { useCan } from "@/lib/can";
 import { chartPalette, type ChartPalette } from "@/lib/chartColors";
 import { fmtDateTime } from "@/lib/date";
 import { formatMoney } from "@/lib/money";
+import { useValueByCategory } from "@/lib/api/inventoryManagement";
 import { axisAmount } from "@/lib/overview";
 import { periodFromQuery, periodRange, toISODate, type PeriodValue } from "@/lib/period";
 import { confirmWorkspaceChange } from "@/lib/unsavedChanges";
@@ -237,13 +238,32 @@ function Recent({ rows }: { rows: NonNullable<InventoryOverview["recent"]> }) {
 }
 
 /** The four everyday stock jobs, each opening its existing workflow (permissions and approvals apply there). */
+/** Stock by category: units and value (at cost for people who may see costs, otherwise at selling prices). */
+function ByCategory({ money, seeCost }: { money: (n: number) => string; seeCost: boolean }) {
+  const q = useValueByCategory(seeCost);
+  const rows = (q.data ?? []).slice(0, 8);
+  if (!seeCost || q.isLoading || q.error || rows.length === 0) return null;
+  const top = Math.max(...rows.map((r) => r.cost_value ?? 0), 1);
+  return (
+    <Card title="Stock by category" icon={Boxes} action={<DetailsLink href="/inventory/reports?tab=category" label="View all" />}>
+      <ul className="space-y-2">{rows.map((r) => (
+        <li key={r.category_id ?? "none"} className="text-sm">
+          <div className="flex items-baseline justify-between gap-2"><span className="truncate font-medium">{r.category}</span><span className="shrink-0 tabular-nums">{money(r.cost_value ?? 0)} <span className="text-xs text-muted">· {r.units.toLocaleString()} units</span></span></div>
+          <div className="mt-1 h-1.5 rounded-full bg-surface" aria-hidden><div className="h-1.5 rounded-full bg-accent" style={{ width: `${Math.max(2, ((r.cost_value ?? 0) / top) * 100)}%` }} /></div>
+        </li>))}</ul>
+    </Card>
+  );
+}
+
 function QuickActions({ receive }: { receive: ReactNode }) {
   const can = useCan();
   if (!can("stock", "create")) return null;
   const links = [
     { label: "Transfer stock", href: "/inventory/transfers?create=1", icon: ArrowLeftRight },
-    { label: "Adjust stock", href: "/inventory/products", icon: SlidersHorizontal, hint: "From a product's actions" },
+    { label: "Adjust stock", href: "/inventory/adjustments?create=1", icon: SlidersHorizontal, hint: "Damaged, expired, lost or found stock, with a reason" },
     { label: "Start stock count", href: "/inventory/counts?create=1", icon: ClipboardCheck },
+    { label: "Reorder list", href: "/inventory/reports?tab=alerts", icon: AlertTriangle, hint: "Low and out of stock, with suggested quantities" },
+    { label: "Inventory reports", href: "/inventory/reports", icon: BarChart2 },
   ];
   return (
     <section aria-label="Quick actions" className={cn(CARD, "flex flex-wrap items-center gap-2 p-4 md:px-5")}>
@@ -364,6 +384,8 @@ function Overview() {
           {o.recent ? <Recent rows={o.recent} /> : <Card title="Recent stock movements" icon={ArrowLeftRight}><NotTracked>Movements are recorded once stock is tracked per branch.</NotTracked></Card>}
         </div>
       )}
+
+      {o && <ByCategory money={money} seeCost={seeCost} />}
 
       <QuickActions receive={usesWarehouses ? <ReceiveStock warehouses={warehouses.data?.items ?? []} branchId={branch} /> : null} />
 

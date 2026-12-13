@@ -26,6 +26,17 @@ async def inventory_access(request: Request, user: CurrentUser) -> None:
         raise ForbiddenError("You can request and follow transfers for your branches. An owner approves and completes them.")
     action = {"GET": "read", "POST": "create", "PATCH": "update", "PUT": "update",
               "DELETE": "delete"}.get(request.method, "read")
+    if "/packaging" in path:
+        # Packages are part of the product: setting them up is editing the item (package prices also need pricing:update, in the service).
+        await require_permission("items:read" if request.method == "GET" else "items:update")(user)
+        return
+    if "/stock-adjustments" in path:
+        # Adjustment documents: requesting one needs stock:create; deciding one is for people with approval authority (checked in the route).
+        # A person limited to some branches may adjust only their own branch's warehouses (the service refuses any other).
+        if request.method == "POST" and path.rstrip("/").endswith(("/approve", "/reject")):
+            return
+        await require_permission("stock:read" if request.method == "GET" else "stock:create")(user)
+        return
     stock_operation = any(part in path for part in ("/restock", "/transfers", "/reports/valuation", "/low-stock"))
     # They may also count or restock their OWN branch: the service only lets them pick one of their branch's warehouses, and refuses
     # when the business has no warehouses (then stock is one company-wide figure).

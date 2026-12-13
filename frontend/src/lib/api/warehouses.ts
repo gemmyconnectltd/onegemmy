@@ -19,6 +19,9 @@ export interface StockMovementRow {
   direction: "in" | "out"; movement_type: string;
   /** What the warehouse held of the item just before and just after this movement (the audit trail). */
   balance_before: number | null; balance_after: number | null; reference_type: string | null; reference_number: string | null; note: string | null; user: string | null; status: string;
+  sku?: string | null; unit?: string | null; branch?: string | null; reference_id?: string | null;
+  /** The change in packages and loose units ("1 Carton + 2 Piece"), when the product has packages. */
+  quantity_display?: string | null;
 }
 export interface StockCountLineRead { id: string; product_id: string; variant_id: string | null; product_name: string; expected: number; counted: number; difference: number }
 export interface StockCountRead {
