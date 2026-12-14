@@ -370,7 +370,7 @@ function ActionsBar({ o, money }: { o?: OverviewData; money: Money }) {
       </div>
       {o && (
         <Link href={healthy || !first ? "/reports" : first.href} title={first ? (first.amount != null ? `${money(first.amount)} ${first.title}` : first.title) : undefined}
-          className={cn(buttonVariants({ variant: "outline" }), "min-h-11 gap-2 md:min-h-0")}>
+          className={cn(buttonVariants({ variant: "outline" }), "h-auto min-h-11 max-w-full shrink flex-wrap gap-x-2 gap-y-0.5 whitespace-normal py-2 md:min-h-0")}>
           <Activity size={15} className={healthy ? "text-(--success)" : "text-(--warning)"} aria-hidden />
           <span className="text-muted">Business health</span>
           <span className={cn("font-semibold", healthy ? "text-(--success)" : "text-(--warning)")}>

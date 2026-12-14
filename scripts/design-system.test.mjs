@@ -101,3 +101,9 @@ test('table cells keep references and amounts on one line and break only between
   assert.match(css, /td:is\(\.text-right, \.font-mono/);
   assert.match(css, /\[data-table-container\] th \{[^}]*white-space: nowrap/);
 });
+
+test('phone record cards grow to their content instead of keeping the 52px desktop row height', () => {
+  const css = readFileSync(new URL('../design-system/components.css', import.meta.url), 'utf8');
+  assert.match(css, /\[data-table-container\] tbody tr \{ height: 52px; \}/);  // desktop rows
+  assert.match(css, /\[data-mobile-layout="cards"\] tbody tr \{[^}]*display: grid;[^}]*height: auto;/);  // phone cards override it
+});
