@@ -84,7 +84,7 @@ def _permission_actions_for(resource: str) -> tuple[str, ...]:
         return TAX_ACTIONS[resource]
     if resource == "quality":  # quality:release = release a batch into saleable stock; granted on purpose, never by the baseline
         return (*_PERMISSION_ACTIONS, "release")
-    if resource == "pricing":  # pricing:override = sell at a price typed by hand at the till or on a sale (capped, audited)
+    if resource == "pricing":  # pricing:override = sell below the price at the till or on a sale (charging more needs none)
         return (*_PERMISSION_ACTIONS, "override")
     if resource == "orders":  # orders:backdate = record a sale for an earlier day, when the business requires the permission
         return (*_PERMISSION_ACTIONS, "backdate")

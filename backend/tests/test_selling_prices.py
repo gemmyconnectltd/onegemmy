@@ -113,13 +113,16 @@ async def test_a_client_price_other_than_the_resolved_one_is_409(db):
     assert refused.value.status_code == 409 and refused.value.errors["lines_total"] == 47000
 
 
-async def test_a_typed_price_needs_the_override_permission(db):
-    d = await shop(db)
-    typed = basket(d)[3].model_copy(update={"unit_price": 1200, "manual_price": True})
-    with pytest.raises(ForbiddenError):
-        await sell(db, d, "retail", d.branch, 1200, [typed], can_override_price=False)
-    sale = await sell(db, d, "retail", d.branch, 1200, [typed])
+async def test_anyone_may_type_a_higher_price_but_selling_below_the_price_needs_the_override_permission(db):
+    d = await shop(db)  # paper sells at 1000 a kg
+    higher = basket(d)[3].model_copy(update={"unit_price": 1200, "manual_price": True})
+    sale = await sell(db, d, "retail", d.branch, 1200, [higher], can_override_price=False)
     assert (sale.items[0].unit_price, sale.items[0].price_source) == (1200, "manual")
+    lower = basket(d)[3].model_copy(update={"unit_price": 900, "manual_price": True})
+    with pytest.raises(ForbiddenError):
+        await sell(db, d, "retail", d.branch, 900, [lower], can_override_price=False)
+    sale = await sell(db, d, "retail", d.branch, 900, [lower])
+    assert (sale.items[0].unit_price, sale.items[0].price_source) == (900, "manual")
 
 
 async def test_a_main_manager_cannot_change_kigali_prices_and_every_change_is_audited(db):

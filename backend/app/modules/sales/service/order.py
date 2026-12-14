@@ -1060,8 +1060,8 @@ async def _price_lines(db: AsyncSession, tenant_id: uuid.UUID, lines: list, mode
             manual = True
         if not manual or same:
             return listed, got.source, got.price_id, None
-        if not can_override:
-            raise ForbiddenError(f"{name}: you can't change its price ({sent.normalize():f} instead of {listed.normalize():f}). "
+        if not can_override and sent < listed:  # anyone may charge more than the price; selling below it needs the permission
+            raise ForbiddenError(f"{name}: you can't sell below its price ({sent.normalize():f} instead of {listed.normalize():f}). "
                                  "Ask for the Override prices permission.")
         if mode == "wholesale" and sent < listed:
             raise ValidationError(f"{name}: a price typed at the till can't be below its wholesale price ({listed.normalize():f})")

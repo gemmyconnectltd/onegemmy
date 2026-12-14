@@ -50,7 +50,7 @@ _LABELS = {"pos": "Point of sale", "rfq": "Requests for quotation", "bom": "Bill
 # What a permission really allows, where the plain action word would not say it ("Credit sales: Create" is selling on credit).
 _ACTION_LABELS = {
     ("tax_returns", "file"): "Record filing", ("tax_payments", "reverse"): "Reverse", ("tax_ledger", "export"): "Export",
-    ("pricing", "override"): "Sell at a price typed by hand",
+    ("pricing", "override"): "Sell below the price",
     ("credit", "create"): "Sell on credit", ("credit", "approve"): "Approve over the limit", ("credit", "read"): "View credit",
     ("credit", "update"): "Change credit limit",
     ("discounts", "apply"): "Apply at checkout", ("discounts", "activate"): "Turn rules on/off", ("discounts", "promotions"): "Manage promotions",
