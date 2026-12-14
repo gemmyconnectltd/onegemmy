@@ -129,7 +129,10 @@ async def test_own_sales_only_policy_is_off_by_default_and_scopes_a_salesperson_
         async with client(ann) as c:
             listed = (await c.get(f"{API}/sales/orders")).json()["data"]["items"]
             assert len(listed) == 1 and listed[0]["salesperson_id"] == str(ann.id)
-            assert (await c.get(f"{API}/sales/orders/{theirs['id']}")).status_code == 403
+            # a receipt of another employee is still found by its full number (a barcode scan) and opens
+            scanned = (await c.get(f"{API}/sales/orders", params={"search": theirs["order_number"]})).json()["data"]["items"]
+            assert [o["id"] for o in scanned] == [theirs["id"]]
+            assert (await c.get(f"{API}/sales/orders/{theirs['id']}")).status_code == 200
             assert (await c.get(f"{API}/reports/salespeople", params={"salesperson_id": str(ben.id)})).status_code == 403
             mine = (await c.get(f"{API}/reports/salespeople")).json()["data"]
             assert [p["salesperson"] for p in mine["people"]] == ["Ann"]

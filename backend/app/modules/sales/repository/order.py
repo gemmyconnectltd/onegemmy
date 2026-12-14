@@ -42,7 +42,8 @@ def apply_filters(stmt, tenant_id: uuid.UUID, *, status: str | None = None, sear
                   salesperson_id: uuid.UUID | None = None, payment_method: str | None = None, own_user_id: uuid.UUID | None = None,
                   backdated: bool | None = None):
     """The Sales History filters, shared by the list, its count and its summary so they always describe the same sales.
-    `own_user_id`: someone limited to their own sales sees the sales they recorded or are the salesperson on. `backdated`: only
+    `own_user_id`: someone limited to their own sales sees the sales they recorded or are the salesperson on, plus a receipt
+    searched by its full number. `backdated`: only
     sales recorded for an earlier day (True) or not (False)."""
     stmt = stmt.where(Order.tenant_id == tenant_id, Order.archived_at.is_not(None) if archived else Order.archived_at.is_(None))
     if branch_id is not None:
@@ -50,7 +51,10 @@ def apply_filters(stmt, tenant_id: uuid.UUID, *, status: str | None = None, sear
     if salesperson_id is not None:
         stmt = stmt.where(Order.salesperson_id == salesperson_id)
     if own_user_id is not None:
-        stmt = stmt.where(or_(Order.salesperson_id == own_user_id, Order.created_by == own_user_id))
+        # A receipt scanned or typed by its full number is found whoever sold it: any role can look a receipt up.
+        number = (search or "").strip().lower()
+        stmt = stmt.where(or_(Order.salesperson_id == own_user_id, Order.created_by == own_user_id,
+                              *([func.lower(Order.order_number) == number] if number else [])))
     if backdated is not None:
         stmt = stmt.where(Order.backdated.is_(backdated))
     if status:

@@ -175,10 +175,8 @@ async def bulk_create_orders(data: OrderBulkCreate, db: DbSession, current_user:
 @router.get("/sales/orders/{id}")
 async def get_order(id: uuid.UUID, db: DbSession, current_user: CurrentUser):
     _require_tenant(current_user.tenant_id)
+    # Any role may open a receipt it found (by scanning or its full number); the own-sales rule only limits browsing the list.
     obj = await service.get_order(db, current_user.tenant_id, id)
-    own = await service.own_sales_scope(db, current_user)
-    if own is not None and own not in (obj.salesperson_id, obj.created_by):
-        raise ForbiddenError("You can only open your own sales")
     return success_response(data=obj.model_dump(), message="Order retrieved successfully")
 
 
