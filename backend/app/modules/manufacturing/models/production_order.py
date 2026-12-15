@@ -66,6 +66,31 @@ class ProductionOrder(UUIDPKMixin, TenantScopedMixin, TimestampMixin, Base):
     variance_reason: Mapped[str | None] = mapped_column(Text, nullable=True)
     reconciliation: Mapped[dict | None] = mapped_column(JSON, nullable=True)
     material_cost: Mapped[Decimal | None] = mapped_column(Numeric(14, 2), nullable=True)
+    # Newer workflows (each used only once the business switches it on in Manufacturing › Settings).
+    kind: Mapped[str] = mapped_column(String(20), nullable=False, default="standard", server_default="standard")  # standard | rework
+    rework_of_batch_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), ForeignKey("inventory_batches.id", ondelete="SET NULL"), nullable=True)
+    work_centre_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), ForeignKey("manufacturing_work_centres.id", ondelete="SET NULL"), nullable=True)
+    planned_start_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    planned_end_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    crew_size: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    # Output so far, over every run (partial production); the legacy single completion fills good_qty / rejected_qty as before.
+    produced_good_qty: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default="0")
+    produced_rejected_qty: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default="0")
+    cancelled_qty: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default="0")
+    completion_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default="0")
+    estimated_cost: Mapped[Decimal | None] = mapped_column(Numeric(14, 2), nullable=True)
+    labour_cost: Mapped[Decimal | None] = mapped_column(Numeric(14, 2), nullable=True)
+    machine_cost: Mapped[Decimal | None] = mapped_column(Numeric(14, 2), nullable=True)
+    overhead_cost: Mapped[Decimal | None] = mapped_column(Numeric(14, 2), nullable=True)
+    byproduct_credit: Mapped[Decimal | None] = mapped_column(Numeric(14, 2), nullable=True)
+    total_cost: Mapped[Decimal | None] = mapped_column(Numeric(14, 2), nullable=True)
+    priority: Mapped[str] = mapped_column(String(10), nullable=False, default="normal", server_default="normal")  # low | normal | high | urgent
+    responsible_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    # A warehouse of the order's branch to take materials from and put output in; empty = the branch's own warehouse, as always.
+    production_warehouse_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), ForeignKey("inventory_warehouses.id", ondelete="SET NULL"), nullable=True)
+    paused_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    pause_reason: Mapped[str | None] = mapped_column(Text, nullable=True)
+    plan_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
 
     product = relationship("Product", lazy="joined")
     items = relationship(

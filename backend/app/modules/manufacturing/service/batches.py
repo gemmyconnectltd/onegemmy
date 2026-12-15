@@ -174,6 +174,16 @@ async def _release_blockers(db: AsyncSession, batch: InventoryBatch) -> str | No
 
 # ── Status changes ───────────────────────────────────────────────────────────
 
+async def _batch_warehouse(db: AsyncSession, batch: InventoryBatch) -> uuid.UUID | None:
+    """The warehouse of the batch's own branch: a release puts the batch there and a hold takes it from there, whoever presses the button.
+    None (the person's own branch, as before) for a business without warehouses or a branch without one."""
+    from app.modules.inventory.service.branch_stock import NoBranchWarehouse, selling_warehouse
+    try:
+        return await selling_warehouse(db, batch.tenant_id, batch.branch_id)
+    except NoBranchWarehouse:
+        return None
+
+
 async def _pull_back(db: AsyncSession, batch: InventoryBatch, user_id: uuid.UUID | None, reason: str) -> Decimal:
     """Take a released batch's remaining stock back out of available stock (a recall or quarantine after release)."""
     qty = _d(batch.quantity_remaining)
@@ -183,7 +193,8 @@ async def _pull_back(db: AsyncSession, batch: InventoryBatch, user_id: uuid.UUID
                                 .execution_options(populate_existing=True))).unique().scalar_one()
     if _d(product.stock) < qty:
         raise ConflictError(f"Only {_n(product.stock)} of '{product.name}' is still in stock; the rest has left the store. Recall it from the customers.")
-    set_reason("quality_hold", reference_type="batch", reference_id=batch.id, reference_number=batch.batch_number, note=reason[:200])
+    set_reason("quality_hold", reference_type="batch", reference_id=batch.id, reference_number=batch.batch_number, note=reason[:200],
+               warehouse_id=await _batch_warehouse(db, batch))
     product.stock = _d(product.stock) - qty
     batch.quantity_remaining = 0
     batch.qty_on_hold = _d(batch.qty_on_hold) + qty
@@ -255,7 +266,8 @@ async def release(db: AsyncSession, tenant_id: uuid.UUID, batch_id: uuid.UUID, u
     stock = _d(product.stock)
     if stock + qty > 0:
         product.cost = _money((stock * _d(product.cost) + qty * _d(batch.unit_cost)) / (stock + qty))
-    set_reason("release", reference_type="batch", reference_id=batch.id, reference_number=batch.batch_number, note="Released by quality")
+    set_reason("release", reference_type="batch", reference_id=batch.id, reference_number=batch.batch_number, note="Released by quality",
+               warehouse_id=await _batch_warehouse(db, batch))
     product.stock = stock + qty
     batch.qty_on_hold = on_hold - qty
     batch.quantity_remaining = _d(batch.quantity_remaining) + qty

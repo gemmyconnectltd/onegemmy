@@ -553,4 +553,17 @@ async def badges(db: AsyncSession, user) -> dict:
                 continue
             if _branch_ok(user, branch_id):
                 add(module, created)
+    # Manufacturing: work orders waiting for this person's approval (never their own) and batches waiting for a quality decision.
+    if can("work_orders:approve"):
+        from app.modules.manufacturing.models.production_order import ProductionOrder
+        for created, branch_id, created_by in (await db.execute(select(ProductionOrder.submitted_at, ProductionOrder.branch_id, ProductionOrder.created_by).where(
+                ProductionOrder.tenant_id == tenant_id, ProductionOrder.status == "submitted"))).all():
+            if created_by != user.id and _branch_ok(user, branch_id):
+                add("/manufacturing/work-orders", created)
+    if can("quality:release"):
+        from app.modules.inventory.models.batch import InventoryBatch
+        for created, branch_id in (await db.execute(select(InventoryBatch.created_at, InventoryBatch.branch_id).where(
+                InventoryBatch.tenant_id == tenant_id, InventoryBatch.status == "pending_inspection"))).all():
+            if _branch_ok(user, branch_id):
+                add("/manufacturing/quality", created)
     return out

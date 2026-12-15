@@ -11,9 +11,10 @@ WorkOrderStatus = Literal["draft", "submitted", "approved", "in_progress", "comp
 class ProductionItemCreate(BaseModel):
     product_id: uuid.UUID | None = None
     product_name: str | None = None
-    wastage_quantity: int = Field(default=0, ge=0)
+    wastage_quantity: Decimal = Field(default=Decimal(0), ge=0)
     # Total for the whole order (not per unit).
-    quantity_required: int = Field(default=1, ge=1)
+    quantity_required: Decimal = Field(default=Decimal(1), gt=0)
+    unit_of_measure: str | None = Field(default=None, max_length=20)
 
 
 class ProductionItemUpdate(BaseModel):
@@ -29,12 +30,18 @@ class ProductionItemRead(BaseModel):
     production_order_id: uuid.UUID
     product_id: uuid.UUID | None
     product_name: str | None
-    wastage_quantity: int = 0
-    quantity_required: int
-    bom_qty_per_unit: int | None = None
+    wastage_quantity: Decimal = Decimal(0)
+    quantity_required: Decimal
+    bom_qty_per_unit: Decimal | None = None
     is_variance: bool = False
-    damaged_qty: int = 0
+    damaged_qty: Decimal = Decimal(0)
     issued_cost: Decimal | None = None
+    issued_qty: Decimal = Decimal(0)
+    actual_quantity: Decimal | None = None
+    returned_quantity: Decimal = Decimal(0)
+    unit_of_measure: str | None = None
+    is_optional: bool = False
+    expected_wastage: Decimal = Decimal(0)
 
 
 class ProductionOrderCreate(BaseModel):
@@ -54,6 +61,9 @@ class ProductionOrderCreate(BaseModel):
     water_allocation_litres: Decimal | None = Field(default=None, ge=0)
     operator_id: uuid.UUID | None = None
     supervisor_id: uuid.UUID | None = None
+    priority: Literal["low", "normal", "high", "urgent"] = "normal"
+    responsible_id: uuid.UUID | None = None
+    production_warehouse_id: uuid.UUID | None = None
 
 
 class ProductionOrderUpdate(BaseModel):
@@ -72,22 +82,80 @@ class ProductionOrderUpdate(BaseModel):
     water_allocation_litres: Decimal | None = Field(default=None, ge=0)
     operator_id: uuid.UUID | None = None
     supervisor_id: uuid.UUID | None = None
+    priority: Literal["low", "normal", "high", "urgent"] | None = None
+    responsible_id: uuid.UUID | None = None
+    production_warehouse_id: uuid.UUID | None = None
 
 
 class DamagedMaterial(BaseModel):
     item_id: uuid.UUID
-    quantity: int = Field(ge=0)
+    quantity: Decimal = Field(ge=0)
+
+
+class MaterialUse(BaseModel):
+    """What one material line really used in a run (actual consumption): used in the product, wasted, damaged."""
+    item_id: uuid.UUID
+    used: Decimal = Field(ge=0)
+    wastage: Decimal = Field(default=Decimal(0), ge=0)
+    damaged: Decimal = Field(default=Decimal(0), ge=0)
+
+
+class CostInput(BaseModel):
+    """A conversion cost for a run: a rate times hours (or units), or a described amount."""
+    rate_id: uuid.UUID | None = None
+    quantity: Decimal | None = Field(default=None, ge=0)  # hours for an hourly rate, units for a per-unit rate
+    description: str | None = Field(default=None, max_length=255)
+    amount: Decimal | None = Field(default=None, ge=0)
 
 
 class ProductionCompletion(BaseModel):
     """What actually happened on the line: good and rejected units are counted apart, materials damaged on top of the plan, water used,
-    downtime and the reason for any variance."""
+    downtime and the reason for any variance. `materials`, `labour`, `machine` and `overhead` are for businesses that switched on actual
+    consumption and conversion costing; they are refused otherwise."""
     good_qty: int = Field(ge=0)
     rejected_qty: int = Field(default=0, ge=0)
     damaged: list[DamagedMaterial] = []
     actual_water_litres: Decimal | None = Field(default=None, ge=0)
     downtime_minutes: int | None = Field(default=None, ge=0)
     variance_reason: str | None = Field(default=None, max_length=2000)
+    materials: list[MaterialUse] = []
+    labour: list[CostInput] = []
+    machine: list[CostInput] = []
+    overhead: list[CostInput] = []
+
+
+class OutputRun(ProductionCompletion):
+    """One output run of a work order (partial production). `finish` completes the order with this run; anything still planned then
+    needs `cancel_reason`."""
+    notes: str | None = Field(default=None, max_length=2000)
+    finish: bool = False
+    cancel_reason: str | None = Field(default=None, max_length=2000)
+
+
+class FinishOrder(BaseModel):
+    """Complete a work order after its runs; the quantity not produced is cancelled with a reason."""
+    cancel_reason: str | None = Field(default=None, max_length=2000)
+
+
+class IssueLine(BaseModel):
+    item_id: uuid.UUID
+    quantity: Decimal = Field(gt=0)
+
+
+class MaterialIssue(BaseModel):
+    lines: list[IssueLine] = Field(min_length=1)
+    note: str | None = Field(default=None, max_length=500)
+
+
+class ReturnLine(BaseModel):
+    item_id: uuid.UUID
+    quantity: Decimal = Field(gt=0)
+    condition: Literal["good", "damaged"] = "good"
+    reason: str | None = Field(default=None, max_length=500)
+
+
+class MaterialReturn(BaseModel):
+    lines: list[ReturnLine] = Field(min_length=1)
 
 
 class ProductionAction(BaseModel):
@@ -143,5 +211,27 @@ class ProductionOrderRead(BaseModel):
     variance_reason: str | None = None
     reconciliation: dict | None = None
     material_cost: Decimal | None = None
+    kind: str = "standard"
+    rework_of_batch_id: uuid.UUID | None = None
+    work_centre_id: uuid.UUID | None = None
+    planned_start_at: datetime | None = None
+    planned_end_at: datetime | None = None
+    crew_size: int | None = None
+    produced_good_qty: int = 0
+    produced_rejected_qty: int = 0
+    cancelled_qty: int = 0
+    completion_count: int = 0
+    estimated_cost: Decimal | None = None
+    labour_cost: Decimal | None = None
+    machine_cost: Decimal | None = None
+    overhead_cost: Decimal | None = None
+    byproduct_credit: Decimal | None = None
+    total_cost: Decimal | None = None
+    priority: str = "normal"
+    responsible_id: uuid.UUID | None = None
+    production_warehouse_id: uuid.UUID | None = None
+    paused_at: datetime | None = None
+    pause_reason: str | None = None
+    plan_id: uuid.UUID | None = None
     created_at: datetime | None = None
     updated_at: datetime | None = None

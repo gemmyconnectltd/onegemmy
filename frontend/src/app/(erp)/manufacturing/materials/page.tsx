@@ -38,13 +38,11 @@ export default function MaterialsPage() {
   };
 
   for (const o of orders) {
-    // Only orders still consuming stock going forward — Completed orders
-    // already happened, Cancelled ones never will. This reads as
-    // "what's currently committed", not a historical ledger.
-    if (o.status === "Completed" || o.status === "Cancelled") continue;
+    // Only orders still consuming stock going forward — done/cancelled orders already happened.
+    if (["completed","reconciled","closed","cancelled"].includes(o.status)) continue;
     for (const item of o.items) {
       const key = item.product_id ?? `name:${item.product_name}`;
-      bump(key, item.product_name ?? "Unnamed component", item.product_id, "fromOrders", item.quantity_required);
+            bump(key, item.product_name ?? "Unnamed component", item.product_id, "fromOrders", item.quantity_required + (item.wastage_quantity ?? 0));
     }
   }
   for (const b of boms) {

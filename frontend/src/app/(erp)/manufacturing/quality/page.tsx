@@ -9,7 +9,10 @@ import { Drawer } from "@/components/ui/Drawer";
 import { Button } from "@/components/ui/Button";
 import { Field, Input, Select, Textarea } from "@/components/ui/Form";
 import { useAppConfig } from "@/lib/appConfig";
-import { useBatchAction, useQualityBatch, useQualityBatches, useRecordQualityCheck } from "@/lib/api/hooks";
+import { useBatchAction, useCreateReworkOrder, useQualityBatch, useQualityBatches, useRecordQualityCheck } from "@/lib/api/hooks";
+import { useMfgFlags } from "@/components/manufacturing/workflow";
+import { useAuth } from "@/lib/auth";
+import { toast } from "@/lib/feedback";
 import type { ApiBatch } from "@/lib/api/manufacturing";
 
 // Only released quantity is available stock. Everything else waits here for a quality decision.
@@ -42,6 +45,9 @@ export default function QualityPage() {
   const batchQ = useQualityBatch(openId);
   const recordCheck = useRecordQualityCheck();
   const batchAction = useBatchAction();
+  const createRework = useCreateReworkOrder();
+  const { on } = useMfgFlags();
+  const { hasPermission } = useAuth();
   const batches = listQ.data?.items ?? [];
   const all = allQ.data?.items ?? [];
   const count = (s: string) => all.filter((b) => b.status === s).length;
@@ -78,6 +84,17 @@ export default function QualityPage() {
     batchAction.mutate({ id: openId, action, data }, {
       onSuccess: () => { setReason(""); setQty(""); },
       onError: (err) => setActionError(detail(err, "Couldn't save the decision")),
+    });
+  };
+
+  // A rework order (businesses with "Rework orders" on): the batch's rework becomes a work order with its own materials and costs.
+  const reworkOrder = () => {
+    if (!openId) return;
+    setActionError(null);
+    if (reason.trim().length < 3) { setActionError("Say what the rework is for."); return; }
+    createRework.mutate({ batchId: openId, data: { reason: reason.trim(), items: [] } }, {
+      onSuccess: (r) => { setReason(""); toast(`Rework order ${r.data.order_number} created: submit it from Work orders`, "success"); },
+      onError: (err) => setActionError(detail(err, "Couldn't create the rework order")),
     });
   };
 
@@ -231,6 +248,9 @@ export default function QualityPage() {
                   {b.status !== "released" && <Button color={COLOR} disabled={batchAction.isPending} onClick={() => act("release")}>Release</Button>}
                   {b.status !== "quarantined" && <Button variant="secondary" disabled={batchAction.isPending} onClick={() => act("hold")}>Quarantine / hold</Button>}
                   {b.status !== "rework" && <Button variant="secondary" disabled={batchAction.isPending} onClick={() => act("rework")}>Rework</Button>}
+                  {b.status === "rework" && on("rework_orders") && hasPermission("work_orders:create") && (
+                    <Button variant="secondary" disabled={createRework.isPending} onClick={reworkOrder}>Create rework order</Button>
+                  )}
                   <Button variant="destructive" disabled={batchAction.isPending} onClick={() => act("reject")}>Reject</Button>
                 </div>
                 <p className="text-[11px] text-muted">Releasing needs the quality release permission and can&apos;t be done by the person who completed the work order.</p>

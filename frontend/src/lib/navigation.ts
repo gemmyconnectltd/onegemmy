@@ -125,19 +125,28 @@ export const MODULE_NAV: Record<ModuleKey, NavConfigItem[]> = {
     { nameKey: "suppliers", href: "/procurement/suppliers", icon: Truck },
   ],
   manufacturing: [
-    // Its own system: each group is a separate area in the main sidebar, and the second sidebar shows only that area's pages.
-    { nameKey: "workOrders", href: "/manufacturing/work-orders", icon: Hammer, group: "Production" },
-    { nameKey: "materials",  href: "/manufacturing/materials",   icon: Package, group: "Production" },
-    { nameKey: "bom",        href: "/manufacturing/bom",         icon: ClipboardList, group: "Recipes & Specs" },
-    { nameKey: "skuProfiles", label: "SKU Profiles", href: "/manufacturing/sku-profiles", icon: Boxes, group: "Recipes & Specs" },
-    // Production resources for any manufacturer: where water, power, fuel or raw materials come from, how much was used and where it went.
-    { nameKey: "sources",    label: "Sources", href: "/manufacturing/sources", icon: Factory, group: "Resources" },
-    { nameKey: "meters",     label: "Meters", href: "/manufacturing/meters", icon: Gauge, group: "Resources" },
-    { nameKey: "readings",   label: "Readings", href: "/manufacturing/readings", icon: ClipboardCheck, group: "Resources" },
-    { nameKey: "intake",     label: "Intake", href: "/manufacturing/intake", icon: PackagePlus, group: "Resources" },
-    { nameKey: "usage",      label: "Usage", href: "/manufacturing/usage", icon: ChartColumnIncreasing, group: "Resources" },
-    { nameKey: "quality",    label: "Quality", href: "/manufacturing/quality", icon: ShieldCheck, group: "Quality" },
-    { nameKey: "analytics",  href: "/manufacturing/analytics",   icon: BarChart2, group: "Analytics" },
+    // Each group is one area (one row under Manufacturing in the main sidebar); its pages are that area's tabs.
+    { nameKey: "dashboard", label: "Overview", href: "/manufacturing/dashboard", icon: BarChart2, group: "Overview" },
+    { nameKey: "workOrders", label: "Orders", href: "/manufacturing/work-orders", icon: Hammer, group: "Production" },
+    { nameKey: "planning", label: "Planning", href: "/manufacturing/planning", icon: ClipboardCheck, group: "Production" },
+    { nameKey: "execution", label: "Execution", href: "/manufacturing/execution", icon: Hammer, group: "Production" },
+    { nameKey: "schedule", label: "Scheduling", href: "/manufacturing/schedule", icon: CalendarDays, group: "Production", feature: "mfg_scheduling" },
+    { nameKey: "bom", label: "Bill of Materials", href: "/manufacturing/bom", icon: ClipboardList, group: "Recipes" },
+    { nameKey: "skuProfiles", label: "Recipes & Specifications", href: "/manufacturing/sku-profiles", icon: Boxes, group: "Recipes" },
+    { nameKey: "materials", label: "Requirements", href: "/manufacturing/materials", icon: Package, group: "Materials" },
+    { nameKey: "mrp", label: "Material planning", href: "/manufacturing/mrp", icon: ListChecks, group: "Materials", requires: "mrp:read", feature: "mfg_mrp" },
+    { nameKey: "reservations", label: "Reserved", href: "/manufacturing/reservations", icon: Layers, group: "Materials", requires: "work_orders:read" },
+    { nameKey: "wip", label: "Work in progress", href: "/manufacturing/wip", icon: Boxes, group: "Materials" },
+    { nameKey: "sources", label: "Sources", href: "/manufacturing/sources", icon: Factory, group: "Resources" },
+    { nameKey: "meters", label: "Meters", href: "/manufacturing/meters", icon: Gauge, group: "Resources" },
+    { nameKey: "readings", label: "Readings", href: "/manufacturing/readings", icon: ClipboardCheck, group: "Resources" },
+    { nameKey: "intake", label: "Intake", href: "/manufacturing/intake", icon: PackagePlus, group: "Resources" },
+    { nameKey: "usage", label: "Usage", href: "/manufacturing/usage", icon: ChartColumnIncreasing, group: "Resources" },
+    { nameKey: "quality", label: "Quality Control", href: "/manufacturing/quality", icon: ShieldCheck, group: "Quality" },
+    { nameKey: "rework", label: "Rework", href: "/manufacturing/rework", icon: RotateCcw, group: "Quality", feature: "mfg_rework_orders" },
+    { nameKey: "analytics", label: "Reports", href: "/manufacturing/analytics", icon: BarChart2, group: "Reports" },
+    { nameKey: "costRates", label: "Production Costing", href: "/manufacturing/cost-rates", icon: Banknote, group: "Costing", requires: "costing:read", feature: "mfg_conversion_costing" },
+    { nameKey: "mfgSettings", label: "Settings", href: "/manufacturing/settings", icon: Settings, group: "Settings" },
   ],
   inventory: [
     { nameKey: "overview",  href: "/inventory",           icon: LayoutDashboard, exact: true },
@@ -201,6 +210,8 @@ export function isModuleLinkActive(path: string, item: NavConfigItem) {
 
 export type PrimaryNavItem = {
   name: string; href: string; icon: LucideIcon; feature?: string; module?: ModuleKey; access?: string;
+  /** A derived entitlement that must also be on (e.g. "mfg_scheduling": a manufacturing workflow the business switched on). */
+  flag?: string;
   /** Permission needed to see the item (e.g. "users:read"); owners always pass. */
   permission?: string;
   /** Match only this exact path (plus `activeFor`) instead of everything beneath it. */
@@ -225,14 +236,23 @@ export const PRIMARY_NAV_GROUPS: PrimaryNavGroup[] = [
     { name: "Purchases", href: "/procurement", icon: ShoppingBag, feature: "procurement", module: "procurement" },
     { name: "Services", href: "/services", icon: CalendarClock, feature: "services", module: "services" },
   ] },
-  // Manufacturing as its own system: one row per area; inside, the second sidebar lists only that area's pages.
+  // Manufacturing as its own system, in groups by what people do there. Each row is a real page; rows of workflows a business hasn't
+  // switched on (Manufacturing › Settings) stay hidden, and the server enforces the same switches and permissions.
   { id: "manufacturing", label: "Manufacturing", items: [
-    { name: "Production", href: "/manufacturing/work-orders", icon: Factory, feature: "manufacturing", module: "manufacturing", activeFor: ["/manufacturing/materials"], tour: "manufacturing" },
-    { name: "Recipes & Specs", href: "/manufacturing/bom", icon: ClipboardList, feature: "manufacturing", module: "manufacturing", activeFor: ["/manufacturing/sku-profiles"] },
+    // One row per area under the Manufacturing heading; the tab bar on each page lists that area's pages.
+    { name: "Overview", href: "/manufacturing/dashboard", icon: LayoutDashboard, feature: "manufacturing", module: "manufacturing", tour: "manufacturing-dashboard" },
+    { name: "Production", href: "/manufacturing/work-orders", icon: Factory, feature: "manufacturing", module: "manufacturing", tour: "manufacturing",
+      activeFor: ["/manufacturing/planning", "/manufacturing/execution", "/manufacturing/schedule"] },
+    { name: "Recipes", href: "/manufacturing/bom", icon: ClipboardList, feature: "manufacturing", module: "manufacturing", activeFor: ["/manufacturing/sku-profiles"] },
+    { name: "Materials", href: "/manufacturing/materials", icon: Package, feature: "manufacturing", module: "manufacturing",
+      activeFor: ["/manufacturing/mrp", "/manufacturing/reservations", "/manufacturing/wip"] },
     { name: "Resources", href: "/manufacturing/sources", icon: Gauge, feature: "manufacturing", module: "manufacturing",
       activeFor: ["/manufacturing/meters", "/manufacturing/readings", "/manufacturing/intake", "/manufacturing/usage"] },
-    { name: "Quality", href: "/manufacturing/quality", icon: ShieldCheck, feature: "manufacturing", module: "manufacturing" },
-    { name: "Production Analytics", href: "/manufacturing/analytics", icon: BarChart2, feature: "manufacturing", module: "manufacturing" },
+    { name: "Quality", href: "/manufacturing/quality", icon: ShieldCheck, feature: "manufacturing", module: "manufacturing", activeFor: ["/manufacturing/rework"] },
+    { name: "Production Costing", href: "/manufacturing/cost-rates", icon: Banknote, feature: "manufacturing", flag: "mfg_conversion_costing", module: "manufacturing",
+      permission: "costing:read" },
+    { name: "Reports", href: "/manufacturing/analytics", icon: BarChart2, feature: "manufacturing", module: "manufacturing" },
+    { name: "Manufacturing Settings", href: "/manufacturing/settings", icon: Settings, feature: "manufacturing", module: "manufacturing" },
   ] },
   { id: "relationships", label: "Relationships", items: [
     { name: "Customers", href: "/customers", icon: Users, feature: "sales", module: "customers" },
@@ -279,7 +299,7 @@ export const MODULE_TITLES: Record<ModuleKey, { title: string; icon: LucideIcon;
   sales: { title: "Sales", icon: ShoppingCart, blurb: "Orders, returns and targets" },
   inventory: { title: "Inventory", icon: Warehouse, blurb: "Overview, products, stock and transfers" },
   procurement: { title: "Purchases", icon: ShoppingBag, blurb: "Suppliers and purchase orders" },
-  manufacturing: { title: "Manufacturing", icon: Factory, blurb: "Production, recipes, resources, quality and analytics" },
+  manufacturing: { title: "Manufacturing", icon: Factory, blurb: "Production, recipes, materials, quality, costs and reports" },
   services: { title: "Services", icon: CalendarClock, blurb: "Bookings and staff" },
   customers: { title: "Customers", icon: Users, blurb: "Directory and loyalty" },
   expenses: { title: "Expenses", icon: Receipt, blurb: "Spending and categories" },
@@ -312,6 +332,7 @@ export function visiblePrimaryNavigation(
     !item.hidden
     && (!item.ownerOnly || isOwner)
     && (!item.feature || features?.[item.feature] === true)
+    && (!item.flag || features?.[item.flag] === true)
     && (!item.module || item.access === "" || canAccess(item.access || item.module))
     && (!item.access || canAccess(item.access))
     && (!item.permission || can(item.permission));
@@ -333,5 +354,6 @@ export function firstAllowedHref(
 
 /** Second-sidebar links the user may see (those with `requires` need that permission). */
 export function visibleModuleLinks(module: ModuleKey, can: (permission: string) => boolean = () => true, features?: Record<string, boolean>): NavConfigItem[] {
-  return MODULE_NAV[module].filter(link => (!link.requires || link.requires.split("|").some(can)) && (!link.feature || features?.[link.feature] === true));
+  return MODULE_NAV[module].filter(link => (!link.requires || link.requires.split("|").some(can)) && (!link.feature || features?.[link.feature] === true)
+    && (!link.feature?.startsWith("mfg_") || features?.manufacturing === true));
 }

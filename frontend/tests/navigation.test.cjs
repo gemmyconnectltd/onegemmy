@@ -20,7 +20,8 @@ const plain = value => JSON.parse(JSON.stringify(value));
 test('keeps every existing module and groups them by what people do', () => {
   const expected = [
     ['Overview'], ['Point of Sale','Sales','Discounts & Promotions','Inventory','Purchases','Services'],
-    ['Production','Recipes & Specs','Resources','Quality','Production Analytics'], ['Customers','CRM'],
+    ['Overview','Production','Recipes','Materials','Resources','Quality','Production Costing','Reports','Manufacturing Settings'],
+    ['Customers','CRM'],
     ['Expenses','Debt Management','Undeposited Funds','Accounting'], ['HR'], ['Business Reports','Accounting Reports'],
     ['Team & Access','Approval Management','Branch Management','Subscription & Billing','Business Settings','Help & Support'],
   ];
@@ -33,7 +34,7 @@ test('keeps every existing module and groups them by what people do', () => {
 const enabledFeatures = Object.fromEntries(nav.PRIMARY_NAV_GROUPS.flatMap(g => g.items).filter(i => i.feature).map(i => [i.feature,true]));
 test('reuses feature, module and permission gates and never returns an empty group', () => {
   const names = groups => groups.flatMap(group => group.items.map(item => item.name));
-  assert.equal(names(nav.visiblePrimaryNavigation(enabledFeatures, () => true, () => true)).length, 26);
+  assert.equal(names(nav.visiblePrimaryNavigation(enabledFeatures, () => true, () => true)).length, 28);  // manufacturing: 7 area rows visible (Production Costing appears when switched on)
   assert.equal(names(nav.visiblePrimaryNavigation(enabledFeatures, () => true, () => true)).includes('Subscription & Billing'), false);
   const denied = nav.visiblePrimaryNavigation(undefined, () => false, () => false);
   assert.deepEqual(plain(names(denied)), ['Overview','Help & Support']);

@@ -47,6 +47,7 @@ class QualityCheck(UUIDPKMixin, TenantScopedMixin, TimestampMixin, Base):
     __tablename__ = "manufacturing_quality_checks"
 
     batch_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("inventory_batches.id", ondelete="CASCADE"), nullable=False)
+    stage: Mapped[str] = mapped_column(String(20), nullable=False, default="finished", server_default="finished")  # raw_material | in_process | finished
     name: Mapped[str] = mapped_column(String(150), nullable=False)
     method: Mapped[str | None] = mapped_column(String(255), nullable=True)
     result_value: Mapped[str | None] = mapped_column(String(100), nullable=True)
@@ -98,5 +99,7 @@ class MaterialReservation(UUIDPKMixin, TenantScopedMixin, Base):
     quantity: Mapped[Decimal] = mapped_column(Numeric(14, 3), nullable=False)
     status: Mapped[str] = mapped_column(String(10), nullable=False, default="active", server_default="active")  # active | consumed | released
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+    expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)  # released automatically after this
+    released_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
     __table_args__ = (Index("ix_reservations_product_active", "tenant_id", "product_id", "status"), Index("ix_reservations_wo", "production_order_id"))

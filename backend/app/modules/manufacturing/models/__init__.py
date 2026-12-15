@@ -1,4 +1,17 @@
 from app.modules.manufacturing.models.bom import BillOfMaterial, BillOfMaterialItem
+from app.modules.manufacturing.models.execution import (
+    BomOperation,
+    BomOutput,
+    CostEntry,
+    CostRate,
+    Downtime,
+    MaterialMove,
+    OrderStage,
+    ProductionOutput,
+    ProductionPlan,
+    ProductionPlanLine,
+    WorkCentre,
+)
 from app.modules.manufacturing.models.production_item import ProductionItem
 from app.modules.manufacturing.models.production_order import ProductionOrder
 from app.modules.manufacturing.models.quality import (
@@ -21,14 +34,25 @@ __all__ = [
     "BatchEvent",
     "BillOfMaterial",
     "BillOfMaterialItem",
+    "BomOperation",
+    "BomOutput",
+    "CostEntry",
+    "CostRate",
+    "Downtime",
     "ManufacturingSkuProfile",
     "MaterialIntake",
+    "MaterialMove",
     "MaterialReservation",
     "Meter",
     "MeterReading",
+    "OrderStage",
     "ProductionItem",
     "ProductionOrder",
+    "ProductionOutput",
+    "ProductionPlan",
+    "ProductionPlanLine",
     "QualityCheck",
     "SupplySource",
     "UsageEntry",
+    "WorkCentre",
 ]

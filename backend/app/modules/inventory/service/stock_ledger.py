@@ -40,6 +40,22 @@ async def balances(db: AsyncSession, tenant_id: uuid.UUID, warehouse_id: uuid.UU
     return {(w, p, v): _dec(q) for w, p, v, q in rows}
 
 
+async def reachable_balances(db: AsyncSession, tenant_id: uuid.UUID, warehouse_id: uuid.UUID, product_ids: set[uuid.UUID]) -> dict[uuid.UUID, Decimal]:
+    """{product: quantity a stock-out from `warehouse_id` can really take}: that warehouse plus the places the flush hook falls back on
+    (the same branch's other warehouses and shared ones), exactly as `_pick_warehouse` orders them. Read-only; for checking before taking,
+    so an operation can be refused instead of leaving a warehouse negative."""
+    if not product_ids:
+        return {}
+    rows = (await db.execute(select(Warehouse.id, Warehouse.branch_id).where(Warehouse.tenant_id == tenant_id, Warehouse.is_active.is_(True)))).all()
+    owner = next((b for w, b in rows if w == warehouse_id), None)
+    places = [warehouse_id, *[w for w, b in rows if w != warehouse_id and (b is None or b == owner)]]
+    found = (await db.execute(select(StockMovement.product_id, func.sum(StockMovement.quantity)).where(
+        StockMovement.tenant_id == tenant_id, StockMovement.warehouse_id.in_(places), StockMovement.variant_id.is_(None),
+        StockMovement.product_id.in_(product_ids)).group_by(StockMovement.product_id))).all()
+    have = {p: _dec(q) for p, q in found}
+    return {p: have.get(p, ZERO) for p in product_ids}
+
+
 def _balance_sync(session: Session, tenant_id: uuid.UUID, warehouse_id: uuid.UUID, key: Key) -> Decimal:
     product_id, variant_id = key
     stmt = select(func.coalesce(func.sum(StockMovement.quantity), 0)).where(
@@ -254,6 +270,13 @@ def install() -> None:
 async def move_between(db: AsyncSession, tenant_id: uuid.UUID, items: list[tuple[uuid.UUID, uuid.UUID | None, str, Decimal]], *, source: uuid.UUID | None,
                        destination: uuid.UUID | None, reference_type: str, reference_id: uuid.UUID, reference_number: str, user_id: uuid.UUID | None) -> None:
     """Dispatch (source set) takes stock out of a warehouse; receipt (destination set) puts it into one. The business total is untouched."""
+    if source is not None:  # materials held by work orders stay put (businesses with binding reservations only)
+        from app.modules.manufacturing.service.reservations import check_transfer
+        wanted: dict[uuid.UUID, Decimal] = {}
+        for product_id, variant_id, _name, quantity in items:
+            if variant_id is None:
+                wanted[product_id] = wanted.get(product_id, ZERO) + _dec(quantity)
+        await check_transfer(db, tenant_id, source, wanted, {p: n for p, _v, n, _q in items})
     for product_id, variant_id, name, quantity in items:
         quantity = _dec(quantity)
         if source is not None:

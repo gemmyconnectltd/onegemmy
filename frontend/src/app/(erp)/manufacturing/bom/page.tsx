@@ -3,7 +3,8 @@ import { TableScroll } from "@/components/ui/TableScroll";
 import { useAppConfig } from "@/lib/appConfig";
 import { useState } from "react";
 import { Layers, Plus, Trash2, Edit2, Package, AlertCircle, X, CheckCircle } from "lucide-react";
-import { useBoms, useProducts, useCreateBom, useUpdateBom, useDeleteBom, useApproveBom } from "@/lib/api/hooks";
+import { useBoms, useProducts, useCreateBom, useUpdateBom, useDeleteBom, useApproveBom, useBomCost } from "@/lib/api/hooks";
+import { qty, useMfgFlags, useMoney } from "@/components/manufacturing/workflow";
 import type { ApiBom } from "@/lib/api/manufacturing";
 import { Drawer } from "@/components/ui/Drawer";
 import { Field, Input, Select, Textarea, FormFooter } from "@/components/ui/Form";
@@ -13,9 +14,15 @@ import { useBulkSelection } from "@/lib/useBulkSelection";
 import { useConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { TableState } from "@/components/ui/TableState";
 
-type ComponentRow = { id: string; product_id: string; quantity_required: number };
-type FormState = { name: string; product_id: string; notes: string; components: ComponentRow[] };
-const EMPTY_FORM: FormState = { name: "", product_id: "", notes: "", components: [] };
+type ComponentRow = { id: string; product_id: string; quantity_required: number; packaging_id: string; wastage_percent: string; is_optional: boolean;
+  alternative_group: string; is_alternative: boolean };
+type OperationRow = { id: string; name: string; minutes_per_unit: string; setup_minutes: string };
+type OutputRow = { id: string; product_id: string; kind: "by_product" | "co_product"; quantity: string; cost_share_percent: string };
+type FormState = { name: string; product_id: string; notes: string; output_quantity: string; yield_percent: string; components: ComponentRow[];
+  operations: OperationRow[]; outputs: OutputRow[] };
+const EMPTY_FORM: FormState = { name: "", product_id: "", notes: "", output_quantity: "1", yield_percent: "", components: [], operations: [], outputs: [] };
+const newComponent = (product_id: string): ComponentRow => ({ id: crypto.randomUUID(), product_id, quantity_required: 1, packaging_id: "", wastage_percent: "",
+  is_optional: false, alternative_group: "", is_alternative: false });
 
 export default function BomPage() {
   const { brandColor } = useAppConfig();
@@ -47,6 +54,11 @@ export default function BomPage() {
   const deleteBom = useDeleteBom();
   const saving = createBom.isPending || updateBom.isPending;
   const canEdit = (bom: ApiBom) => bom.status === "Draft";
+  const { on } = useMfgFlags();
+  const money = useMoney();
+  const [costing, setCosting] = useState<ApiBom | null>(null);
+  const [costQty, setCostQty] = useState(1);
+  const costQ = useBomCost(costing?.id ?? null, costQty);
 
   const openAdd = () => {
     setEditing(null);
@@ -60,12 +72,22 @@ export default function BomPage() {
     setForm({
       name: bom.name,
       product_id: bom.product_id ?? "",
-      notes: "",
+      notes: bom.notes ?? "",
+      output_quantity: String(Number(bom.output_quantity ?? 1)),
+      yield_percent: bom.yield_percent != null ? String(Number(bom.yield_percent)) : "",
       components: bom.items.map((i) => ({
         id: i.id,
         product_id: i.component_product_id ?? "",
-        quantity_required: i.quantity_required,
+        quantity_required: Number(i.quantity_required),
+        packaging_id: i.packaging_id ?? "",
+        wastage_percent: i.wastage_percent != null ? String(Number(i.wastage_percent)) : "",
+        is_optional: !!i.is_optional,
+        alternative_group: i.alternative_group ?? "",
+        is_alternative: !!i.is_alternative,
       })),
+      operations: (bom.operations ?? []).map((o) => ({ id: o.id, name: o.name, minutes_per_unit: String(Number(o.minutes_per_unit)), setup_minutes: String(Number(o.setup_minutes)) })),
+      outputs: (bom.outputs ?? []).map((o) => ({ id: o.id, product_id: o.product_id ?? "", kind: o.kind, quantity: String(Number(o.quantity)),
+        cost_share_percent: o.cost_share_percent != null ? String(Number(o.cost_share_percent)) : "" })),
     });
     setFormError(null);
     setShowForm(true);
@@ -74,7 +96,7 @@ export default function BomPage() {
   const closeForm = () => setShowForm(false);
 
   const addComponent = () =>
-    setForm((f) => ({ ...f, components: [...f.components, { id: crypto.randomUUID(), product_id: products[0]?.id ?? "", quantity_required: 1 }] }));
+    setForm((f) => ({ ...f, components: [...f.components, newComponent(products[0]?.id ?? "")] }));
   const setComponent = (i: number, patch: Partial<ComponentRow>) =>
     setForm((f) => ({ ...f, components: f.components.map((c, idx) => (idx === i ? { ...c, ...patch } : c)) }));
   const removeComponent = (i: number) =>
@@ -92,7 +114,9 @@ export default function BomPage() {
       .filter((c) => c.product_id)
       .map((c) => {
         const p = products.find((x) => x.id === c.product_id);
-        return { component_product_id: c.product_id, component_product_name: p?.name ?? null, quantity_required: c.quantity_required };
+        return { component_product_id: c.product_id, component_product_name: p?.name ?? null, quantity_required: c.quantity_required,
+          packaging_id: c.packaging_id || null, wastage_percent: c.wastage_percent ? Number(c.wastage_percent) : null, is_optional: c.is_optional,
+          is_alternative: c.is_alternative, alternative_group: c.alternative_group.trim() || null };
       });
     const payload = {
       name: form.name.trim(),
@@ -100,6 +124,14 @@ export default function BomPage() {
       product_name: product?.name ?? null,
       notes: form.notes.trim() || null,
       items,
+      output_quantity: Number(form.output_quantity) || 1,
+      yield_percent: form.yield_percent ? Number(form.yield_percent) : null,
+      // Stages and by-products only when "Production stages and by-products" is on (the server refuses them otherwise).
+      ...(on("routing") ? {
+        operations: form.operations.filter((o) => o.name.trim()).map((o) => ({ name: o.name.trim(), minutes_per_unit: Number(o.minutes_per_unit) || 0, setup_minutes: Number(o.setup_minutes) || 0 })),
+        outputs: form.outputs.filter((o) => o.product_id).map((o) => ({ product_id: o.product_id, kind: o.kind, quantity: Number(o.quantity) || 0,
+          cost_share_percent: o.kind === "co_product" && o.cost_share_percent ? Number(o.cost_share_percent) : null })),
+      } : {}),
     };
     if (editing) {
       updateBom.mutate({ id: editing.id, data: payload }, {
@@ -229,12 +261,17 @@ export default function BomPage() {
                   </td>
                   <td className="px-4 py-3 text-sm text-muted">
                     {b.items.length > 0
-                      ? b.items.map((i) => `${i.component_product_name ?? "?"} ×${i.quantity_required}`).join(", ")
+                      ? b.items.filter((i) => !i.is_alternative).map((i) => `${i.component_product_name ?? "?"} ×${qty(i.quantity_required)}`).join(", ")
+                        + (Number(b.output_quantity ?? 1) !== 1 ? ` (makes ${qty(b.output_quantity)})` : "")
                       : "—"}
                   </td>
                   <td className="px-4 py-3">{statusBadge(b.status)}</td>
                   <td className="px-4 py-3">
                     <div className="flex items-center gap-1.5 justify-end">
+                      <button onClick={() => { setCostQty(1); setCosting(b); }}
+                        className="flex items-center gap-1.5 px-2.5 h-7 rounded-lg bg-surface text-muted hover:text-accent hover:bg-accent/10 transition-colors text-[12px] font-semibold">
+                        Cost
+                      </button>
                       {b.status === "Draft" && (
                         <button onClick={() => handleApprove(b)}
                           className="flex items-center gap-1.5 px-2.5 h-7 rounded-lg bg-emerald-500/10 text-emerald-600 hover:bg-emerald-500/20 transition-colors text-[12px] font-semibold">
@@ -277,6 +314,14 @@ export default function BomPage() {
               {products.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
             </Select>
           </Field>
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <Field label="Recipe makes" hint="Quantities below are for this many units (1 = per unit)">
+              <Input type="number" min={0} step="any" value={form.output_quantity} onChange={(e) => setForm((f) => ({ ...f, output_quantity: e.target.value }))} />
+            </Field>
+            <Field label="Expected yield (%)" hint="Share of the output expected to pass (optional)">
+              <Input type="number" min={0} max={100} step="any" value={form.yield_percent} onChange={(e) => setForm((f) => ({ ...f, yield_percent: e.target.value }))} />
+            </Field>
+          </div>
 
           <div>
             <div className="flex items-center justify-between mb-2">
@@ -293,25 +338,99 @@ export default function BomPage() {
               </p>
             ) : (
               <div className="space-y-2">
-                {form.components.map((c, i) => (
-                  <div key={c.id} className="flex items-center gap-2">
-                    <Select value={c.product_id}
-                      onChange={(e) => setComponent(i, { product_id: e.target.value })} className="flex-1">
-                      <option value="">Select component...</option>
-                      {products.map((p) => <option key={p.id} value={p.id}>{p.name} ({p.stock} in stock)</option>)}
-                    </Select>
-                    <Input type="number" min={1} value={c.quantity_required}
-                      onChange={(e) => setComponent(i, { quantity_required: Number(e.target.value) || 1 })}
-                      className="w-24 text-center" />
-                    <button type="button" onClick={() => removeComponent(i)}
-                      className="flex items-center gap-1.5 px-2.5 h-7 rounded-lg bg-surface text-muted hover:text-red-500 hover:bg-red-500/10 transition-colors text-[12px] font-semibold flex-shrink-0">
-                      <X size={14} /> Remove
-                    </button>
+                {form.components.map((c, i) => {
+                  const packages = products.find((p) => p.id === c.product_id)?.packages ?? [];
+                  return (
+                  <div key={c.id} className="space-y-2 rounded-lg border border-border p-2">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <Select value={c.product_id} aria-label="Component"
+                        onChange={(e) => setComponent(i, { product_id: e.target.value, packaging_id: "" })} className="min-w-48 flex-1">
+                        <option value="">Select component...</option>
+                        {products.map((p) => <option key={p.id} value={p.id}>{p.name} ({p.stock} in stock)</option>)}
+                      </Select>
+                      <Input type="number" min={0} step="any" value={c.quantity_required} aria-label="Quantity"
+                        onChange={(e) => setComponent(i, { quantity_required: Number(e.target.value) || 0 })}
+                        className="w-24 text-center" />
+                      {packages.length > 0 && (
+                        <Select value={c.packaging_id} aria-label="Measured in" className="w-40" onChange={(e) => setComponent(i, { packaging_id: e.target.value })}>
+                          <option value="">Base unit</option>
+                          {packages.map((pk) => <option key={pk.id} value={pk.id}>{pk.name} ({qty(pk.units_per_package)})</option>)}
+                        </Select>
+                      )}
+                      <button type="button" onClick={() => removeComponent(i)}
+                        className="flex items-center gap-1.5 px-2.5 h-7 rounded-lg bg-surface text-muted hover:text-red-500 hover:bg-red-500/10 transition-colors text-[12px] font-semibold flex-shrink-0">
+                        <X size={14} /> Remove
+                      </button>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-3 text-sm">
+                      <label className="flex items-center gap-1.5">Wastage %
+                        <Input type="number" min={0} max={99} step="any" className="w-20 text-center" value={c.wastage_percent}
+                          onChange={(e) => setComponent(i, { wastage_percent: e.target.value })} /></label>
+                      <label className="flex items-center gap-1.5"><input type="checkbox" checked={c.is_optional} onChange={(e) => setComponent(i, { is_optional: e.target.checked })} /> Optional</label>
+                      <label className="flex items-center gap-1.5">Substitute group
+                        <Input className="w-32" maxLength={40} value={c.alternative_group} placeholder="e.g. sweetener"
+                          onChange={(e) => setComponent(i, { alternative_group: e.target.value })} /></label>
+                      {c.alternative_group.trim() && (
+                        <label className="flex items-center gap-1.5"><input type="checkbox" checked={c.is_alternative} onChange={(e) => setComponent(i, { is_alternative: e.target.checked })} /> Substitute only</label>
+                      )}
+                    </div>
                   </div>
-                ))}
+                  );
+                })}
               </div>
             )}
           </div>
+
+          {on("routing") && (
+            <div className="space-y-3 rounded-lg border border-border p-3">
+              <div className="flex items-center justify-between">
+                <p className="text-[12px] font-semibold text-muted">Production stages, in order</p>
+                <button type="button" className="text-[12px] font-semibold text-accent"
+                  onClick={() => setForm((f) => ({ ...f, operations: [...f.operations, { id: crypto.randomUUID(), name: "", minutes_per_unit: "0", setup_minutes: "0" }] }))}>
+                  <Plus size={13} className="inline" /> Add stage
+                </button>
+              </div>
+              {form.operations.map((o, i) => (
+                <div key={o.id} className="flex flex-wrap items-center gap-2">
+                  <span className="w-6 text-sm text-muted">{i + 1}.</span>
+                  <Input className="min-w-40 flex-1" aria-label="Stage name" placeholder="e.g. Mixing" value={o.name}
+                    onChange={(e) => setForm((f) => ({ ...f, operations: f.operations.map((x) => (x.id === o.id ? { ...x, name: e.target.value } : x)) }))} />
+                  <Input type="number" min={0} step="any" className="w-28" aria-label="Minutes per unit" title="Minutes per unit" value={o.minutes_per_unit}
+                    onChange={(e) => setForm((f) => ({ ...f, operations: f.operations.map((x) => (x.id === o.id ? { ...x, minutes_per_unit: e.target.value } : x)) }))} />
+                  <Input type="number" min={0} step="any" className="w-28" aria-label="Setup minutes" title="Setup minutes" value={o.setup_minutes}
+                    onChange={(e) => setForm((f) => ({ ...f, operations: f.operations.map((x) => (x.id === o.id ? { ...x, setup_minutes: e.target.value } : x)) }))} />
+                  <button type="button" className="text-sm text-muted hover:text-red-500" onClick={() => setForm((f) => ({ ...f, operations: f.operations.filter((x) => x.id !== o.id) }))}>Remove</button>
+                </div>
+              ))}
+              <div className="flex items-center justify-between pt-2">
+                <p className="text-[12px] font-semibold text-muted">By-products and co-products (per recipe output)</p>
+                <button type="button" className="text-[12px] font-semibold text-accent"
+                  onClick={() => setForm((f) => ({ ...f, outputs: [...f.outputs, { id: crypto.randomUUID(), product_id: "", kind: "by_product", quantity: "1", cost_share_percent: "" }] }))}>
+                  <Plus size={13} className="inline" /> Add output
+                </button>
+              </div>
+              {form.outputs.map((o) => (
+                <div key={o.id} className="flex flex-wrap items-center gap-2">
+                  <Select className="min-w-40 flex-1" aria-label="Product" value={o.product_id}
+                    onChange={(e) => setForm((f) => ({ ...f, outputs: f.outputs.map((x) => (x.id === o.id ? { ...x, product_id: e.target.value } : x)) }))}>
+                    <option value="">Select product...</option>
+                    {products.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+                  </Select>
+                  <Select className="w-36" aria-label="Kind" value={o.kind}
+                    onChange={(e) => setForm((f) => ({ ...f, outputs: f.outputs.map((x) => (x.id === o.id ? { ...x, kind: e.target.value as OutputRow["kind"] } : x)) }))}>
+                    <option value="by_product">By-product</option><option value="co_product">Co-product</option>
+                  </Select>
+                  <Input type="number" min={0} step="any" className="w-24" aria-label="Quantity" value={o.quantity}
+                    onChange={(e) => setForm((f) => ({ ...f, outputs: f.outputs.map((x) => (x.id === o.id ? { ...x, quantity: e.target.value } : x)) }))} />
+                  {o.kind === "co_product" && (
+                    <Input type="number" min={0} max={99} step="any" className="w-28" aria-label="Cost share %" placeholder="Cost share %" value={o.cost_share_percent}
+                      onChange={(e) => setForm((f) => ({ ...f, outputs: f.outputs.map((x) => (x.id === o.id ? { ...x, cost_share_percent: e.target.value } : x)) }))} />
+                  )}
+                  <button type="button" className="text-sm text-muted hover:text-red-500" onClick={() => setForm((f) => ({ ...f, outputs: f.outputs.filter((x) => x.id !== o.id) }))}>Remove</button>
+                </div>
+              ))}
+            </div>
+          )}
 
           <Field label="Notes">
             <Textarea rows={2} value={form.notes}
@@ -330,6 +449,40 @@ export default function BomPage() {
             color={COLOR}
           />
         </form>
+      </Drawer>
+
+      <Drawer open={!!costing} onClose={() => setCosting(null)} side="center" size="wide" title={costing ? `Cost of ${costing.name} v${costing.version}` : "Cost"}
+        description="Material cost at today's costs, rolled up through sub-assemblies.">
+        {costing && (
+          <div className="space-y-4 p-5">
+            <Field label="For how many units">
+              <Input type="number" min={1} step="any" value={costQty} onChange={(e) => setCostQty(Number(e.target.value) || 1)} />
+            </Field>
+            {costQ.isLoading ? <TableState loading /> : costQ.isError ? (
+              <p role="alert" className="text-sm text-red-600">{(costQ.error as { detail?: string })?.detail ?? "Couldn't work out the cost"}</p>
+            ) : costQ.data && (
+              <>
+                <p className="text-sm text-foreground">Materials {money(costQ.data.material_cost)} · per unit {money(costQ.data.unit_cost)}
+                  {costQ.data.cost_per_good_unit && costQ.data.cost_per_good_unit !== costQ.data.unit_cost ? ` · per good unit ${money(costQ.data.cost_per_good_unit)}` : ""}</p>
+                <TableScroll label="Materials"><table className="w-full min-w-[520px]">
+                  <thead><tr className="text-left"><th className="px-3 py-2">Material</th><th className="px-3 py-2 text-right">Quantity</th>
+                    <th className="px-3 py-2 text-right">Unit cost</th><th className="px-3 py-2 text-right">Cost</th></tr></thead>
+                  <tbody className="divide-y divide-border">
+                    {costQ.data.lines.map((l) => (
+                      <tr key={l.product_id}>
+                        <td className="px-3 py-2 text-sm">{l.name}{l.via.length > 1 && <span className="block text-xs text-muted">via {l.via.slice(1).join(" › ")}</span>}
+                          {l.missing_cost && <span className="pesaa-badge pesaa-badge-warning ml-2">No cost</span>}</td>
+                        <td className="px-3 py-2 text-right text-sm tabular-nums">{qty(l.quantity)}</td>
+                        <td className="px-3 py-2 text-right text-sm tabular-nums">{money(l.unit_cost)}</td>
+                        <td className="px-3 py-2 text-right text-sm tabular-nums">{money(l.cost)}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table></TableScroll>
+              </>
+            )}
+          </div>
+        )}
       </Drawer>
     </div>
   );

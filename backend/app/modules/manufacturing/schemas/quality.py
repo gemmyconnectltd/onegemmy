@@ -35,6 +35,8 @@ class BatchRead(BaseModel):
 class QualityCheckCreate(BaseModel):
     """One test or inspection. Limits and methods are the business's own (free text): nothing here assumes a particular standard."""
     name: str = Field(min_length=1, max_length=150)
+    # Where in the process it was inspected: materials coming in, during production, or the finished batch (as before).
+    stage: Literal["raw_material", "in_process", "finished"] = "finished"
     method: str | None = Field(default=None, max_length=255)
     result_value: str | None = Field(default=None, max_length=100)
     unit: str | None = Field(default=None, max_length=30)

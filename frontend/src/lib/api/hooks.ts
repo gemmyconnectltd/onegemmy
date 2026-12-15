@@ -33,7 +33,7 @@ import {
   tenantsApi, currencyApi, aiApi,
   usersApi,
   serviceCategoriesApi, servicesApi, employeeServicesApi, appointmentsApi, queueApi,
-  type ApiSerial, type ApiStockTransfer, type ApiWarrantyClaim, type ApiProductionOrder, type BomFilters, type ProductionCompletion, type WorkOrderAction,
+  type ApiSerial, type ApiStockTransfer, type ApiWarrantyClaim, type ApiProductionOrder, type BomFilters, type ProductionCompletion, type WorkOrderAction, type OutputRun, type MfgReport, type MfgFilters,
   type ApiProduct, type ApiVariant, type ApiVariantListItem, type BranchSettingInput, type VariantBranchInput, type BulkPriceInput, type BranchPriceShow, type ProductMoreFilters,
   type ApiCategory, type ApiBrand, type ApiUnit, type ApiSupplier,
   type InventoryValuationReport,
@@ -855,6 +855,84 @@ export const useCreateBom = mutation((d: object) => manufacturingApi.createBom(d
 export const useUpdateBom = mutation(({ id, data }: { id: string; data: object }) => manufacturingApi.updateBom(id, data), [[...BOMS_KEY]]);
 export const useApproveBom = mutation((id: string) => manufacturingApi.approveBom(id), [[...BOMS_KEY]]);
 export const useDeleteBom = mutation((id: string) => manufacturingApi.deleteBom(id), [[...BOMS_KEY]]);
+
+export const useBomCost = (id: string | null, quantity = 1, opts?: QueryOpts) =>
+  useQ([...BOMS_KEY, "cost", id, quantity], () => manufacturingApi.getBomCost(id as string, quantity), (r) => r.data, { enabled: !!id, ...opts });
+
+// ── Newer manufacturing workflows (each needs its switch in Manufacturing › Settings; the server enforces it) ──
+const MFG_SETTINGS_KEY = ["manufacturing", "settings"] as const;
+const MFG_PLAN_KEY = ["manufacturing", "plan"] as const;  // dashboard, reports, MRP, schedule, reservations, rates, work centres
+const MFG_INVALIDATE: (unknown[])[] = [[...PRODUCTION_KEY], [...QUALITY_KEY], [...MFG_PLAN_KEY], ["inventory"], ["accounting"]];
+
+export const useMfgSettings = (opts?: QueryOpts) =>
+  useQ([...MFG_SETTINGS_KEY], () => manufacturingApi.getSettings(), (r) => r.data, { staleTime: 30_000, ...opts });
+export const useUpdateMfgSettings = mutation((d: Parameters<typeof manufacturingApi.updateSettings>[0]) => manufacturingApi.updateSettings(d),
+  [[...MFG_SETTINGS_KEY], [...ENTITLEMENTS]]);
+export const useMfgDashboard = (filters: MfgFilters = {}, opts?: QueryOpts) =>
+  useQ([...MFG_PLAN_KEY, "dashboard", JSON.stringify(filters)], () => manufacturingApi.getDashboard(filters), (r) => r.data, opts);
+export const useMfgReport = (kind: MfgReport, page = 1, pageSize = 50, filters: MfgFilters = {}, opts?: QueryOpts) =>
+  useQ([...MFG_PLAN_KEY, "report", kind, page, pageSize, JSON.stringify(filters)], () => manufacturingApi.getReport(kind, page, pageSize, filters), (r) => r.data, opts);
+export const usePauseOrder = mutation(({ id, reason }: { id: string; reason: string }) => manufacturingApi.pauseOrder(id, reason), [[...PRODUCTION_KEY], [...MFG_PLAN_KEY]]);
+export const useResumeOrder = mutation((id: string) => manufacturingApi.resumeOrder(id), [[...PRODUCTION_KEY], [...MFG_PLAN_KEY]]);
+export const useCopyBom = mutation(({ id, data }: { id: string; data?: { product_id?: string | null; name?: string | null } }) => manufacturingApi.copyBom(id, data),
+  [[...BOMS_KEY]]);
+export const useSetBomActive = mutation(({ id, active }: { id: string; active: boolean }) => manufacturingApi.setBomActive(id, active), [[...BOMS_KEY]]);
+export const useMfgOverview = (filters: MfgFilters = {}, opts?: QueryOpts) =>
+  useQ([...MFG_PLAN_KEY, "overview", JSON.stringify(filters)], () => manufacturingApi.getOverview(filters), (r) => r.data, { staleTime: 30_000, ...opts });
+export const useOrderPreview = (data: { product_id: string; quantity: number; bom_id?: string | null; production_warehouse_id?: string | null } | null, opts?: QueryOpts) =>
+  useQ([...PRODUCTION_KEY, "preview", JSON.stringify(data)], () => manufacturingApi.previewOrder(data!), (r) => r.data, { enabled: !!data?.product_id && (data?.quantity ?? 0) > 0, ...opts });
+export const useOrderActivity = (id: string | null, opts?: QueryOpts) =>
+  useQ([...PRODUCTION_KEY, "activity", id], () => manufacturingApi.orderActivity(id as string), (r) => r.data, { enabled: !!id, ...opts });
+export const useOrderBatches = (id: string | null, opts?: QueryOpts) =>
+  useQ([...PRODUCTION_KEY, "batches", id], () => manufacturingApi.orderBatches(id as string), (r) => r.data, { enabled: !!id, ...opts });
+export const useDemand = (opts?: QueryOpts) => useQ([...MFG_PLAN_KEY, "demand"], () => manufacturingApi.getDemand(), (r) => r.data, opts);
+export const usePlans = (page = 1, pageSize = 50, status?: string, opts?: QueryOpts) =>
+  useQ([...MFG_PLAN_KEY, "plans", page, pageSize, status], () => manufacturingApi.listPlans(page, pageSize, status), (r) => r.data, opts);
+export const useSavePlan = mutation(({ id, data }: { id?: string; data: Parameters<typeof manufacturingApi.savePlan>[0] }) => manufacturingApi.savePlan(data, id),
+  [[...MFG_PLAN_KEY]]);
+export const usePlanCheck = (id: string | null, opts?: QueryOpts) =>
+  useQ([...MFG_PLAN_KEY, "plan-check", id], () => manufacturingApi.checkPlan(id as string), (r) => r.data, { enabled: !!id, ...opts });
+export const usePlanAction = mutation(({ id, action, reason }: { id: string; action: "approve" | "generate" | "cancel"; reason?: string }) =>
+  manufacturingApi.planAction(id, action, reason), [[...MFG_PLAN_KEY], [...PRODUCTION_KEY]]);
+export const useWip = (opts?: QueryOpts) => useQ([...MFG_PLAN_KEY, "wip"], () => manufacturingApi.getWip(), (r) => r.data, opts);
+export const useQualitySummary = (opts?: QueryOpts) => useQ([...QUALITY_KEY, "summary"], () => manufacturingApi.getQualitySummary(), (r) => r.data, opts);
+export const useProductionRuns = (id: string | null, opts?: QueryOpts) =>
+  useQ([...PRODUCTION_KEY, "runs", id], () => manufacturingApi.getRuns(id as string), (r) => r.data, { enabled: !!id, ...opts });
+export const useRecordOutput = mutation(({ id, data }: { id: string; data: OutputRun }) => manufacturingApi.recordOutput(id, data), MFG_INVALIDATE);
+export const useFinishOrder = mutation(({ id, cancelReason }: { id: string; cancelReason?: string | null }) => manufacturingApi.finishOrder(id, cancelReason),
+  MFG_INVALIDATE);
+export const useIssueMaterials = mutation(({ id, lines, note }: { id: string; lines: { item_id: string; quantity: number }[]; note?: string | null }) =>
+  manufacturingApi.issueMaterials(id, lines, note), MFG_INVALIDATE);
+export const useReturnMaterials = mutation(({ id, lines }: { id: string; lines: { item_id: string; quantity: number; condition: "good" | "damaged"; reason?: string | null }[] }) =>
+  manufacturingApi.returnMaterials(id, lines), MFG_INVALIDATE);
+export const useReservations = (page = 1, pageSize = 50, opts?: QueryOpts) =>
+  useQ([...MFG_PLAN_KEY, "reservations", page, pageSize], () => manufacturingApi.listReservations(page, pageSize), (r) => r.data, opts);
+export const useReleaseReservations = mutation(({ orderId, reason }: { orderId: string; reason: string }) => manufacturingApi.releaseReservations(orderId, reason),
+  MFG_INVALIDATE);
+export const useCostRates = (opts?: QueryOpts) => useQ([...MFG_PLAN_KEY, "rates"], () => manufacturingApi.listCostRates(), (r) => r.data, opts);
+export const useSaveCostRate = mutation(({ id, data }: { id?: string; data: Parameters<typeof manufacturingApi.saveCostRate>[0] }) =>
+  manufacturingApi.saveCostRate(data, id), [[...MFG_PLAN_KEY]]);
+export const useMrp = (horizonDays = 30, opts?: QueryOpts) =>
+  useQ([...MFG_PLAN_KEY, "mrp", horizonDays], () => manufacturingApi.getMrp(horizonDays), (r) => r.data, opts);
+export const useRaiseRequisitions = mutation((lines: { product_id: string; quantity: number }[]) => manufacturingApi.raiseRequisitions(lines),
+  [[...MFG_PLAN_KEY], ["procurement"], ["requisitions"]]);
+export const useWorkCentres = (activeOnly = false, opts?: QueryOpts) =>
+  useQ([...MFG_PLAN_KEY, "centres", activeOnly], () => manufacturingApi.listWorkCentres(activeOnly), (r) => r.data, opts);
+export const useSaveWorkCentre = mutation(({ id, data }: { id?: string; data: object }) => manufacturingApi.saveWorkCentre(data, id), [[...MFG_PLAN_KEY]]);
+export const useAddDowntime = mutation(({ centreId, data }: { centreId: string; data: Parameters<typeof manufacturingApi.addDowntime>[1] }) =>
+  manufacturingApi.addDowntime(centreId, data), [[...MFG_PLAN_KEY]]);
+export const useRemoveDowntime = mutation((id: string) => manufacturingApi.removeDowntime(id), [[...MFG_PLAN_KEY]]);
+export const useSchedule = (start: string, end: string, opts?: QueryOpts) =>
+  useQ([...MFG_PLAN_KEY, "schedule", start, end], () => manufacturingApi.getSchedule(start, end), (r) => r.data, opts);
+export const useScheduleOrder = mutation(({ id, data }: { id: string; data: Parameters<typeof manufacturingApi.scheduleOrder>[1] }) =>
+  manufacturingApi.scheduleOrder(id, data), [[...MFG_PLAN_KEY], [...PRODUCTION_KEY]]);
+export const useUnscheduleOrder = mutation((id: string) => manufacturingApi.unscheduleOrder(id), [[...MFG_PLAN_KEY], [...PRODUCTION_KEY]]);
+export const useStages = (orderId: string | null, opts?: QueryOpts) =>
+  useQ([...PRODUCTION_KEY, "stages", orderId], () => manufacturingApi.getStages(orderId as string), (r) => r.data, { enabled: !!orderId, ...opts });
+export const useStageAction = mutation(({ stageId, action, data }: { stageId: string; action: "start" | "finish" | "skip"; data?: object }) =>
+  manufacturingApi.stageAction(stageId, action, data), [[...PRODUCTION_KEY], [...MFG_PLAN_KEY]]);
+export const useCreateReworkOrder = mutation(({ batchId, data }: { batchId: string; data: Parameters<typeof manufacturingApi.createReworkOrder>[1] }) =>
+  manufacturingApi.createReworkOrder(batchId, data), [[...PRODUCTION_KEY], [...QUALITY_KEY]]);
 
 const SKU_PROFILES_KEY = ["manufacturing", "sku-profiles"] as const;
 

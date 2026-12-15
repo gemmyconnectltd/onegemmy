@@ -76,6 +76,8 @@ export type {
   ApiProductionOrder, ApiProductionItem, ApiBom, ApiBomItem, ApiSkuProfile, ApiSupplySource,
   ApiMeter, ApiMeterReading, ApiMaterialIntake, ApiUsageEntry, ApiUsageSummary, BomFilters,
   ProductionCompletion, WorkOrderAction, WorkOrderStatus, ApiBatch, ApiBatchDetail, ApiQualityCheck, ApiBatchEvent,
+  OutputRun, MfgReport, MfgSwitch, ApiMfgSettings, ApiRuns, ApiCostRate, ApiWorkCentre, ApiSchedule, ApiMrp, ApiMfgDashboard, ApiStage, ApiBomCost,
+  ApiReservationMaterial, MaterialUse, CostInput, MfgFilters, ApiPlan, ApiPlanLine, ApiDemand, ApiPlanCheck, ApiWip, ApiQualitySummary,
 } from "./manufacturing";
 export { manufacturingApi } from "./manufacturing";
 

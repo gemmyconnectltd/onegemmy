@@ -3,6 +3,7 @@ from datetime import date, datetime
 from decimal import Decimal
 
 from sqlalchemy import (
+    Boolean,
     Date,
     DateTime,
     ForeignKey,
@@ -50,11 +51,18 @@ class BillOfMaterial(UUIDPKMixin, TenantScopedMixin, TimestampMixin, Base):
     )
     product_name: Mapped[str | None] = mapped_column(String(255), nullable=True)
     notes: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # How much one run of the recipe makes (a recipe for 50 loaves); 1 means the quantities are per unit, as before.
+    output_quantity: Mapped[Decimal] = mapped_column(Numeric(14, 4), nullable=False, default=1, server_default="1")
+    yield_percent: Mapped[Decimal | None] = mapped_column(Numeric(7, 4), nullable=True)  # expected good share of the output
+    instructions: Mapped[str | None] = mapped_column(Text, nullable=True)  # how to make it (method, temperatures, times)
+    quality_specs: Mapped[str | None] = mapped_column(Text, nullable=True)  # what the product must meet
 
     product = relationship("Product", lazy="joined")
     items = relationship(
         "BillOfMaterialItem", back_populates="bom", lazy="selectin", cascade="all, delete-orphan"
     )
+    operations = relationship("BomOperation", lazy="selectin", cascade="all, delete-orphan", order_by="BomOperation.sequence")
+    outputs = relationship("BomOutput", lazy="selectin", cascade="all, delete-orphan")
 
     __table_args__ = (
         Index("ix_manufacturing_boms_tenant_product", "tenant_id", "product_id"),
@@ -73,9 +81,17 @@ class BillOfMaterialItem(UUIDPKMixin, TimestampMixin, Base):
         UUID(as_uuid=True), ForeignKey("inventory_products.id", ondelete="SET NULL"), nullable=True
     )
     component_product_name: Mapped[str | None] = mapped_column(String(255), nullable=True)
-    quantity_required: Mapped[int] = mapped_column(Integer, default=1)
+    quantity_required: Mapped[Decimal] = mapped_column(Numeric(14, 4), default=1)
     unit_of_measure: Mapped[str | None] = mapped_column(String(20), nullable=True)
     unit_cost: Mapped[Decimal | None] = mapped_column(Numeric(12, 4), nullable=True)
+    wastage_percent: Mapped[Decimal | None] = mapped_column(Numeric(7, 4), nullable=True)
+    is_optional: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, server_default="false")
+    # A substitute: not loaded into work orders, but using it instead of its group's main component is a recorded substitution.
+    is_alternative: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, server_default="false")
+    alternative_group: Mapped[str | None] = mapped_column(String(40), nullable=True)
+    # Measured in this package (2 bags); converted to the component's base unit when loaded (2 × 25 kg = 50 kg).
+    packaging_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), ForeignKey("inventory_product_packaging.id", ondelete="SET NULL"), nullable=True)
+    notes: Mapped[str | None] = mapped_column(Text, nullable=True)
 
     component_product = relationship("Product", lazy="joined")
     bom = relationship("BillOfMaterial", back_populates="items")

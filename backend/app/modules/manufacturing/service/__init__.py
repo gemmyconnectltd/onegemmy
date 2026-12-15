@@ -17,7 +17,9 @@ from app.modules.manufacturing.service.production_order import (
     delete_production_order,
     get_production_order,
     list_production_orders,
+    pause_production_order,
     reconcile_production_order,
+    resume_production_order,
     start_production_order,
     submit_production_order,
     update_production_order,
@@ -100,7 +102,9 @@ __all__ = [
     "list_production_orders",
     "list_sku_profiles",
     "list_supply_sources",
+    "pause_production_order",
     "reconcile_production_order",
+    "resume_production_order",
     "review_meter_reading",
     "start_production_order",
     "submit_production_order",
@@ -111,3 +115,9 @@ __all__ = [
     "update_supply_source",
     "usage_summary",
 ]
+
+from app.modules.manufacturing.service.reservations import (
+    install as _install_reservation_guard,
+)
+
+_install_reservation_guard()

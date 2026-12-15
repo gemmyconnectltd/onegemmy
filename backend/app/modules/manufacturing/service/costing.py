@@ -1,8 +1,10 @@
 """Month close: the inventory subledger, bucket by bucket, against the general ledger.
 
     raw materials & packaging   Σ stock × cost of raw/packaging items          ↔ 1210
-    work in progress            materials issued to open work orders (none:    ↔ 1220
-                                issue and output post together at completion)
+    work in progress            materials issued to work orders and not yet    ↔ 1220
+                                used or returned (with material issuance; a
+                                backflush completion posts issue and output
+                                together, so it leaves nothing here)
     blocked (on hold for QC)    Σ held batch quantity × batch cost             ↔ 1230
     available                   batch-tracked: Σ released quantity × batch cost ↔ 1200
                                 other items: Σ stock × cost
@@ -47,7 +49,11 @@ async def inventory_reconciliation(db: AsyncSession, tenant_id: uuid.UUID) -> li
         InventoryBatch.tenant_id == tenant_id, InventoryBatch.status == "released", InventoryBatch.product_id.in_(tracked)))).scalar_one()
     blocked = (await db.execute(select(func.coalesce(func.sum(InventoryBatch.qty_on_hold * InventoryBatch.unit_cost), 0)).where(
         InventoryBatch.tenant_id == tenant_id))).scalar_one()
-    sub = {"raw": _d(raw), "wip": Decimal("0.00"), "blocked": _d(blocked), "available": _d(other) + _d(released)}
+    from app.modules.manufacturing.models.execution import MaterialMove
+    issued = func.coalesce(func.sum(MaterialMove.cost).filter(MaterialMove.kind == "issue"), 0)
+    out_of_wip = func.coalesce(func.sum(MaterialMove.cost).filter((MaterialMove.kind == "return") | MaterialMove.from_wip.is_(True)), 0)
+    i, o = (await db.execute(select(issued, out_of_wip).where(MaterialMove.tenant_id == tenant_id))).one()
+    sub = {"raw": _d(raw), "wip": _d(i) - _d(o), "blocked": _d(blocked), "available": _d(other) + _d(released)}
     rows = []
     for key, code, label in BUCKETS:
         gl = await gl_balance(db, tenant_id, code)

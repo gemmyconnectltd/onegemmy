@@ -51,10 +51,24 @@ test('disabled service subfeatures are absent and fallback landing cannot loop t
   assert.equal(navigation.firstAllowedHref(features,m=>m==='services',()=>true,false),'/services/catalog');
 });
 
-test('manufacturing is its own section, one row per area', () => {
-  const group = navigation.PRIMARY_NAV_GROUPS.find(g => g.id === 'manufacturing');
-  assert.equal(JSON.stringify(group.items.map(i => i.href)), JSON.stringify(['/manufacturing/work-orders','/manufacturing/bom','/manufacturing/sources','/manufacturing/quality','/manufacturing/analytics']));
+test('manufacturing is its own section, grouped by what people do, one row per real page', () => {
+  const groups = navigation.PRIMARY_NAV_GROUPS.filter(g => g.id === 'manufacturing');
+  assert(!navigation.PRIMARY_NAV_GROUPS.some(g => String(g.id).startsWith('mfg-')));  // one Manufacturing group, no sub-headings
+  assert.equal(JSON.stringify(groups.flatMap(g => g.items.map(i => i.href))), JSON.stringify(['/manufacturing/dashboard','/manufacturing/work-orders',
+    '/manufacturing/bom','/manufacturing/materials','/manufacturing/sources','/manufacturing/quality','/manufacturing/cost-rates','/manufacturing/analytics','/manufacturing/settings']));
   assert(!navigation.PRIMARY_NAV_GROUPS.find(g => g.id === 'operations').items.some(i => i.module === 'manufacturing'));
   const areas = new Set(navigation.MODULE_NAV.manufacturing.map(i => i.group));
-  assert.equal(JSON.stringify([...areas]), JSON.stringify(['Production','Recipes & Specs','Resources','Quality','Analytics']));
+  assert.equal(JSON.stringify([...areas]), JSON.stringify(['Overview','Production','Recipes','Materials','Resources','Quality','Reports','Costing','Settings']));
+  // Pages of workflows a business hasn't switched on stay out of the menu; they appear once switched on.
+  const on = { manufacturing: true }, visible = f => navigation.visiblePrimaryNavigation(f, () => true, () => true, true).flatMap(g => g.items.map(i => i.href));
+  assert(!visible(on).includes('/manufacturing/cost-rates'));
+  assert(visible({ ...on, mfg_conversion_costing: true }).includes('/manufacturing/cost-rates'));
+  // An area's pages light up its row, and its tab bar lists only that area's pages.
+  const production = groups[0].items.find(i => i.href === '/manufacturing/work-orders');
+  assert(['/manufacturing/planning','/manufacturing/execution','/manufacturing/schedule'].every(p => navigation.isPrimaryActive(p, production)));
+  // A person without the costing permission doesn't see Production Costing even when it is on.
+  const noCost = navigation.visiblePrimaryNavigation({ ...on, mfg_conversion_costing: true }, () => true, p => p !== 'costing:read', false).flatMap(g => g.items.map(i => i.href));
+  assert(!noCost.includes('/manufacturing/cost-rates'));
+  // Every manufacturing page is its own main-sidebar row: there is no tab bar to reach pages from.
+  assert(navigation.AREA_MODULES.has('manufacturing'));
 });

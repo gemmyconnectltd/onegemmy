@@ -13,6 +13,13 @@ export interface ApiProductionItem {
   is_variance?: boolean;
   damaged_qty?: number;
   issued_cost?: string | null;
+  /** Issued to the order (material issuance), used by its runs (actual consumption) and returned unused. */
+  issued_qty?: number;
+  actual_quantity?: number | null;
+  returned_quantity?: number;
+  unit_of_measure?: string | null;
+  is_optional?: boolean;
+  expected_wastage?: number;
 }
 
 export type WorkOrderStatus = "draft" | "submitted" | "approved" | "in_progress" | "completed" | "reconciled" | "closed" | "cancelled";
@@ -48,9 +55,35 @@ export interface ApiProductionOrder {
   cancel_reason?: string | null;
   material_cost?: string | null;
   reconciliation?: Record<string, unknown> | null;
+  kind?: "standard" | "rework";
+  rework_of_batch_id?: string | null;
+  work_centre_id?: string | null;
+  planned_start_at?: string | null;
+  planned_end_at?: string | null;
+  crew_size?: number | null;
+  produced_good_qty?: number;
+  produced_rejected_qty?: number;
+  cancelled_qty?: number;
+  completion_count?: number;
+  estimated_cost?: string | null;
+  labour_cost?: string | null;
+  machine_cost?: string | null;
+  overhead_cost?: string | null;
+  byproduct_credit?: string | null;
+  total_cost?: string | null;
+  priority?: "low" | "normal" | "high" | "urgent";
+  responsible_id?: string | null;
+  production_warehouse_id?: string | null;
+  paused_at?: string | null;
+  pause_reason?: string | null;
+  started_at?: string | null;
+  plan_id?: string | null;
   created_at: string | null;
   updated_at: string | null;
 }
+
+export interface MaterialUse { item_id: string; used: number; wastage?: number; damaged?: number }
+export interface CostInput { rate_id?: string | null; quantity?: number | null; description?: string | null; amount?: number | null }
 
 export interface ProductionCompletion {
   good_qty: number;
@@ -59,6 +92,148 @@ export interface ProductionCompletion {
   actual_water_litres?: number | null;
   downtime_minutes?: number | null;
   variance_reason?: string | null;
+  /** Only for businesses that switched these workflows on (refused otherwise). */
+  materials?: MaterialUse[];
+  labour?: CostInput[];
+  machine?: CostInput[];
+  overhead?: CostInput[];
+}
+
+/** One output run (partial production); `finish` makes it the last. */
+export interface OutputRun extends ProductionCompletion { notes?: string | null; finish?: boolean; cancel_reason?: string | null }
+
+export const MFG_SWITCHES = ["reservations_binding", "actual_consumption", "partial_production", "conversion_costing", "material_issuance",
+  "rework_orders", "mrp", "scheduling", "routing"] as const;
+export type MfgSwitch = typeof MFG_SWITCHES[number];
+export interface ApiMfgSettings {
+  settings: Record<MfgSwitch, boolean> & { industry: string };
+  switches: { key: MfgSwitch; label: string; help: string }[];
+  industries: string[];
+  can_change: boolean;
+}
+
+export interface ApiRun {
+  id: string; run_number: number; good_qty: number; rejected_qty: number; batch_id: string | null; batch_number: string | null;
+  material_cost: string; labour_cost: string; machine_cost: string; overhead_cost: string; byproduct_credit: string; total_cost: string;
+  unit_cost: string; downtime_minutes: number | null; notes: string | null; is_final: boolean; created_at: string;
+}
+export interface ApiMaterialMove {
+  id: string; kind: "issue" | "return" | "consume" | "wastage" | "damage"; item_id: string | null; material: string | null; quantity: string;
+  planned_quantity: string | null; cost: string; from_wip: boolean; reason: string | null; output_id: string | null; created_at: string;
+}
+export interface ApiCostEntry { id: string; kind: string; description: string; basis: string; quantity: string; rate: string; amount: string; created_at: string }
+export interface ApiRuns { remaining: number; wip_value: string; runs: ApiRun[]; moves: ApiMaterialMove[]; costs: ApiCostEntry[] }
+
+export interface ApiReservationMaterial {
+  product_id: string; name: string; on_hand: string; reserved: string; free: string; short: boolean;
+  reservations: { id: string; production_order_id: string; order_number: string; order_status: string; branch_id: string | null; quantity: string;
+    created_at: string; expires_at: string | null }[];
+}
+
+export interface ApiCostRate {
+  id: string; kind: "labour" | "machine" | "overhead"; name: string; basis: "per_hour" | "per_unit" | "per_order" | "percent_of_material";
+  rate: string; work_centre_id: string | null; branch_id: string | null; auto_apply: boolean; is_active: boolean;
+}
+
+export interface ApiWorkCentre {
+  id: string; code: string; name: string; kind: string; branch_id: string | null; capacity_per_hour: string | null; max_parallel: number;
+  hours_per_day: string; working_days: string; cost_rate_per_hour: string | null; is_active: boolean;
+}
+export interface ApiScheduleCard {
+  id: string; order_number: string; product_name: string | null; quantity: number; status: string; kind: string;
+  planned_start_at: string | null; planned_end_at: string | null; scheduled_date: string | null; crew_size: number | null; late: boolean;
+}
+export interface ApiSchedule {
+  centres: (ApiWorkCentre & { orders: ApiScheduleCard[]; downtimes: { id: string; kind: string; starts_at: string; ends_at: string; reason: string | null }[] })[];
+  unscheduled: ApiScheduleCard[];
+}
+
+export interface ApiMrpMaterial {
+  product_id: string; name: string; sku: string | null; demand: string; on_hand: string; on_order: string; on_order_date: string | null;
+  projected: string; shortage: string; suggested_quantity: string; min_stock: string; need_by: string | null; lead_time_days: number | null;
+  expected_date: string | null; status: "ok" | "short" | "late"; orders: string[]; via: string[]; supplier_id: string | null;
+}
+export interface ApiMrp {
+  horizon_days: number; orders: number; shortages: number; materials: ApiMrpMaterial[];
+  make: { product_id: string; name: string; quantity: string; bom_id: string; need_by: string | null; orders: string[] }[];
+}
+
+export interface ApiMfgDashboard {
+  total_orders: number; by_status: Record<string, number>; open_orders: number; in_progress_orders: number; completed_orders: number;
+  delayed_orders: number; planned_units: number; good_units: number; rejected_units: number; cancelled_units: number; yield_pct: number | null;
+  wastage_quantity: string; wastage_cost: string; material_cost: string; labour_cost: string; machine_cost: string; overhead_cost: string;
+  total_cost: string; cost_per_good_unit: string | null; downtime_minutes: number;
+  recent: { id: string; order_number: string; product_name: string | null; status: string; quantity: number; good: number; scheduled_date: string | null; delayed: boolean }[];
+  pending_inspections?: number; material_shortages?: number | null;
+  trends?: { month: string; good: number; rejected: number; material_cost: string; total_cost: string; materials: string }[];
+  upcoming?: { id: string; order_number: string; product_name: string | null; quantity: number; status: string; starts: string; priority: string }[];
+  alerts?: { kind: string; tone: "warning" | "error" | "info"; text: string }[];
+}
+export const MFG_REPORTS = ["performance", "plan_vs_actual", "consumption", "wastage", "issuance", "quality", "rework", "wip", "costing", "labour", "machines", "losses"] as const;
+export interface MfgFilters { from?: string; to?: string; product_id?: string; status?: string; work_centre_id?: string; warehouse_id?: string }
+
+export interface ApiMfgOverview extends ApiMfgDashboard {
+  previous: Pick<ApiMfgDashboard, "total_orders" | "in_progress_orders" | "completed_orders" | "yield_pct" | "total_cost" | "cost_per_good_unit"> | null;
+  planned_vs_actual: { month: string; planned: number; actual: number; good: number; yield_pct: number | null }[];
+  by_product: { product: string; good: number; rejected: number }[];
+  orders_table: { id: string; order_number: string; product_name: string | null; planned: number; actual: number; good: number; status: string; paused: boolean;
+    progress_pct: number; expected: string | null; delayed: boolean; priority: string }[];
+  materials_table: { product_id: string; material: string | null; unit: string | null; required: string; available: string; reserved: string; shortage: string; orders: string[] }[];
+  quality_table: { id: string; batch_number: string; product_name: string | null; inspected: string; accepted: string; rejected: string; on_hold: string; result: string; created_at: string }[];
+  costing: { total_cost: string; cost_per_good_unit: string | null; material_cost: string; labour_cost: string; machine_cost: string; overhead_cost: string;
+    estimated_cost: string | null; variance: string | null };
+  activity: { at: string; action: string; summary: string; by: string | null }[];
+}
+
+export interface ApiOrderPreview {
+  bom: { id: string; name: string; version: number; output_quantity: string; yield_percent: string | null } | null;
+  materials: { product_id: string; name: string | null; unit: string | null; required: string; wastage: string; on_hand: string; reserved: string;
+    available: string; shortage: string; optional: boolean; estimated_cost: string }[];
+  estimate: { materials: string; labour: string; machine: string; overhead: string; total: string; per_unit: string; hourly_rates_excluded: boolean } | null;
+  short_materials: number;
+}
+export interface ApiOrderBatch {
+  id: string; batch_number: string; status: string; quantity: string; released: string; on_hold: string; rejected: string; unit_cost: string;
+  manufactured_date: string | null; expiry_date: string | null; created_at: string;
+  checks: { id: string; name: string; stage: string; acceptable_range: string | null; result_value: string | null; result: string; created_at: string }[];
+}
+
+export interface ApiPlanLine {
+  id?: string; product_id: string; product_name?: string | null; bom_id?: string | null; quantity: number; start_date: string | null; due_date: string | null;
+  work_centre_id: string | null; priority: string; source?: string | null; production_order_id?: string | null;
+}
+export interface ApiPlan {
+  id: string; reference: string; name: string; status: "draft" | "approved" | "generated" | "cancelled"; notes: string | null; branch_id: string | null;
+  created_by: string | null; approved_by: string | null; approved_at: string | null; cancel_reason: string | null; created_at: string; lines: ApiPlanLine[];
+}
+export interface ApiDemand {
+  product_id: string; name: string; sku: string | null; bom_id: string; bom: string; on_hand: string; in_production: string; sales_demand: string;
+  sales_orders: number; earliest_due: string | null; min_stock: string; suggested: number; source: "sales" | "reorder";
+}
+export interface ApiPlanCheck {
+  materials: { product_id: string; name: string; needed: string; on_hand: string; committed: string; free: string; short: string; for: string[] }[];
+  short_materials: number; capacity: { work_centre_id: string; name: string; hours_needed: string | null; hours_available: string | null; over: boolean }[];
+  over_capacity: number;
+}
+export interface ApiWip {
+  active_orders: number; units_in_progress: number; wip_value: string; issued_not_used: string; stages_in_progress: number; delayed: number;
+  orders: { id: string; order_number: string; product_name: string | null; status: string; stage: string | null; paused: boolean; planned: number; completed: number;
+    remaining: number; materials_issued: string; materials_used: string; wip_value: string; accumulated_cost: string; last_activity: string | null; delayed: boolean }[];
+}
+export interface ApiQualitySummary {
+  checks_pending: number; checks_passed: number; checks_failed: number; by_stage: Record<string, { pending: number; pass: number; fail: number }>;
+  batches_pending: number; batches_on_hold: number; rework_required: number; rejection_rate_pct: number | null;
+}
+export type MfgReport = typeof MFG_REPORTS[number];
+
+export interface ApiStage {
+  id: string; sequence: number; name: string; work_centre_id: string | null; planned_minutes: string; status: "pending" | "in_progress" | "done" | "skipped";
+  started_at: string | null; finished_at: string | null; actual_minutes: number | null; good_qty: number | null; rejected_qty: number | null; notes: string | null;
+}
+
+export interface ApiBomCost {
+  quantity: string; material_cost: string; unit_cost: string; expected_good: string; cost_per_good_unit: string | null;
+  lines: { product_id: string; name: string; quantity: string; wastage: string; unit_cost: string; cost: string; level: number; via: string[]; missing_cost: boolean }[];
 }
 
 export type WorkOrderAction = "submit" | "approve" | "start" | "reconcile" | "close" | "cancel";
@@ -93,6 +268,12 @@ export interface ApiBomItem {
   quantity_required: number;
   unit_of_measure: string | null;
   unit_cost: number | null;
+  wastage_percent?: number | null;
+  is_optional?: boolean;
+  is_alternative?: boolean;
+  alternative_group?: string | null;
+  packaging_id?: string | null;
+  notes?: string | null;
 }
 
 export interface ApiBom {
@@ -109,6 +290,13 @@ export interface ApiBom {
   product_name: string | null;
   notes: string | null;
   items: ApiBomItem[];
+  /** How much one run of the recipe makes (1 = quantities per unit) and the expected good share. */
+  output_quantity?: number;
+  instructions?: string | null;
+  quality_specs?: string | null;
+  yield_percent?: number | null;
+  operations?: { id: string; sequence: number; name: string; work_centre_id: string | null; minutes_per_unit: number; setup_minutes: number }[];
+  outputs?: { id: string; product_id: string | null; product_name: string | null; kind: "by_product" | "co_product"; quantity: number; cost_share_percent: number | null }[];
   created_at: string | null;
   updated_at: string | null;
 }
@@ -320,6 +508,75 @@ export const manufacturingApi = {
     request<SingleResponse<ApiBom>>(`${BASE}/boms/${id}/approve`, { method: "POST" }),
   deleteBom: (id: string) =>
     request<SingleResponse<null>>(`${BASE}/boms/${id}`, { method: "DELETE" }),
+
+  getBomCost: (id: string, quantity = 1) => request<SingleResponse<ApiBomCost>>(`${BASE}/boms/${id}/cost${qs({ quantity })}`),
+
+  // Newer workflows: each also needs its switch in Manufacturing › Settings (the server refuses otherwise).
+  getSettings: () => request<SingleResponse<ApiMfgSettings>>(`${BASE}/settings`),
+  updateSettings: (data: Partial<Record<MfgSwitch, boolean>> & { industry?: string }) =>
+    request<SingleResponse<ApiMfgSettings>>(`${BASE}/settings`, { method: "PUT", body: JSON.stringify(data) }),
+  getDashboard: (f: MfgFilters = {}) => request<SingleResponse<ApiMfgDashboard>>(`${BASE}/dashboard${qs({ from_date: f.from, to_date: f.to, product_id: f.product_id,
+    status: f.status, work_centre_id: f.work_centre_id, warehouse_id: f.warehouse_id })}`),
+  getReport: (kind: MfgReport, page = 1, pageSize = 50, f: MfgFilters = {}) =>
+    request<PaginatedResponse<Record<string, unknown>> & { data: { summary?: Record<string, unknown> } }>(
+      `${BASE}/reports/${kind}${qs({ page, page_size: pageSize, from_date: f.from, to_date: f.to, product_id: f.product_id, status: f.status })}`),
+  reportCsvPath: (kind: MfgReport, f: MfgFilters = {}) =>
+    `${BASE}/reports/${kind}${qs({ format: "csv", from_date: f.from, to_date: f.to, product_id: f.product_id, status: f.status })}`,
+  pauseOrder: (id: string, reason: string) => request<SingleResponse<ApiProductionOrder>>(`${BASE}/orders/${id}/pause`, { method: "POST", body: JSON.stringify({ reason }) }),
+  resumeOrder: (id: string) => request<SingleResponse<ApiProductionOrder>>(`${BASE}/orders/${id}/resume`, { method: "POST" }),
+  copyBom: (id: string, data: { product_id?: string | null; name?: string | null } = {}) =>
+    request<SingleResponse<ApiBom>>(`${BASE}/boms/${id}/copy`, { method: "POST", body: JSON.stringify(data) }),
+  setBomActive: (id: string, active: boolean) => request<SingleResponse<ApiBom>>(`${BASE}/boms/${id}/${active ? "activate" : "archive"}`, { method: "POST" }),
+  getOverview: (f: MfgFilters = {}) => request<SingleResponse<ApiMfgOverview>>(`${BASE}/overview${qs({ from_date: f.from, to_date: f.to, product_id: f.product_id,
+    status: f.status, warehouse_id: f.warehouse_id })}`),
+  previewOrder: (data: { product_id: string; quantity: number; bom_id?: string | null; production_warehouse_id?: string | null }) =>
+    request<SingleResponse<ApiOrderPreview>>(`${BASE}/orders/preview`, { method: "POST", body: JSON.stringify(data) }),
+  orderActivity: (id: string) => request<SingleResponse<{ at: string; action: string; summary: string; by: string | null }[]>>(`${BASE}/orders/${id}/activity`),
+  orderBatches: (id: string) => request<SingleResponse<ApiOrderBatch[]>>(`${BASE}/orders/${id}/batches`),
+  getDemand: () => request<SingleResponse<ApiDemand[]>>(`${BASE}/planning/demand`),
+  listPlans: (page = 1, pageSize = 50, status?: string) => request<PaginatedResponse<ApiPlan>>(`${BASE}/plans${qs({ page, page_size: pageSize, status })}`),
+  savePlan: (data: { name?: string; notes?: string | null; lines?: ApiPlanLine[] }, id?: string) =>
+    request<SingleResponse<ApiPlan>>(id ? `${BASE}/plans/${id}` : `${BASE}/plans`, { method: id ? "PATCH" : "POST", body: JSON.stringify(data) }),
+  checkPlan: (id: string) => request<SingleResponse<ApiPlanCheck>>(`${BASE}/plans/${id}/check`),
+  planAction: (id: string, action: "approve" | "generate" | "cancel", reason?: string) =>
+    request<SingleResponse<unknown>>(`${BASE}/plans/${id}/${action}`, { method: "POST", ...(reason !== undefined ? { body: JSON.stringify({ reason }) } : {}) }),
+  getWip: () => request<SingleResponse<ApiWip>>(`${BASE}/wip`),
+  getQualitySummary: () => request<SingleResponse<ApiQualitySummary>>(`${BASE}/quality/summary`),
+  getRuns: (id: string) => request<SingleResponse<ApiRuns>>(`${BASE}/orders/${id}/runs`),
+  recordOutput: (id: string, data: OutputRun) =>
+    request<SingleResponse<ApiProductionOrder>>(`${BASE}/orders/${id}/outputs`, { method: "POST", body: JSON.stringify(data) }),
+  finishOrder: (id: string, cancelReason?: string | null) =>
+    request<SingleResponse<ApiProductionOrder>>(`${BASE}/orders/${id}/finish`, { method: "POST", body: JSON.stringify({ cancel_reason: cancelReason ?? null }) }),
+  issueMaterials: (id: string, lines: { item_id: string; quantity: number }[], note?: string | null) =>
+    request<SingleResponse<ApiProductionOrder>>(`${BASE}/orders/${id}/issues`, { method: "POST", body: JSON.stringify({ lines, note: note ?? null }) }),
+  returnMaterials: (id: string, lines: { item_id: string; quantity: number; condition: "good" | "damaged"; reason?: string | null }[]) =>
+    request<SingleResponse<ApiProductionOrder>>(`${BASE}/orders/${id}/returns`, { method: "POST", body: JSON.stringify({ lines }) }),
+  listReservations: (page = 1, pageSize = 50) =>
+    request<PaginatedResponse<ApiReservationMaterial>>(`${BASE}/reservations${qs({ page, page_size: pageSize })}`),
+  releaseReservations: (orderId: string, reason: string) =>
+    request<SingleResponse<{ released: number }>>(`${BASE}/orders/${orderId}/reservations/release`, { method: "POST", body: JSON.stringify({ reason }) }),
+  listCostRates: () => request<SingleResponse<ApiCostRate[]>>(`${BASE}/cost-rates`),
+  saveCostRate: (data: Omit<Partial<ApiCostRate>, "rate" | "id"> & { rate?: number }, id?: string) =>
+    request<SingleResponse<ApiCostRate>>(id ? `${BASE}/cost-rates/${id}` : `${BASE}/cost-rates`, { method: id ? "PATCH" : "POST", body: JSON.stringify(data) }),
+  getMrp: (horizonDays = 30) => request<SingleResponse<ApiMrp>>(`${BASE}/mrp${qs({ horizon_days: horizonDays })}`),
+  raiseRequisitions: (lines: { product_id: string; quantity: number }[]) =>
+    request<SingleResponse<{ id: string; reference: string; item_name: string; quantity: string }[]>>(`${BASE}/mrp/requisitions`,
+      { method: "POST", body: JSON.stringify({ lines }) }),
+  listWorkCentres: (activeOnly = false) => request<SingleResponse<ApiWorkCentre[]>>(`${BASE}/work-centres${qs({ active_only: activeOnly })}`),
+  saveWorkCentre: (data: object, id?: string) =>
+    request<SingleResponse<ApiWorkCentre>>(id ? `${BASE}/work-centres/${id}` : `${BASE}/work-centres`, { method: id ? "PATCH" : "POST", body: JSON.stringify(data) }),
+  addDowntime: (centreId: string, data: { starts_at: string; ends_at: string; kind: string; reason?: string | null }) =>
+    request<SingleResponse<{ id: string }>>(`${BASE}/work-centres/${centreId}/downtimes`, { method: "POST", body: JSON.stringify(data) }),
+  removeDowntime: (id: string) => request<SingleResponse<null>>(`${BASE}/downtimes/${id}`, { method: "DELETE" }),
+  getSchedule: (start: string, end: string) => request<SingleResponse<ApiSchedule>>(`${BASE}/schedule${qs({ start, end })}`),
+  scheduleOrder: (id: string, data: { work_centre_id: string; planned_start_at: string; planned_end_at?: string | null; crew_size?: number | null }) =>
+    request<SingleResponse<ApiProductionOrder>>(`${BASE}/orders/${id}/schedule`, { method: "PUT", body: JSON.stringify(data) }),
+  unscheduleOrder: (id: string) => request<SingleResponse<null>>(`${BASE}/orders/${id}/schedule`, { method: "DELETE" }),
+  getStages: (orderId: string) => request<SingleResponse<ApiStage[]>>(`${BASE}/orders/${orderId}/stages`),
+  stageAction: (stageId: string, action: "start" | "finish" | "skip", data: object = {}) =>
+    request<SingleResponse<ApiStage>>(`${BASE}/stages/${stageId}/${action}`, { method: "POST", body: JSON.stringify(data) }),
+  createReworkOrder: (batchId: string, data: { reason: string; items: { product_id: string; quantity_required: number }[] }) =>
+    request<SingleResponse<ApiProductionOrder>>(`${BASE}/quality/batches/${batchId}/rework-order`, { method: "POST", body: JSON.stringify(data) }),
 
   listSkuProfiles: (page = 1, pageSize = 100, isActive?: boolean) =>
     request<PaginatedResponse<ApiSkuProfile>>(

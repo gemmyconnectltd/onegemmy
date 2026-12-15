@@ -101,6 +101,14 @@ async def get_current_tenant_entitlements(db: DbSession, current_user: CurrentUs
         features["pos_salesperson_picker"] = await may_choose_salesperson(db, current_user)
         from app.core.sod import is_manufacturer
         features["manufacturer"] = await is_manufacturer(db, current_user.tenant_id)  # makes its own stock: no typed-in stock
+        # The manufacturing workflows this business switched on (Manufacturing › Settings), so the menu shows only their pages.
+        from app.modules.manufacturing.service.settings import SWITCHES
+        from app.modules.manufacturing.service.settings import (
+            get_settings as manufacturing_settings,
+        )
+        flows = await manufacturing_settings(db, current_user.tenant_id)
+        for key in SWITCHES:
+            features[f"mfg_{key}"] = bool(features.get("manufacturing")) and bool(flows.get(key))
     return success_response(
         data={"features": features, "modules": modules, "limits": limits, "parts": parts, "controls": controls},
         message="Current company entitlements retrieved successfully",

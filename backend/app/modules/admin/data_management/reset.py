@@ -44,30 +44,75 @@ GROUPS: tuple[Group, ...] = (
     Group("customers", "Customers", "master", ("sales_customers",)),
     Group("suppliers", "Suppliers", "master", ("inventory_suppliers",)),
     Group("products", "Products & inventory items", "master", ("inventory_products", "inventory_product_variants", "inventory_product_images",
-                                                                     "inventory_prices", "inventory_price_changes")),
+                                                                     "inventory_prices", "inventory_price_changes", "inventory_product_packaging",
+                                                                     "inventory_product_branch_settings", "inventory_variant_branch_settings",
+                                                                     "inventory_branch_reorder_levels")),
     Group("categories", "Product categories, brands & units", "master", ("inventory_categories", "inventory_brands", "inventory_units")),
+    Group("promotions", "Promotions & discount rules", "master", ("discount_campaigns", "discount_coupons", "discount_rules")),
     Group("expense_categories", "Expense categories", "master", ("accounting_expense_categories",)),
     Group("chart_of_accounts", "Chart of accounts", "master", ("accounting_accounts",), "Accounting cannot post without accounts: the business must set them up again if they are deleted."),
     Group("warehouses", "Warehouses", "master", ("inventory_warehouses",)),
-    Group("sales", "Sales & POS (orders, lines, payments, returns, quotations)", "transactional",
-          ("sales_orders", "sales_order_items", "sales_order_payments", "sales_returns", "sales_return_items", "sales_quotations", "sales_quotation_items")),
+    Group("sales", "Sales & POS (orders, lines, payments, returns, quotations, deliveries, containers)", "transactional",
+          ("sales_orders", "sales_order_items", "sales_order_payments", "sales_returns", "sales_return_items", "sales_quotations", "sales_quotation_items",
+           "sales_deliveries", "sales_delivery_lines", "sales_container_ledger", "sales_targets", "discount_applied", "discount_coupon_redemptions")),
     Group("purchases", "Purchases", "transactional",
           ("purchase_orders", "purchase_items", "purchase_returns", "purchase_requisitions", "procurement_goods_receipts", "procurement_goods_receipt_lines",
            "procurement_supplier_bills", "procurement_supplier_payments", "procurement_purchase_attachments")),
     Group("expenses", "Expenses", "transactional", ("accounting_expenses", "accounting_recurring_expenses")),
     Group("accounting", "Accounting (journal entries, transactions, reports cache)", "transactional",
           ("accounting_transactions", "accounting_transaction_lines", "accounting_report_snapshots", "accounting_report_rows", "accounting_bank_reconciliations",
-           "accounting_tax_calculations", "accounting_tax_payments")),
-    Group("stock", "Stock movements, adjustments & transfers", "transactional",
+           "accounting_tax_calculations", "accounting_tax_payments", "accounting_budgets", "accounting_fixed_assets")),
+    Group("tax", "Tax records (tax ledger, returns, payments)", "transactional",
+          ("tax_ledger_entries", "tax_ledger_sources", "tax_periods", "tax_returns", "tax_return_lines", "tax_payments", "tax_payment_allocations",
+           "tax_adjustments", "tax_reconciliations"),
+          "Tax records may have to be kept by law: they can only be deleted for a business marked as a test or demo business."),
+    Group("cash", "Cash management (tills, deposits, reconciliations)", "transactional",
+          ("cash_till_sessions", "cash_movements", "cash_deposits", "cash_deposit_allocations", "cash_reconciliations", "cash_retention_cases",
+           "cash_case_events", "cash_case_reviews")),
+    Group("stock", "Stock movements, adjustments, transfers & batches", "transactional",
           ("inventory_stock_movements", "inventory_stock_counts", "inventory_stock_count_lines", "inventory_stock_transfers", "inventory_stock_transfer_items",
-           "inventory_batches", "inventory_product_serials")),
+           "inventory_batches", "inventory_batch_events", "inventory_batch_allocations", "inventory_stock_adjustments", "inventory_product_serials")),
     Group("debt", "Debt management", "transactional", ("accounting_manual_debts", "accounting_manual_debt_payments", "accounting_debt_adjustments")),
-    Group("manufacturing", "Manufacturing", "transactional", ("manufacturing_boms", "manufacturing_bom_items", "manufacturing_production_orders", "manufacturing_production_items")),
+    Group("manufacturing", "Manufacturing", "transactional",
+          ("manufacturing_boms", "manufacturing_bom_items", "manufacturing_bom_operations", "manufacturing_bom_outputs", "manufacturing_production_orders",
+           "manufacturing_production_items", "manufacturing_reservations", "manufacturing_outputs", "manufacturing_material_moves", "manufacturing_cost_entries",
+           "manufacturing_order_stages", "manufacturing_quality_checks", "manufacturing_plans", "manufacturing_plan_lines", "manufacturing_sku_profiles",
+           "manufacturing_work_centres", "manufacturing_downtimes", "manufacturing_cost_rates", "manufacturing_supply_sources", "manufacturing_meters",
+           "manufacturing_meter_readings", "manufacturing_material_intakes", "manufacturing_usage_entries")),
     Group("hr", "HR", "transactional", ("hr_applicants", "hr_attendance", "hr_employees", "hr_leave_requests", "hr_payroll_entries")),
-    Group("services", "Services & appointments", "transactional", ("appointments", "queue_entries")),
+    Group("services", "Services & appointments", "transactional", ("appointments", "appointment_services", "queue_entries", "services", "service_categories",
+                                                                    "employee_services")),
     Group("repairs", "Repairs & warranty claims", "transactional", ("repair_jobs", "repair_job_parts", "inventory_warranty_claims")),
     Group("crm", "CRM activities, campaigns & deals", "transactional", ("crm_activities", "crm_campaigns", "crm_email_logs", "sales_deals")),
+    Group("approvals", "Approval requests", "transactional", ("approval_requests",)),
 )
+# Tables a reset never touches, named so a new table can't be forgotten: the registry test fails for a tenant table in no group and not here.
+ALWAYS_KEPT_TABLES = frozenset({
+    # users & access
+    "users", "roles", "role_permissions", "departments",
+    # branches and the business itself
+    "branches", "tenants", "business_code_registry", "tenant_slug_aliases", "tenant_feature_restrictions", "tenant_deletion_requests", "tenant_exports",
+    # settings, subscription & billing history
+    "accounting_preferences", "accounting_tax_configs", "accounting_journal_sequences", "cash_policies", "exchange_rates", "notification_settings",
+    "notification_rules", "tax_profiles", "tax_registrations", "tax_codes", "tax_rule_versions", "tax_account_mappings", "billing_subscriptions",
+    "billing_invoices", "billing_payments", "billing_quotes", "billing_refunds", "billing_notices", "feature_tenant_overrides", "feature_cohort",
+    "feature_activity",
+    # audit log, Data Management history, messages and support
+    "audit_logs", "data_operations", "data_operation_items", "data_management_requests", "data_saved_filters", "erp_activity", "email_problems",
+    "notification_deliveries", "notification_recipients", "user_notifications", "tenant_notifications", "tenant_notification_deliveries",
+    "support_tickets", "support_conversations", "support_messages", "ai_conversations", "ai_messages", "ai_actions", "ai_usage_events",
+    # platform-wide (not one business's records)
+    "marketing_contacts", "marketing_sends", "marketing_events", "marketing_automations", "marketing_campaigns", "marketing_segments", "marketing_templates",
+    "platform_settings", "website_media", "website_menus", "website_pages", "website_revisions", "website_sections", "website_settings",
+})
+TAX_GROUP = "tax"
+
+
+def is_test_business(tenant: Tenant) -> bool:
+    """A business marked as a test or demo business (Tenant.features["test_business"]): only its tax records may be deleted by a reset."""
+    return bool((tenant.features or {}).get("test_business"))
+
+
 BY_KEY = {g.key: g for g in GROUPS}
 # Counters that restart at 0001 when "Reset document numbering" is on. Order, expense, payment and transaction numbers are worked out from the
 # documents that exist, so they restart on their own once those documents are gone.
@@ -79,7 +124,7 @@ ALWAYS_KEPT = (
 PRESETS = {
     "customers_suppliers": {"label": "Keep customers & suppliers only", "keep": ["customers", "suppliers", "chart_of_accounts"]},
     "all_master": {"label": "Keep all master data (customers, suppliers, products, categories)",
-                   "keep": ["customers", "suppliers", "products", "categories", "expense_categories", "chart_of_accounts", "warehouses"]},
+                   "keep": ["customers", "suppliers", "products", "categories", "promotions", "expense_categories", "chart_of_accounts", "warehouses"]},
     "full_wipe": {"label": "Full wipe (keep only users, branches, settings)", "keep": []},
 }
 DEFAULT_PRESET = "customers_suppliers"
@@ -143,7 +188,10 @@ def label_of(table: str) -> str:
 
 
 # A line that points at two parents in its group belongs to the document it is a line of.
-HEADER_OF = {"sales_return_items": "sales_returns", "procurement_goods_receipt_lines": "procurement_goods_receipts"}
+HEADER_OF = {"sales_return_items": "sales_returns", "procurement_goods_receipt_lines": "procurement_goods_receipts",
+             "manufacturing_plan_lines": "manufacturing_plans", "manufacturing_bom_operations": "manufacturing_boms",
+             "manufacturing_bom_outputs": "manufacturing_boms", "sales_delivery_lines": "sales_deliveries", "employee_services": "services",
+             "appointment_services": "appointments", "tax_return_lines": "tax_returns"}
 
 
 def _parent_fk(table: sa.Table, group_tables: set[str]) -> sa.ForeignKey | None:
@@ -294,6 +342,10 @@ async def plan(db: AsyncSession, tenant: Tenant, cfg: Config) -> dict:
         notes.append("Warehouses are deleted: the business must set one up again for per-warehouse stock.")
     if "products" in cfg.keep and "stock" not in cfg.keep and cfg.zero_stock:
         notes.append("Product stock is set to 0 because the stock history it came from is deleted.")
+    if TAX_GROUP not in cfg.keep and not is_test_business(tenant) and any(r["total"] for g in groups if g["key"] == TAX_GROUP for r in g["tables"]):
+        blockers.append({"deleted": "Tax records", "deleted_table": "tax_ledger_entries", "kept": "Tax records", "kept_table": "tax_ledger_entries", "count": 0,
+                         "nullable": False, "message": "Tax records may have to be kept by law and can only be deleted for a business marked as a test or demo "
+                                                       "business. Keep tax records, and keep the sales, purchases and accounting they come from."})
     for r in await _referencing(db, scoper, deleted_tables):
         what = f"{r['count']:,} kept {r['kept'].lower()} record{'s' if r['count'] != 1 else ''} still refer to {r['deleted'].lower()} that would be deleted"
         blockers.append({**r, "message": f"{what}. Keep {r['deleted'].lower()}, or delete {r['kept'].lower()} too."})
