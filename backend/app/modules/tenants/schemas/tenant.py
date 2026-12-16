@@ -175,6 +175,12 @@ class TenantRead(BaseModel):
     created_at: datetime | None = None
     updated_at: datetime | None = None
 
+    @field_validator("features", mode="before")
+    @classmethod
+    def _switches_only(cls, value):
+        """features also holds settings objects (e.g. manufacturing_settings); only the on/off switches are shown here."""
+        return {k: v for k, v in value.items() if isinstance(v, bool)} if isinstance(value, dict) else value
+
 
 class TenantFeatureSummary(BaseModel):
     """Effective entitlements exposed to a tenant's own clients (no admin detail)."""
