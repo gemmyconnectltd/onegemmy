@@ -866,6 +866,8 @@ const MFG_INVALIDATE: (unknown[])[] = [[...PRODUCTION_KEY], [...QUALITY_KEY], [.
 
 export const useMfgSettings = (opts?: QueryOpts) =>
   useQ([...MFG_SETTINGS_KEY], () => manufacturingApi.getSettings(), (r) => r.data, { staleTime: 30_000, ...opts });
+export const useMfgTermsQuery = (opts?: QueryOpts) =>
+  useQ([...MFG_SETTINGS_KEY, "terms"], () => manufacturingApi.getTerms(), (r) => r.data, { staleTime: 5 * 60_000, ...opts });
 export const useUpdateMfgSettings = mutation((d: Parameters<typeof manufacturingApi.updateSettings>[0]) => manufacturingApi.updateSettings(d),
   [[...MFG_SETTINGS_KEY], [...ENTITLEMENTS]]);
 export const useMfgDashboard = (filters: MfgFilters = {}, opts?: QueryOpts) =>

@@ -1,6 +1,7 @@
 import type React from "react";
 import type { LucideIcon } from "lucide-react";
 import { tillManagementEnabled } from "./features";
+import type { MfgTerm } from "./api/manufacturing";
 import { Activity, ArrowLeftRight, Award, Banknote, BarChart2, BookOpen, Boxes, Building2, CalendarClock, CalendarDays, ChartColumnIncreasing, ClipboardCheck, ClipboardList, Clock, CreditCard, Crown, DollarSign, Factory, FileText, Gauge, Hammer, HandCoins, Handshake, Landmark, Layers, LayoutDashboard, LifeBuoy, ListChecks, ListOrdered, Mail, Megaphone, Package, PackagePlus, Receipt, ReceiptText, RotateCcw, Scale, ScanLine, Settings, ShieldCheck, ShoppingBag, ShoppingCart, Sparkles, Star, Tag, Target, TrendingUp, Truck, UserCheck, UserCog, UserPlus, Users, Wallet, Warehouse } from "lucide-react";
 
 export type ModuleKey =
@@ -23,6 +24,11 @@ export interface NavConfigItem {
   /** Permission the user needs to see this item (e.g. "users:read"; "a|b" = either). Owners always pass. */
   requires?: string;
   feature?: string;
+  /** Manufacturing: the label is this industry word instead (Manufacturing Settings > Industry), plural when `termPlural`. */
+  term?: MfgTerm;
+  termPlural?: boolean;
+  /** Manufacturing: the group heading is this industry word (plural). */
+  groupTerm?: MfgTerm;
 }
 
 
@@ -131,8 +137,8 @@ export const MODULE_NAV: Record<ModuleKey, NavConfigItem[]> = {
     { nameKey: "planning", label: "Planning", href: "/manufacturing/planning", icon: ClipboardCheck, group: "Production" },
     { nameKey: "execution", label: "Execution", href: "/manufacturing/execution", icon: Hammer, group: "Production" },
     { nameKey: "schedule", label: "Scheduling", href: "/manufacturing/schedule", icon: CalendarDays, group: "Production", feature: "mfg_scheduling" },
-    { nameKey: "bom", label: "Bill of Materials", href: "/manufacturing/bom", icon: ClipboardList, group: "Recipes" },
-    { nameKey: "skuProfiles", label: "Recipes & Specifications", href: "/manufacturing/sku-profiles", icon: Boxes, group: "Recipes" },
+    { nameKey: "bom", label: "Recipes", term: "bom", termPlural: true, href: "/manufacturing/bom", icon: ClipboardList, group: "Recipes", groupTerm: "bom" },
+    { nameKey: "skuProfiles", label: "Product details", term: "sku_profile", href: "/manufacturing/sku-profiles", icon: Boxes, group: "Recipes", groupTerm: "bom" },
     { nameKey: "materials", label: "Requirements", href: "/manufacturing/materials", icon: Package, group: "Materials" },
     { nameKey: "mrp", label: "Material planning", href: "/manufacturing/mrp", icon: ListChecks, group: "Materials", requires: "mrp:read", feature: "mfg_mrp" },
     { nameKey: "reservations", label: "Reserved", href: "/manufacturing/reservations", icon: Layers, group: "Materials", requires: "work_orders:read" },
@@ -222,6 +228,8 @@ export type PrimaryNavItem = {
   hidden?: boolean;
   /** Stable key for the product tour (`data-tour="nav-<tour>"`). Defaults to the lower-cased name. */
   tour?: string;
+  /** Manufacturing: the name is this industry word (plural), e.g. "Recipes" or "Parts lists". */
+  term?: MfgTerm;
 };
 export type PrimaryNavGroup = { id?: string; label?: string; items: PrimaryNavItem[] };
 
@@ -243,7 +251,7 @@ export const PRIMARY_NAV_GROUPS: PrimaryNavGroup[] = [
     { name: "Overview", href: "/manufacturing/dashboard", icon: LayoutDashboard, feature: "manufacturing", module: "manufacturing", tour: "manufacturing-dashboard" },
     { name: "Production", href: "/manufacturing/work-orders", icon: Factory, feature: "manufacturing", module: "manufacturing", tour: "manufacturing",
       activeFor: ["/manufacturing/planning", "/manufacturing/execution", "/manufacturing/schedule"] },
-    { name: "Recipes", href: "/manufacturing/bom", icon: ClipboardList, feature: "manufacturing", module: "manufacturing", activeFor: ["/manufacturing/sku-profiles"] },
+    { name: "Recipes", term: "bom", tour: "recipes", href: "/manufacturing/bom", icon: ClipboardList, feature: "manufacturing", module: "manufacturing", activeFor: ["/manufacturing/sku-profiles"] },
     { name: "Materials", href: "/manufacturing/materials", icon: Package, feature: "manufacturing", module: "manufacturing",
       activeFor: ["/manufacturing/mrp", "/manufacturing/reservations", "/manufacturing/wip"] },
     { name: "Resources", href: "/manufacturing/sources", icon: Gauge, feature: "manufacturing", module: "manufacturing",

@@ -3,6 +3,7 @@ import { TableScroll } from "@/components/ui/TableScroll";
 import { Package, AlertCircle, Layers, ClipboardList } from "lucide-react";
 import { useProductionOrders, useBoms, useProducts } from "@/lib/api/hooks";
 import { TableState } from "@/components/ui/TableState";
+import { useMfgTerms } from "@/lib/manufacturing/terms";
 
 type MaterialUsage = {
   key: string;
@@ -13,6 +14,7 @@ type MaterialUsage = {
 };
 
 export default function MaterialsPage() {
+  const T = useMfgTerms();
   const ordersQ = useProductionOrders(1, 500);
   const bomsQ = useBoms(1, 500);
   const productsQ = useProducts(1, 500);
@@ -42,13 +44,13 @@ export default function MaterialsPage() {
     if (["completed","reconciled","closed","cancelled"].includes(o.status)) continue;
     for (const item of o.items) {
       const key = item.product_id ?? `name:${item.product_name}`;
-            bump(key, item.product_name ?? "Unnamed component", item.product_id, "fromOrders", item.quantity_required + (item.wastage_quantity ?? 0));
+            bump(key, item.product_name ?? `Unnamed ${T.lower("components")}`, item.product_id, "fromOrders", item.quantity_required + (item.wastage_quantity ?? 0));
     }
   }
   for (const b of boms) {
     for (const item of b.items) {
       const key = item.component_product_id ?? `name:${item.component_product_name}`;
-      bump(key, item.component_product_name ?? "Unnamed component", item.component_product_id, "fromBoms", item.quantity_required);
+      bump(key, item.component_product_name ?? `Unnamed ${T.lower("components")}`, item.component_product_id, "fromBoms", item.quantity_required);
     }
   }
 
@@ -60,7 +62,7 @@ export default function MaterialsPage() {
       <div>
         <h1 className="pesaa-page-title text-foreground">Materials</h1>
         <p className="text-sm text-muted mt-0.5">
-          {loading ? "Loading..." : `${rows.length} components used across your work orders and BOMs`}
+          {loading ? "Loading..." : `${rows.length} ${T.lower("components", rows.length !== 1)} used across your work orders and ${T.lower("bom", true)}`}
         </p>
       </div>
 
@@ -74,7 +76,7 @@ export default function MaterialsPage() {
         <div className="flex items-start gap-2.5 text-sm text-amber-700 bg-amber-50 border border-amber-200 rounded-xl px-4 py-3">
           <AlertCircle size={15} className="flex-shrink-0 mt-0.5" />
           <div>
-            <p className="font-semibold">{lowStock.length} component{lowStock.length === 1 ? "" : "s"} short on stock for open work orders</p>
+            <p className="font-semibold">{lowStock.length} {T.lower("components", lowStock.length !== 1)} short on stock for open work orders</p>
             <p className="text-amber-600/80 mt-0.5">{lowStock.map((r) => r.name).join(", ")}</p>
           </div>
         </div>
@@ -86,20 +88,20 @@ export default function MaterialsPage() {
         ) : rows.length === 0 ? (
           <div className="py-20 text-center">
             <Package size={32} className="text-border mx-auto mb-3" />
-            <p className="text-sm font-semibold text-muted">No components tracked yet</p>
-            <p className="text-xs text-muted mt-1">Add components to a work order or BOM to see usage here</p>
+            <p className="text-sm font-semibold text-muted">No {T.lower("components", true)} tracked yet</p>
+            <p className="text-xs text-muted mt-1">Add {T.lower("components", true)} to a work order or {T.lower("bom")} to see usage here</p>
           </div>
         ) : (
           <TableScroll><table className="w-full min-w-[640px]">
             <thead>
               <tr className="border-b border-border text-left">
-                <th className="px-4 py-3 text-[11px] font-semibold text-muted uppercase tracking-wide">Component</th>
+                <th className="px-4 py-3 text-[11px] font-semibold text-muted uppercase tracking-wide">{T.word("components")}</th>
                 <th className="px-4 py-3 text-[11px] font-semibold text-muted uppercase tracking-wide text-right">In Stock</th>
                 <th className="px-4 py-3 text-[11px] font-semibold text-muted uppercase tracking-wide text-right">
                   <span className="inline-flex items-center gap-1"><ClipboardList size={11} /> Open Orders Need</span>
                 </th>
                 <th className="px-4 py-3 text-[11px] font-semibold text-muted uppercase tracking-wide text-right">
-                  <span className="inline-flex items-center gap-1"><Layers size={11} /> Used in BOMs</span>
+                  <span className="inline-flex items-center gap-1"><Layers size={11} /> Used in {T.lower("bom", true)}</span>
                 </th>
               </tr>
             </thead>

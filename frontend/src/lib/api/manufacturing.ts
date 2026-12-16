@@ -105,6 +105,15 @@ export interface OutputRun extends ProductionCompletion { notes?: string | null;
 export const MFG_SWITCHES = ["reservations_binding", "actual_consumption", "partial_production", "conversion_costing", "material_issuance",
   "rework_orders", "mrp", "scheduling", "routing"] as const;
 export type MfgSwitch = typeof MFG_SWITCHES[number];
+export type MfgTerm = "bom" | "sku_profile" | "components" | "finished_product" | "good_units";
+export type MfgFieldGroup = "volume" | "container" | "expiry" | "batch_tracking" | "packaging" | "water_source";
+export interface ApiMfgTerms {
+  industry: string;
+  words: Record<MfgTerm, Record<"en" | "rw" | "sw", { one: string; other: string }>>;
+  fields: Record<MfgFieldGroup, "show" | "more">;
+  quality_checks: string[];
+}
+
 export interface ApiMfgSettings {
   settings: Record<MfgSwitch, boolean> & { industry: string };
   switches: { key: MfgSwitch; label: string; help: string }[];
@@ -513,6 +522,7 @@ export const manufacturingApi = {
 
   // Newer workflows: each also needs its switch in Manufacturing › Settings (the server refuses otherwise).
   getSettings: () => request<SingleResponse<ApiMfgSettings>>(`${BASE}/settings`),
+  getTerms: () => request<SingleResponse<ApiMfgTerms>>(`${BASE}/terms`),
   updateSettings: (data: Partial<Record<MfgSwitch, boolean>> & { industry?: string }) =>
     request<SingleResponse<ApiMfgSettings>>(`${BASE}/settings`, { method: "PUT", body: JSON.stringify(data) }),
   getDashboard: (f: MfgFilters = {}) => request<SingleResponse<ApiMfgDashboard>>(`${BASE}/dashboard${qs({ from_date: f.from, to_date: f.to, product_id: f.product_id,

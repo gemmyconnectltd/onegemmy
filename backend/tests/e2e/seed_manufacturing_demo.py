@@ -65,7 +65,7 @@ async def main(name: str) -> None:
         cookies = product("Cookies pack", 0, 0, "finished_good", price=2500)
         await db.flush()
         for fg in (bread, cake):
-            db.add(ManufacturingSkuProfile(tenant_id=tid, product_id=fg.id, container_model="one_way", batch_tracking=True, expiry_policy_days=5))
+            db.add(ManufacturingSkuProfile(tenant_id=tid, product_id=fg.id, batch_tracking=True, expiry_policy_days=5))
         await db.flush()
         await seed_default_accounts(db, tid)
         await ensure_accounts(db, tid)

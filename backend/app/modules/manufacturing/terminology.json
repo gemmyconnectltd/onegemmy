@@ -1,0 +1,80 @@
+{
+  "_about": "Words, visible fields and quality check suggestions that follow Manufacturing Settings > Industry. 'general' is the fallback for anything an industry does not set. Only words that really differ are listed; everything else is the same everywhere. Changing the industry changes words and visible fields only: never data, workflows, permissions or accounting. Kinyarwanda (rw) and Swahili (sw) need a native speaker's review.",
+  "terms": {
+    "bom": "The list of what a product is made from (stored as a BOM)",
+    "sku_profile": "Extra details of a product the business makes (stored as a SKU profile)",
+    "components": "The things that go into a product",
+    "finished_product": "What the business makes",
+    "good_units": "Units that came out right"
+  },
+  "words": {
+    "general": {
+      "bom": {"en": ["Recipe", "Recipes"], "rw": ["Uburyo bwo gukora", "Uburyo bwo gukora"], "sw": ["Mapishi", "Mapishi"]},
+      "sku_profile": {"en": ["Product details", "Product details"], "rw": ["Ibisobanuro by'igicuruzwa", "Ibisobanuro by'ibicuruzwa"], "sw": ["Maelezo ya bidhaa", "Maelezo ya bidhaa"]},
+      "components": {"en": ["Material", "Materials"], "rw": ["Igikoresho", "Ibikoresho"], "sw": ["Kifaa", "Vifaa"]},
+      "finished_product": {"en": ["Product", "Products"], "rw": ["Igicuruzwa", "Ibicuruzwa"], "sw": ["Bidhaa", "Bidhaa"]},
+      "good_units": {"en": ["Good", "Good"], "rw": ["Bizima", "Bizima"], "sw": ["Nzuri", "Nzuri"]}
+    },
+    "water": {
+      "sku_profile": {"en": ["Bottle details", "Bottle details"], "rw": ["Ibisobanuro by'icupa", "Ibisobanuro by'amacupa"], "sw": ["Maelezo ya chupa", "Maelezo ya chupa"]},
+      "components": {"en": ["Item that goes in", "What goes in"], "rw": ["Ikijyamo", "Ibijyamo"], "sw": ["Kinachowekwa", "Vinavyowekwa"]},
+      "finished_product": {"en": ["Bottle", "Bottles"], "rw": ["Icupa", "Amacupa"], "sw": ["Chupa", "Chupa"]},
+      "good_units": {"en": ["Good bottles", "Good bottles"], "rw": ["Amacupa mazima", "Amacupa mazima"], "sw": ["Chupa nzuri", "Chupa nzuri"]}
+    },
+    "food": {
+      "components": {"en": ["Ingredient", "Ingredients"], "rw": ["Ikigize", "Ibigize"], "sw": ["Kiungo", "Viungo"]}
+    },
+    "bakery": {
+      "components": {"en": ["Ingredient", "Ingredients"], "rw": ["Ikigize", "Ibigize"], "sw": ["Kiungo", "Viungo"]}
+    },
+    "furniture": {
+      "bom": {"en": ["Parts list", "Parts lists"], "rw": ["Urutonde rw'ibice", "Intonde z'ibice"], "sw": ["Orodha ya vipuri", "Orodha za vipuri"]},
+      "components": {"en": ["Part", "Parts"], "rw": ["Igice", "Ibice"], "sw": ["Kipuri", "Vipuri"]},
+      "finished_product": {"en": ["Item", "Items"], "rw": ["Ikintu", "Ibintu"], "sw": ["Kitu", "Vitu"]},
+      "good_units": {"en": ["Good items", "Good items"], "rw": ["Ibintu bizima", "Ibintu bizima"], "sw": ["Vitu vizuri", "Vitu vizuri"]}
+    },
+    "cosmetics": {
+      "bom": {"en": ["Formula", "Formulas"], "rw": ["Formule", "Formule"], "sw": ["Fomula", "Fomula"]},
+      "components": {"en": ["Ingredient", "Ingredients"], "rw": ["Ikigize", "Ibigize"], "sw": ["Kiungo", "Viungo"]}
+    },
+    "chemicals": {
+      "bom": {"en": ["Formula", "Formulas"], "rw": ["Formule", "Formule"], "sw": ["Fomula", "Fomula"]}
+    },
+    "packaging": {
+      "bom": {"en": ["Materials list", "Materials lists"], "rw": ["Urutonde rw'ibikoresho", "Intonde z'ibikoresho"], "sw": ["Orodha ya vifaa", "Orodha za vifaa"]},
+      "finished_product": {"en": ["Item", "Items"], "rw": ["Ikintu", "Ibintu"], "sw": ["Kitu", "Vitu"]},
+      "good_units": {"en": ["Good items", "Good items"], "rw": ["Ibintu bizima", "Ibintu bizima"], "sw": ["Vitu vizuri", "Vitu vizuri"]}
+    },
+    "agro_processing": {},
+    "assembly": {
+      "bom": {"en": ["Parts list", "Parts lists"], "rw": ["Urutonde rw'ibice", "Intonde z'ibice"], "sw": ["Orodha ya vipuri", "Orodha za vipuri"]},
+      "components": {"en": ["Part", "Parts"], "rw": ["Igice", "Ibice"], "sw": ["Kipuri", "Vipuri"]}
+    }
+  },
+  "fields": {
+    "_about": "Product details fields: 'show' = on the form, 'more' = under More options (always reachable, and shown anyway when it already has a value).",
+    "general":         {"volume": "more", "container": "more", "expiry": "more", "batch_tracking": "show", "packaging": "show", "water_source": "more"},
+    "water":           {"volume": "show", "container": "show", "expiry": "more", "batch_tracking": "more", "packaging": "show", "water_source": "show"},
+    "food":            {"volume": "more", "container": "more", "expiry": "show", "batch_tracking": "show", "packaging": "show", "water_source": "more"},
+    "bakery":          {"volume": "more", "container": "more", "expiry": "show", "batch_tracking": "show", "packaging": "more", "water_source": "more"},
+    "furniture":       {"volume": "more", "container": "more", "expiry": "more", "batch_tracking": "more", "packaging": "more", "water_source": "more"},
+    "cosmetics":       {"volume": "more", "container": "more", "expiry": "show", "batch_tracking": "show", "packaging": "show", "water_source": "more"},
+    "chemicals":       {"volume": "more", "container": "more", "expiry": "show", "batch_tracking": "show", "packaging": "show", "water_source": "more"},
+    "packaging":       {"volume": "more", "container": "more", "expiry": "more", "batch_tracking": "show", "packaging": "more", "water_source": "more"},
+    "agro_processing": {"volume": "more", "container": "more", "expiry": "show", "batch_tracking": "show", "packaging": "show", "water_source": "more"},
+    "assembly":        {"volume": "more", "container": "more", "expiry": "more", "batch_tracking": "more", "packaging": "more", "water_source": "more"}
+  },
+  "quality_checks": {
+    "_about": "Suggested check names only: never pass limits. The user can type any name.",
+    "general": ["Visual check", "Weight", "Label"],
+    "water": ["Cap and seal", "Fill level", "Label", "Clarity", "Lab water test"],
+    "food": ["Taste", "Weight", "Packaging seal", "Temperature"],
+    "bakery": ["Weight", "Bake colour", "Taste"],
+    "furniture": ["Finish", "Dimensions", "Joints"],
+    "cosmetics": ["Colour", "Fragrance", "Fill level", "Label"],
+    "chemicals": ["Concentration", "pH", "Container seal", "Label"],
+    "packaging": ["Dimensions", "Print quality", "Strength"],
+    "agro_processing": ["Moisture", "Grade", "Weight"],
+    "assembly": ["Function test", "Fit", "Visual check"]
+  }
+}

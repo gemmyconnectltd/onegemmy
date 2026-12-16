@@ -9,6 +9,7 @@ import { useAppConfig } from "@/lib/appConfig";
 import { useMyEntitlements } from "@/lib/api/hooks";
 import { useModuleBadges } from "@/lib/api/notifications";
 import { sidebarPrimaryNavigation } from "@/lib/sidebarNavigation";
+import { useMfgTerms, withTerms } from "@/lib/manufacturing/terms";
 import { siteConfig } from "@/lib/config";
 import { LogoMark } from "@/components/ui/LogoMark";
 import { Drawer } from "@/components/ui/Drawer";
@@ -32,7 +33,10 @@ export function Sidebar({ expanded, onExpandChange, collapsed, onCollapsedChange
   const entitlements = useMyEntitlements({ enabled: !admin });
   // While the person's current access is being read, list no links rather than ones from the sign-in token's snapshot,
   // which may include access that has since been removed. The shell renders immediately; the links follow.
-  const groups = admin ? [{items: ADMIN_NAV_ITEMS}] : accessPending ? [] : sidebarPrimaryNavigation(entitlements.data?.features, hasModuleAccess, hasPermission, isSuperAdmin());
+  const baseGroups = admin ? [{items: ADMIN_NAV_ITEMS}] : accessPending ? [] : sidebarPrimaryNavigation(entitlements.data?.features, hasModuleAccess, hasPermission, isSuperAdmin());
+  const usesTerms = !admin && baseGroups.some(group => group.items.some(item => "term" in item && item.term));  // only manufacturing businesses ask for the words
+  const terms = useMfgTerms(usesTerms);
+  const groups = usesTerms ? baseGroups.map(group => ({ ...group, items: group.items.map(item => withTerms(item, terms, "name")) })) : baseGroups;
   const mobileGroups = groups;
   const allItems = mobileGroups.flatMap(group => group.items);
   // Phones: Home, Sales, Point of Sale (in the middle, highlighted), Inventory, then More. POS shows only for people who may use it.

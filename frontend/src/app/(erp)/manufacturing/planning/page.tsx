@@ -13,6 +13,7 @@ import { useBoms, useDemand, usePlanAction, usePlanCheck, usePlans, useSavePlan,
 import type { ApiPlan, ApiPlanLine } from "@/lib/api/manufacturing";
 import { toast } from "@/lib/feedback";
 import { errorText, qty, useMfgFlags } from "@/components/manufacturing/workflow";
+import { useMfgTerms } from "@/lib/manufacturing/terms";
 
 const STATUS: Record<ApiPlan["status"], string> = {
   draft: "pesaa-badge pesaa-badge-neutral", approved: "pesaa-badge pesaa-badge-warning", generated: "pesaa-badge pesaa-badge-success", cancelled: "pesaa-badge pesaa-badge-error",
@@ -23,6 +24,7 @@ const blank = (product_id = ""): Line => ({ key: crypto.randomUUID(), product_id
 /** What to make and when: demand from open sales and reorder levels, plans checked for materials and capacity, then (once approved)
  *  draft work orders. Nothing is bought here: shortages go to Material planning, which raises requisitions for approval. */
 export default function ProductionPlanningPage() {
+  const T = useMfgTerms();
   const { hasPermission } = useAuth();
   const { on } = useMfgFlags();
   const demandQ = useDemand();
@@ -166,7 +168,7 @@ export default function ProductionPlanningPage() {
       </section>
 
       <Drawer open={!!editing} onClose={() => setEditing(null)} side="center" size="wide" title={editing === "new" ? "New production plan" : `Edit ${editing ? (editing as ApiPlan).reference : ""}`}
-        description="Products with an approved recipe, how many and when.">
+        description={`${T.word("finished_product", true)} with an approved ${T.lower("bom")}, how many and when.`}>
         <form onSubmit={submit} className="space-y-4 p-5">
           <Field label="Name" required><Input required maxLength={150} value={name} onChange={(e) => setName(e.target.value)} /></Field>
           <div className="space-y-2">

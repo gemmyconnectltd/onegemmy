@@ -15,6 +15,7 @@ import {
 import type { ApiProductionOrder } from "@/lib/api/manufacturing";
 import { toast } from "@/lib/feedback";
 import { errorText, qty, useMfgFlags, useMoney } from "./workflow";
+import { useMfgTerms } from "@/lib/manufacturing/terms";
 
 const MOVE_LABEL: Record<string, string> = { issue: "Issued", return: "Returned", consume: "Used", wastage: "Wasted", damage: "Damaged" };
 const BATCH_LABEL: Record<string, string> = { pending_inspection: "Waiting for inspection", released: "Released to stock", quarantined: "On hold", rework: "Rework", rejected: "Rejected" };
@@ -26,6 +27,7 @@ const TAB_LABEL: Record<(typeof TABS)[number], string> = { overview: "Overview",
 /** A work order in full: its plan against what happened, materials (issued, used, wasted, returned), production (runs, stages, pause),
  *  quality and finished-goods batches, estimated against actual cost, and everything recorded about it. */
 export function WorkOrderDetail({ order, onClose }: { order: ApiProductionOrder | null; onClose: () => void }) {
+  const T = useMfgTerms();
   const { on } = useMfgFlags();
   const { hasPermission } = useAuth();
   const money = useMoney();
@@ -91,14 +93,14 @@ export function WorkOrderDetail({ order, onClose }: { order: ApiProductionOrder 
           <div role="tablist" aria-label="Work order" className="flex flex-wrap gap-1 border-b border-border">
             {TABS.map((t) => (
               <button key={t} role="tab" aria-selected={tab === t} onClick={() => setTab(t)}
-                className={`-mb-px border-b-2 px-3 py-2 text-sm font-medium ${tab === t ? "border-accent text-accent" : "border-transparent text-muted hover:text-foreground"}`}>{TAB_LABEL[t]}</button>
+                className={`-mb-px border-b-2 px-3 py-2 text-sm font-medium ${tab === t ? "border-accent text-accent" : "border-transparent text-muted hover:text-foreground"}`}>{t === "finished" ? T.word("finished_product", true) : t === "materials" ? T.word("components", true) : TAB_LABEL[t]}</button>
             ))}
           </div>
 
           {tab === "overview" && (
             <div className="space-y-3 text-sm">
               <dl className="grid grid-cols-2 gap-2 sm:grid-cols-3">
-                {[["Recipe", order.bom_name ? `${order.bom_name} v${order.bom_version}` : "—"], ["Scheduled", order.planned_start_at ? new Date(order.planned_start_at).toLocaleString() : order.scheduled_date ?? "—"],
+                {[[T.word("bom"), order.bom_name ? `${order.bom_name} v${order.bom_version}` : "—"], ["Scheduled", order.planned_start_at ? new Date(order.planned_start_at).toLocaleString() : order.scheduled_date ?? "—"],
                   ["Started", order.started_at ? new Date(order.started_at).toLocaleString() : "—"], ["Completed", order.completed_at ? new Date(order.completed_at).toLocaleString() : "—"],
                   ["Still to make", runs ? qty(runs.remaining) : "—"], ["Not produced", qty(order.cancelled_qty ?? 0)]].map(([k, v]) => (
                   <div key={k}><dt className="text-xs text-muted">{k}</dt><dd className="text-foreground">{v}</dd></div>
@@ -125,7 +127,7 @@ export function WorkOrderDetail({ order, onClose }: { order: ApiProductionOrder 
                   {order.items.map((i) => (
                     <tr key={i.id}>
                       <td className="px-3 py-2 text-sm">{i.product_name}{i.unit_of_measure ? ` (${i.unit_of_measure})` : ""}
-                        {i.is_variance && <span className="pesaa-badge pesaa-badge-warning ml-2">Changed from recipe</span>}</td>
+                        {i.is_variance && <span className="pesaa-badge pesaa-badge-warning ml-2">Changed from {T.lower("bom")}</span>}</td>
                       <td className="px-3 py-2 text-right text-sm tabular-nums">{qty(i.quantity_required)}</td>
                       <td className="px-3 py-2 text-right text-sm tabular-nums">{qty(i.wastage_quantity ?? 0)}</td>
                       <td className="px-3 py-2 text-right text-sm tabular-nums">{qty(i.issued_qty ?? 0)}</td>
@@ -206,7 +208,7 @@ export function WorkOrderDetail({ order, onClose }: { order: ApiProductionOrder 
               ))}
             </ul>
           ) : (
-            <TableScroll label="Finished goods"><table className="w-full min-w-[560px]">
+            <TableScroll label={T.word("finished_product", true)}><table className="w-full min-w-[560px]">
               <thead><tr className="text-left"><th className="px-3 py-2">Batch</th><th className="px-3 py-2 text-right">Made</th><th className="px-3 py-2 text-right">In stock</th>
                 <th className="px-3 py-2 text-right">Unit cost</th><th className="px-3 py-2">Made on</th><th className="px-3 py-2">Expires</th></tr></thead>
               <tbody className="divide-y divide-border">{batchesQ.data.map((b) => (
@@ -274,11 +276,12 @@ export function WorkOrderDetail({ order, onClose }: { order: ApiProductionOrder 
 
 /** What has to happen next, in plain words. */
 function NextStep({ order }: { order: ApiProductionOrder }) {
+  const T = useMfgTerms();
   const text = order.paused_at ? "Production is paused. Resume it to carry on."
     : order.status === "draft" ? "Next: check the materials and submit the order for approval."
     : order.status === "submitted" ? "Next: a supervisor approves it, which reserves the materials."
     : order.status === "approved" ? "Next: issue the materials (if your business issues them) and start production."
-    : order.status === "in_progress" ? "Next: record what was made. Good units of batch-tracked products wait for quality inspection before they can be sold."
+    : order.status === "in_progress" ? `Next: record what was made. Good output of batch-tracked ${T.lower("finished_product", true)} waits for quality inspection before it can be sold.`
     : order.status === "completed" ? "Next: a supervisor reconciles the plan against what happened, then closes the order."
     : order.status === "reconciled" ? "Next: close the order." : null;
   return text ? <p className="rounded-lg border border-border bg-surface px-3 py-2 text-sm text-foreground">{text}</p> : null;

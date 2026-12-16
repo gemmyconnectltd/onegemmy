@@ -14,6 +14,7 @@ import { CreateOrderWizard } from "@/components/manufacturing/CreateOrderWizard"
 import { Pagination } from "@/components/ui/Pagination";
 import { useSearchParams } from "next/navigation";
 import { qty, useMfgFlags } from "@/components/manufacturing/workflow";
+import { useMfgTerms } from "@/lib/manufacturing/terms";
 import type { WorkOrderAction } from "@/lib/api/manufacturing";
 import type { ApiProductionOrder } from "@/lib/api/manufacturing";
 import { Drawer } from "@/components/ui/Drawer";
@@ -59,6 +60,8 @@ type CompletionForm = { good_qty: number; rejected_qty: number; damaged: Record<
 const EMPTY_EXTRA = { used: {}, wastage: {}, hours: {}, finish: true, cancel_reason: "" };
 
 export default function WorkOrdersPage() {
+  const T = useMfgTerms();
+  const waterOn = T.field("water_source") === "show";  // water-source fields; still shown wherever a value was already recorded
   const { brandColor } = useAppConfig();
   const COLOR = brandColor;
   const [error, setError] = useState<string | null>(null);
@@ -184,7 +187,7 @@ export default function WorkOrdersPage() {
         return { product_id: c.product_id, product_name: p?.name ?? null, quantity_required: c.quantity_required, wastage_quantity: c.wastage_quantity };
       });
     if (!form.product_id || !product) {
-      setFormError("Select the finished product for this work order.");
+      setFormError(`Select the ${T.lower("finished_product")} for this work order.`);
       return;
     }
     const payload = {
@@ -251,7 +254,7 @@ export default function WorkOrdersPage() {
     confirm({
       title: `${label} ${o.order_number}`,
       message: action === "approve"
-        ? "Approving checks materials, approved water and quality holds on the line, then reserves the components."
+        ? `Approving checks materials${waterOn ? ", approved water" : ""} and quality holds on the line, then reserves the ${T.lower("components", true)}.`
         : action === "cancel" ? "Cancelling releases any reserved materials." : `${label} this work order?`,
       confirmLabel: label,
       danger: action === "cancel",
@@ -302,7 +305,7 @@ export default function WorkOrdersPage() {
       </div>
 
       <div className="flex flex-wrap items-end gap-2">
-        <Field label="Search"><Input value={search} placeholder="Order, product or recipe" onChange={(e) => { setSearch(e.target.value); setPage(1); }} /></Field>
+        <Field label="Search"><Input value={search} placeholder={`Order, ${T.lower("finished_product")} or ${T.lower("bom")}`} onChange={(e) => { setSearch(e.target.value); setPage(1); }} /></Field>
         <Field label="Product">
           <Select value={productFilter} onChange={(e) => { setProductFilter(e.target.value); setPage(1); }}>
             <option value="">All products</option>
@@ -327,7 +330,7 @@ export default function WorkOrdersPage() {
           <div className="py-20 text-center">
             <Factory size={32} className="text-border mx-auto mb-3" />
             <p className="text-sm font-semibold text-muted">No work orders yet</p>
-            <p className="text-xs text-muted mt-1 mb-4">Create a work order to assemble finished goods from components</p>
+            <p className="text-xs text-muted mt-1 mb-4">Create a work order to make {T.lower("finished_product", true)} from {T.lower("components", true)}</p>
             <Button color={COLOR} size="sm" onClick={() => setWizard(true)}><Plus size={13} /> New production order</Button>
           </div>
         ) : (
@@ -438,11 +441,11 @@ export default function WorkOrdersPage() {
 
       <Drawer open={showAdd} onClose={closeDrawer} side="center" size="wide"
         title="New Work Order"
-        description="Assemble finished goods from stock components"
+        description={`Make ${T.lower("finished_product", true)} from ${T.lower("components", true)} in stock`}
        >
         <form onSubmit={handleSubmit} className="p-5 space-y-4">
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <Field label="Finished Product" required>
+            <Field label={T.word("finished_product")} required>
               <Select value={form.product_id} onChange={(e) => setForm((f) => ({ ...f, product_id: e.target.value }))}>
                 <option value="">Select product...</option>
                 {products.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
@@ -463,27 +466,27 @@ export default function WorkOrdersPage() {
                 onChange={(e) => setForm((f) => ({ ...f, shift: e.target.value }))} />
             </Field>
             <Field label="Line / equipment">
-              <Input value={form.line_equipment} maxLength={120} placeholder="e.g. Filling line 1"
+              <Input value={form.line_equipment} maxLength={120} placeholder="e.g. Line 1"
                 onChange={(e) => setForm((f) => ({ ...f, line_equipment: e.target.value }))} />
             </Field>
-            <Field label="Water allocation (litres)">
+            {(waterOn || form.water_allocation_litres !== "") && <Field label="Water allocation (litres)">
               <Input type="number" min={0} value={form.water_allocation_litres}
                 onChange={(e) => setForm((f) => ({ ...f, water_allocation_litres: e.target.value }))} />
-            </Field>
+            </Field>}
           </div>
 
           <div>
             <div className="flex items-center justify-between mb-2">
-              <p className="text-[12px] font-semibold text-muted">Components: total quantity for the whole order</p>
+              <p className="text-[12px] font-semibold text-muted">{T.word("components", true)}: total quantity for the whole order</p>
               <button type="button" onClick={addComponent}
                 className="text-[12px] font-semibold flex items-center gap-1 hover:opacity-80 transition-opacity"
                 style={{ color: COLOR }}>
-                <Plus size={13} /> Add Component
+                <Plus size={13} /> Add {T.lower("components")}
               </button>
             </div>
             {form.components.length === 0 ? (
               <p className="text-[12px] text-muted bg-surface border border-dashed border-border rounded-lg px-3 py-2.5">
-                Leave empty to load the product&apos;s approved default BOM (quantity per unit × units to produce). Rows you add or change are recorded as a variance from the BOM.
+                Leave empty to load the approved default {T.lower("bom")} (quantity per unit × units to produce). Rows you add or change are recorded as a variance from the {T.lower("bom")}.
               </p>
             ) : (
               <div className="space-y-2">
@@ -491,7 +494,7 @@ export default function WorkOrdersPage() {
                   <div key={c.id} className="flex items-center gap-2">
                     <Select value={c.product_id}
                       onChange={(e) => setComponent(i, { product_id: e.target.value })} className="flex-1">
-                      <option value="">Select component...</option>
+                      <option value="">Select {T.lower("components")}...</option>
                       {products.map((p) => <option key={p.id} value={p.id}>{p.name} ({p.stock} in stock)</option>)}
                     </Select>
                     <Input type="number" min={0} step="any" value={c.quantity_required}
@@ -532,11 +535,11 @@ export default function WorkOrdersPage() {
 
       <Drawer open={!!completingOrder} onClose={() => setCompletingOrder(null)} side="center" size="wide"
         title={completingOrder ? `${on("partial_production") ? "Record output of" : "Complete"} ${completingOrder.order_number}` : "Complete work order"}
-        description="Record what the line actually produced. Good units go to a batch waiting for quality release, never straight to saleable stock.">
+        description="Record what the line actually produced. Good output goes to a batch waiting for quality release, never straight to saleable stock.">
         {completingOrder && (
           <form onSubmit={submitCompletion} className="p-5 space-y-4">
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <Field label="Good units" required>
+              <Field label={T.word("good_units", true)} required>
                 <Input type="number" min={0} value={completion.good_qty}
                   onChange={(e) => setCompletion((c) => ({ ...c, good_qty: Number(e.target.value) || 0 }))} />
               </Field>
@@ -544,10 +547,10 @@ export default function WorkOrdersPage() {
                 <Input type="number" min={0} value={completion.rejected_qty}
                   onChange={(e) => setCompletion((c) => ({ ...c, rejected_qty: Number(e.target.value) || 0 }))} />
               </Field>
-              <Field label="Actual water used (litres)">
+              {(waterOn || completion.actual_water_litres !== "") && <Field label="Actual water used (litres)">
                 <Input type="number" min={0} value={completion.actual_water_litres}
                   onChange={(e) => setCompletion((c) => ({ ...c, actual_water_litres: e.target.value }))} />
-              </Field>
+              </Field>}
               <Field label="Downtime (minutes)">
                 <Input type="number" min={0} value={completion.downtime_minutes}
                   onChange={(e) => setCompletion((c) => ({ ...c, downtime_minutes: e.target.value }))} />

@@ -9,6 +9,7 @@ import { TableState } from "@/components/ui/TableState";
 import { useBoms, useCompanyUsers, useCreateProductionOrder, useOrderPreview, useWarehouses } from "@/lib/api/hooks";
 import { toast } from "@/lib/feedback";
 import { errorText, qty, useMoney } from "./workflow";
+import { useMfgTerms } from "@/lib/manufacturing/terms";
 
 const STEPS = ["Product", "Production setup", "Materials", "Review"] as const;
 const EMPTY = { product_id: "", bom_id: "", quantity: 1, production_warehouse_id: "", responsible_id: "", priority: "normal", start: "", due: "", notes: "" };
@@ -16,6 +17,8 @@ const EMPTY = { product_id: "", bom_id: "", quantity: 1, production_warehouse_id
 /** Guided creation of a work order: the product and its recipe, where and by whom it is made, the materials it needs against what is
  *  free, and the estimated cost. Nothing is reserved or issued here: approval reserves the materials, issuing them is a later step. */
 export function CreateOrderWizard({ open, onClose, onCustom }: { open: boolean; onClose: () => void; onCustom: () => void }) {
+  const T = useMfgTerms();
+  const stepName = (i: number) => i === 0 ? T.word("finished_product") : i === 2 ? T.word("components", true) : STEPS[i];
   const [step, setStep] = useState(0);
   const [f, setF] = useState(EMPTY);
   const [changed, setChanged] = useState<Record<string, string>>({});
@@ -54,31 +57,31 @@ export function CreateOrderWizard({ open, onClose, onCustom }: { open: boolean; 
   };
 
   return (
-    <Drawer open={open} onClose={close} side="center" size="wide" title="New production order" description={`Step ${step + 1} of ${STEPS.length}: ${STEPS[step]}`}>
+    <Drawer open={open} onClose={close} side="center" size="wide" title="New production order" description={`Step ${step + 1} of ${STEPS.length}: ${stepName(step)}`}>
       <div className="space-y-4 p-5">
         <ol className="flex flex-wrap gap-2 text-xs" aria-label="Steps">
           {STEPS.map((s, i) => (
-            <li key={s} className={`rounded-full px-3 py-1 ${i === step ? "bg-accent text-white" : i < step ? "bg-surface text-foreground" : "bg-surface text-muted"}`}>{i + 1}. {s}</li>
+            <li key={s} className={`rounded-full px-3 py-1 ${i === step ? "bg-accent text-white" : i < step ? "bg-surface text-foreground" : "bg-surface text-muted"}`}>{i + 1}. {stepName(i)}</li>
           ))}
         </ol>
 
         {step === 0 && (
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-            <Field label="Product to make" required hint={makeable.length ? undefined : "Approve a recipe (Bill of Materials) first"}>
+            <Field label={`${T.word("finished_product")} to make`} required hint={makeable.length ? undefined : `Approve ${T.a("bom")} first`}>
               <Select value={f.product_id} onChange={(e) => { set({ product_id: e.target.value, bom_id: "" }); setChanged({}); }}>
-                <option value="">Select a product…</option>
+                <option value="">Select {T.a("finished_product")}…</option>
                 {makeable.map((b) => <option key={b.product_id!} value={b.product_id!}>{b.product_name}</option>)}
               </Select>
             </Field>
             <Field label="Quantity to make" required><Input type="number" min={1} value={f.quantity} onChange={(e) => { set({ quantity: Number(e.target.value) || 0 }); setChanged({}); }} /></Field>
             {versions.length > 0 && (
-              <Field label="Recipe version" hint="The approved version is used; the order keeps it even if the recipe changes later">
+              <Field label={`${T.word("bom")} version`} hint={`The approved version is used; the order keeps it even if the ${T.lower("bom")} changes later`}>
                 <Select value={f.bom_id} onChange={(e) => set({ bom_id: e.target.value })}>
                   {versions.map((b) => <option key={b.id} value={b.id}>{b.name} v{b.version}</option>)}
                 </Select>
               </Field>
             )}
-            <p className="text-sm text-muted sm:col-span-2">Making something without a recipe? <button type="button" className="font-semibold text-accent hover:underline" onClick={() => { close(); onCustom(); }}>Enter the components by hand</button>.</p>
+            <p className="text-sm text-muted sm:col-span-2">Making something without {T.a("bom")}? <button type="button" className="font-semibold text-accent hover:underline" onClick={() => { close(); onCustom(); }}>Enter the {T.lower("components", true)} by hand</button>.</p>
           </div>
         )}
 
@@ -111,12 +114,12 @@ export function CreateOrderWizard({ open, onClose, onCustom }: { open: boolean; 
         )}
 
         {step === 2 && (previewQ.isLoading ? <TableState loading /> : !p?.bom ? (
-          <p className="text-sm text-muted">This product has no approved recipe.</p>
+          <p className="text-sm text-muted">This {T.lower("finished_product")} has no approved {T.lower("bom")}.</p>
         ) : (
           <>
             <p className="text-sm text-muted">From {p.bom.name} v{p.bom.version}. Available is what is in stock less what other approved orders hold.
               {p.short_materials > 0 && <span className="font-semibold text-red-600"> {p.short_materials} material(s) short: the order can be created, but approval needs the stock.</span>}</p>
-            <TableScroll label="Materials"><table className="w-full min-w-[640px]">
+            <TableScroll label={T.word("components", true)}><table className="w-full min-w-[640px]">
               <thead><tr className="text-left"><th className="px-3 py-2">Material</th><th className="px-3 py-2 text-right">Needed</th><th className="px-3 py-2 text-right">In stock</th>
                 <th className="px-3 py-2 text-right">Reserved</th><th className="px-3 py-2 text-right">Available</th><th className="px-3 py-2 text-right">Short</th></tr></thead>
               <tbody className="divide-y divide-border">
@@ -137,14 +140,14 @@ export function CreateOrderWizard({ open, onClose, onCustom }: { open: boolean; 
                 ))}
               </tbody>
             </table></TableScroll>
-            {Object.keys(changed).length > 0 && <p className="text-xs text-muted">Changed quantities are kept as a difference from the recipe on the order.</p>}
+            {Object.keys(changed).length > 0 && <p className="text-xs text-muted">Changed quantities are kept as a difference from the {T.lower("bom")} on the order.</p>}
           </>
         ))}
 
         {step === 3 && (
           <div className="space-y-3 text-sm">
             <dl className="grid grid-cols-2 gap-2 sm:grid-cols-3">
-              {[["Product", makeable.find((b) => b.product_id === f.product_id)?.product_name], ["Quantity", qty(f.quantity)], ["Priority", f.priority],
+              {[[T.word("finished_product"), makeable.find((b) => b.product_id === f.product_id)?.product_name], ["Quantity", qty(f.quantity)], ["Priority", f.priority],
                 ["Start", f.start || "—"], ["Expected", f.due || "—"], ["Materials short", String(p?.short_materials ?? 0)]].map(([k, v]) => (
                 <div key={k} className="rounded-lg border border-border bg-surface px-3 py-2"><dt className="text-xs text-muted">{k}</dt><dd className="font-semibold">{v}</dd></div>
               ))}

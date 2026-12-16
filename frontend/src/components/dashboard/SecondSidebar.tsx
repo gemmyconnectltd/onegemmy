@@ -11,6 +11,7 @@ import { useAuth } from "@/lib/auth";
 import { useMyEntitlements } from "@/lib/api/hooks";
 import { sidebarModuleLinks, sidebarPrimaryNavigation } from "@/lib/sidebarNavigation";
 import { AREA_MODULES, MODULE_TITLES, isModuleLinkActive, type ModuleKey } from "@/lib/navigation";
+import { useMfgTerms } from "@/lib/manufacturing/terms";
 export type { NavConfigItem } from "@/lib/navigation";
 type Orientation = "top" | "left" | "big";
 
@@ -60,6 +61,7 @@ export function SecondSidebar({
   const pathname = usePathname();
   const { user, hasPermission, hasModuleAccess, isSuperAdmin } = useAuth();
   const { data: entitlements } = useMyEntitlements({ enabled: !!user?.tenantId });
+  const terms = useMfgTerms(module === "manufacturing");
   const moduleAllowed = sidebarPrimaryNavigation(entitlements?.features, hasModuleAccess, hasPermission, isSuperAdmin()).some((group) => group.items.some((item) => item.module === module));
   const search = useSearchParams();
   // Moving between report sections keeps the chosen period, comparison and branch.
@@ -182,7 +184,7 @@ export function SecondSidebar({
       .map((item, index, list) => {
         const isActive = isModuleLinkActive(pathname, item);
         const heading = showRail && item.group && item.group !== list[index - 1]?.group
-          ? <span key={`group-${item.group}`} className="hidden lg:block px-4 pb-1 pt-3 text-[10.5px] font-semibold uppercase tracking-wider text-muted">{item.group}</span>
+          ? <span key={`group-${item.group}`} className="hidden lg:block px-4 pb-1 pt-3 text-[10.5px] font-semibold uppercase tracking-wider text-muted">{item.groupTerm ? terms.word(item.groupTerm, true) : item.group}</span>
           : null;
         return (
           <Fragment key={item.nameKey}>
@@ -194,7 +196,7 @@ export function SecondSidebar({
               className={linkClassName(isActive)}
             >
               {!isTabBar && <item.icon size={18} strokeWidth={isActive ? 2.2 : 1.8} className={"flex-shrink-0" + (isActive ? " text-white" : " text-muted")} />}
-              <span>{item.label ?? t(item.nameKey)}</span>
+              <span>{item.term ? terms.word(item.term, !!item.termPlural) : item.label ?? t(item.nameKey)}</span>
               {linkState(item.href, entitlements?.parts, entitlements?.controls) === "locked" && <Lock size={12} aria-label="Read-only" className={"ml-auto flex-shrink-0" + (isActive && !isTabBar ? " text-white" : " text-muted")} />}
             </Link>
           </Fragment>

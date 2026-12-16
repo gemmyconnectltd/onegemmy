@@ -48,6 +48,15 @@ async def get_settings(db: DbSession, user: CurrentUser):
                             message="Manufacturing settings")
 
 
+@router.get("/manufacturing/terms")
+async def get_terms(db: DbSession, user: CurrentUser):
+    """The words, visible fields and quality check suggestions for this business's industry. Words only: no data, so any signed-in user of
+    the business may read them."""
+    from app.modules.manufacturing.service.terminology import resolved
+    tenant_id = _tenant(user)
+    return success_response(data=resolved((await settings_service.get_settings(db, tenant_id)).get("industry")), message="Manufacturing words")
+
+
 @router.put("/manufacturing/settings")
 async def put_settings(data: SettingsPatch, db: DbSession, user: CurrentUser):
     tenant_id = _tenant(user)
@@ -252,9 +261,11 @@ async def manufacturing_report(kind: str, db: DbSession, user: CurrentUser, bran
         rows = redact(jsonable_encoder(rows))  # cost figures hidden from people without cost visibility, as on screen
         out = io.StringIO()
         if rows:
+            from app.modules.manufacturing.service.terminology import rewrite
             columns = [k for k in rows[0] if k not in ("id", "product_id", "via")]
+            industry = (await settings_service.get_settings(db, tenant_id)).get("industry")
             writer = csv.writer(out)
-            writer.writerow(columns)
+            writer.writerow([rewrite(c.replace("_", " ").capitalize().replace("Bom", "BOM").replace("Sku", "SKU"), industry) for c in columns])  # the screen's words
             for row in rows:
                 writer.writerow(["; ".join(map(str, v)) if isinstance(v, list) else ("" if v is None else v) for v in (row.get(c) for c in columns)])
         return Response(content=out.getvalue(), media_type="text/csv",

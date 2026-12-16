@@ -5,6 +5,7 @@ import { useState } from "react";
 import { Layers, Plus, Trash2, Edit2, Package, AlertCircle, X, CheckCircle } from "lucide-react";
 import { useBoms, useProducts, useCreateBom, useUpdateBom, useDeleteBom, useApproveBom, useBomCost } from "@/lib/api/hooks";
 import { qty, useMfgFlags, useMoney } from "@/components/manufacturing/workflow";
+import { useMfgTerms } from "@/lib/manufacturing/terms";
 import type { ApiBom } from "@/lib/api/manufacturing";
 import { Drawer } from "@/components/ui/Drawer";
 import { Field, Input, Select, Textarea, FormFooter } from "@/components/ui/Form";
@@ -25,6 +26,7 @@ const newComponent = (product_id: string): ComponentRow => ({ id: crypto.randomU
   is_optional: false, alternative_group: "", is_alternative: false });
 
 export default function BomPage() {
+  const T = useMfgTerms();
   const { brandColor } = useAppConfig();
   const COLOR = brandColor;
   const [error, setError] = useState<string | null>(null);
@@ -106,7 +108,7 @@ export default function BomPage() {
     e.preventDefault();
     setFormError(null);
     if (!form.name.trim()) {
-      setFormError("Give this BOM a name.");
+      setFormError(`Give this ${T.lower("bom")} a name.`);
       return;
     }
     const product = products.find((p) => p.id === form.product_id);
@@ -136,12 +138,12 @@ export default function BomPage() {
     if (editing) {
       updateBom.mutate({ id: editing.id, data: payload }, {
         onSuccess: () => { setError(null); closeForm(); },
-        onError: (err: Error) => setFormError((err as { detail?: string })?.detail ?? "Failed to update BOM"),
+        onError: (err: Error) => setFormError((err as { detail?: string })?.detail ?? `Failed to update ${T.lower("bom")}`),
       });
     } else {
       createBom.mutate(payload, {
         onSuccess: () => { setError(null); closeForm(); },
-        onError: (err: Error) => setFormError((err as { detail?: string })?.detail ?? "Failed to create BOM"),
+        onError: (err: Error) => setFormError((err as { detail?: string })?.detail ?? `Failed to create ${T.lower("bom")}`),
       });
     }
   };
@@ -152,23 +154,23 @@ export default function BomPage() {
 
   const handleDelete = (bom: ApiBom) => {
     confirm({
-      title: "Delete BOM",
+      title: `Delete ${T.lower("bom")}`,
       message: `Delete "${bom.name}"? This cannot be undone.`,
       confirmLabel: "Delete",
       danger: true,
       onConfirm: () => deleteBom.mutateAsync(bom.id, {
-        onError: (err: Error) => setError((err as { detail?: string })?.detail ?? "Failed to delete BOM"),
+        onError: (err: Error) => setError((err as { detail?: string })?.detail ?? `Failed to delete ${T.lower("bom")}`),
       }),
     });
   };
 
   const handleApprove = (bom: ApiBom) => {
     confirm({
-      title: "Approve BOM",
-      message: `Approve "${bom.name}" v${bom.version}? An approved BOM can no longer be edited — create a new version to make changes.`,
+      title: `Approve ${T.lower("bom")}`,
+      message: `Approve "${bom.name}" v${bom.version}? An approved ${T.lower("bom")} can no longer be edited — create a new version to make changes.`,
       confirmLabel: "Approve",
       onConfirm: () => approveBom.mutateAsync(bom.id, {
-        onError: (err: Error) => setError((err as { detail?: string })?.detail ?? "Failed to approve BOM"),
+        onError: (err: Error) => setError((err as { detail?: string })?.detail ?? `Failed to approve ${T.lower("bom")}`),
       }),
     });
   };
@@ -182,8 +184,8 @@ export default function BomPage() {
 
   function confirmBulkDelete() {
     confirm({
-      title: "Delete BOMs",
-      message: `Delete ${bulk.count} selected BOM${bulk.count === 1 ? "" : "s"}? This cannot be undone.`,
+      title: `Delete ${T.lower("bom", true)}`,
+      message: `Delete ${bulk.count} selected ${T.lower("bom", bulk.count !== 1)}? This cannot be undone.`,
       confirmLabel: "Delete",
       danger: true,
       onConfirm: async () => {
@@ -200,10 +202,10 @@ export default function BomPage() {
       {confirmDialog}
       <div className="flex items-center justify-between pesaa-responsive-toolbar">
         <div>
-          <h1 className="pesaa-page-title text-foreground">Bill of Materials</h1>
-          <p className="text-sm text-muted mt-0.5">{loading ? "Loading..." : `${boms.length} recipes`}</p>
+          <h1 className="pesaa-page-title text-foreground">{T.word("bom", true)}</h1>
+          <p className="text-sm text-muted mt-0.5">{loading ? "Loading..." : `${boms.length} ${T.lower("bom", boms.length !== 1)}`}</p>
         </div>
-        <Button color={COLOR} onClick={openAdd}><Plus size={15} /> New BOM</Button>
+        <Button color={COLOR} onClick={openAdd}><Plus size={15} /> New {T.lower("bom")}</Button>
       </div>
 
       {error && (
@@ -214,7 +216,7 @@ export default function BomPage() {
       )}
 
       {bulk.count > 0 && (
-        <BulkActionBar count={bulk.count} label="BOM" onDelete={confirmBulkDelete} onClear={bulk.clear} deleting={bulkDeleting} />
+        <BulkActionBar count={bulk.count} label={T.word("bom")} onDelete={confirmBulkDelete} onClear={bulk.clear} deleting={bulkDeleting} />
       )}
 
       <div className="bg-card border border-border rounded-xl overflow-hidden"><div className="overflow-x-auto">
@@ -223,9 +225,9 @@ export default function BomPage() {
         ) : boms.length === 0 ? (
           <div className="py-20 text-center">
             <Layers size={32} className="text-border mx-auto mb-3" />
-            <p className="text-sm font-semibold text-muted">No bills of materials yet</p>
-            <p className="text-xs text-muted mt-1 mb-4">Save a reusable component recipe for a finished product</p>
-            <Button color={COLOR} size="sm" onClick={openAdd}><Plus size={13} /> New BOM</Button>
+            <p className="text-sm font-semibold text-muted">No {T.lower("bom", true)} yet</p>
+            <p className="text-xs text-muted mt-1 mb-4">Save what {T.a("finished_product")} is made of, to reuse for every production order</p>
+            <Button color={COLOR} size="sm" onClick={openAdd}><Plus size={13} /> New {T.lower("bom")}</Button>
           </div>
         ) : (
           <TableScroll><table className="w-full min-w-[640px]">
@@ -235,8 +237,8 @@ export default function BomPage() {
                   <input type="checkbox" checked={bulk.allSelected} ref={(el) => { if (el) el.indeterminate = bulk.someSelected; }} onChange={bulk.toggleAll} className="w-4 h-4 rounded" disabled={boms.length === 0} />
                 </th>
                 <th className="px-4 py-3 text-[11px] font-semibold text-muted uppercase tracking-wide">Name</th>
-                <th className="px-4 py-3 text-[11px] font-semibold text-muted uppercase tracking-wide">Finished Product</th>
-                <th className="px-4 py-3 text-[11px] font-semibold text-muted uppercase tracking-wide">Components</th>
+                <th className="px-4 py-3 text-[11px] font-semibold text-muted uppercase tracking-wide">{T.word("finished_product")}</th>
+                <th className="px-4 py-3 text-[11px] font-semibold text-muted uppercase tracking-wide">{T.word("components", true)}</th>
                 <th className="px-4 py-3 text-[11px] font-semibold text-muted uppercase tracking-wide">Status</th>
                 <th className="px-4 py-3" />
               </tr>
@@ -301,21 +303,21 @@ export default function BomPage() {
       </div>
 
       <Drawer open={showForm} onClose={closeForm} side="center" size="wide"
-        title={editing ? "Edit BOM" : "New BOM"}
-        description="A reusable component recipe for a finished product"
+        title={editing ? `Edit ${T.lower("bom")}` : `New ${T.lower("bom")}`}
+        description={`What ${T.a("finished_product")} is made of, reused for every production order`}
        >
         <form onSubmit={handleSubmit} className="p-5 space-y-4">
           <Field label="Name" required>
-            <Input value={form.name} onChange={(e) => setForm((f) => ({ ...f, name: e.target.value }))} placeholder="e.g. Standard Recipe" />
+            <Input value={form.name} onChange={(e) => setForm((f) => ({ ...f, name: e.target.value }))} placeholder={`e.g. Standard ${T.lower("bom")}`} />
           </Field>
-          <Field label="Finished Product">
+          <Field label={T.word("finished_product")}>
             <Select value={form.product_id} onChange={(e) => setForm((f) => ({ ...f, product_id: e.target.value }))}>
               <option value="">Select product...</option>
               {products.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
             </Select>
           </Field>
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-            <Field label="Recipe makes" hint="Quantities below are for this many units (1 = per unit)">
+            <Field label={`${T.word("bom")} makes`} hint="Quantities below are for this many units (1 = per unit)">
               <Input type="number" min={0} step="any" value={form.output_quantity} onChange={(e) => setForm((f) => ({ ...f, output_quantity: e.target.value }))} />
             </Field>
             <Field label="Expected yield (%)" hint="Share of the output expected to pass (optional)">
@@ -325,16 +327,16 @@ export default function BomPage() {
 
           <div>
             <div className="flex items-center justify-between mb-2">
-              <p className="text-[12px] font-semibold text-muted">Components</p>
+              <p className="text-[12px] font-semibold text-muted">{T.word("components", true)}</p>
               <button type="button" onClick={addComponent}
                 className="text-[12px] font-semibold flex items-center gap-1 hover:opacity-80 transition-opacity"
                 style={{ color: COLOR }}>
-                <Plus size={13} /> Add Component
+                <Plus size={13} /> Add {T.lower("components")}
               </button>
             </div>
             {form.components.length === 0 ? (
               <p className="text-[12px] text-muted bg-surface border border-dashed border-border rounded-lg px-3 py-2.5">
-                No components yet.
+                No {T.lower("components", true)} yet.
               </p>
             ) : (
               <div className="space-y-2">
@@ -343,9 +345,9 @@ export default function BomPage() {
                   return (
                   <div key={c.id} className="space-y-2 rounded-lg border border-border p-2">
                     <div className="flex flex-wrap items-center gap-2">
-                      <Select value={c.product_id} aria-label="Component"
+                      <Select value={c.product_id} aria-label={T.word("components")}
                         onChange={(e) => setComponent(i, { product_id: e.target.value, packaging_id: "" })} className="min-w-48 flex-1">
-                        <option value="">Select component...</option>
+                        <option value="">Select {T.lower("components")}...</option>
                         {products.map((p) => <option key={p.id} value={p.id}>{p.name} ({p.stock} in stock)</option>)}
                       </Select>
                       <Input type="number" min={0} step="any" value={c.quantity_required} aria-label="Quantity"
@@ -403,7 +405,7 @@ export default function BomPage() {
                 </div>
               ))}
               <div className="flex items-center justify-between pt-2">
-                <p className="text-[12px] font-semibold text-muted">By-products and co-products (per recipe output)</p>
+                <p className="text-[12px] font-semibold text-muted">By-products and co-products (per {T.lower("bom")} output)</p>
                 <button type="button" className="text-[12px] font-semibold text-accent"
                   onClick={() => setForm((f) => ({ ...f, outputs: [...f.outputs, { id: crypto.randomUUID(), product_id: "", kind: "by_product", quantity: "1", cost_share_percent: "" }] }))}>
                   <Plus size={13} className="inline" /> Add output
@@ -443,7 +445,7 @@ export default function BomPage() {
           )}
 
           <FormFooter
-            submitLabel={editing ? "Save Changes" : "Create BOM"} busy={saving} busyLabel="Saving…"
+            submitLabel={editing ? "Save Changes" : `Create ${T.lower("bom")}`} busy={saving} busyLabel="Saving…"
             onCancel={closeForm}
             disabled={saving || !form.name.trim()}
             color={COLOR}

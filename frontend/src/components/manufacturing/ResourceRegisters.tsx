@@ -21,6 +21,7 @@ import { Field, Input, Select, Textarea, FormFooter } from "@/components/ui/Form
 import { Button } from "@/components/ui/Button";
 import { useConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { TableState } from "@/components/ui/TableState";
+import { useMfgTerms } from "@/lib/manufacturing/terms";
 
 const SOURCE_TYPES: [string, string][] = [["utility", "Utility (grid, mains)"], ["own_source", "Own source (well, generator…)"], ["supplier", "Supplier"], ["delivery", "Delivery (tanker, truck)"], ["other", "Other"]];
 const BALANCE_CATEGORIES = ["production", "cleaning", "staff_use", "process_reject", "measured_loss", "closing_stock"];
@@ -86,6 +87,8 @@ const EMPTY_SOURCE: SourceForm = {
 };
 
 function SourcesTab() {
+  const T = useMfgTerms();
+  const waterFirst = T.field("water_source") === "show";
   const { brandColor } = useAppConfig();
   const COLOR = brandColor;
   const q = useSupplySources(1, 500);
@@ -101,7 +104,7 @@ function SourcesTab() {
   const saving = create.isPending || update.isPending;
 
   const rows = q.data?.items ?? [];
-  const openAdd = () => { setEditing(null); setForm({ ...EMPTY_SOURCE }); setFormErr(null); setShow(true); };
+  const openAdd = () => { setEditing(null); setForm({ ...EMPTY_SOURCE, resource: waterFirst ? "water" : "electricity" }); setFormErr(null); setShow(true); };
   const openEdit = (s: ApiSupplySource) => {
     setEditing(s);
     setForm({
@@ -169,7 +172,7 @@ function SourcesTab() {
       </div></div>
       <Drawer open={show} onClose={() => setShow(false)} title={editing ? "Edit Source" : "New Source"} side="center" size="wide">
         <form onSubmit={submit} className="space-y-4 p-4 sm:p-6">
-          <Field label="Name" required><Input value={form.name} onChange={(e) => setForm((f) => ({ ...f, name: e.target.value }))} placeholder="e.g. Mains water, Grid power, Flour supplier" /></Field>
+          <Field label="Name" required><Input value={form.name} onChange={(e) => setForm((f) => ({ ...f, name: e.target.value }))} placeholder={waterFirst ? "e.g. Mains water, borehole" : "e.g. Grid power, main supplier"} /></Field>
           <div className="grid gap-3 sm:grid-cols-2">
             <Field label="Resource" required><Select value={form.resource} disabled={!!editing} onChange={(e) => setForm((f) => ({ ...f, resource: e.target.value }))}>{RESOURCES.map((r) => <option key={r} value={r}>{resLabel(r)}</option>)}</Select></Field>
             <Field label="Source type"><Select value={form.source_type} onChange={(e) => setForm((f) => ({ ...f, source_type: e.target.value }))}>{SOURCE_TYPES.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</Select></Field>
@@ -540,11 +543,12 @@ type BalanceForm = { period_date: string; category: string; quantity_base: strin
 const EMPTY_BALANCE: BalanceForm = { period_date: "", category: "production", quantity_base: "", source_id: "", notes: "" };
 
 function BalanceTab() {
+  const T = useMfgTerms();
   const { brandColor } = useAppConfig();
   const COLOR = brandColor;
   const [start, setStart] = useState(monthStart());
   const [end, setEnd] = useState(today());
-  const [resource, setResource] = useState("water");
+  const [resource, setResource] = useState(T.field("water_source") === "show" ? "water" : "electricity");
   const unit = BASE_UNIT[resource] ?? "unit";
   const [show, setShow] = useState(false);
   const [form, setForm] = useState<BalanceForm>(EMPTY_BALANCE);

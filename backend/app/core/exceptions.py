@@ -73,7 +73,9 @@ async def app_error_handler(request: Request, exc: AppError) -> JSONResponse:
             "method": request.method,
         }},
     )
-    return error_response(message=exc.detail, status_code=exc.status_code, errors=getattr(exc, "errors", None))
+    rewrite = getattr(request.state, "rewrite_message", None)  # a module's own words (e.g. manufacturing's industry words), set by its routes
+    detail = rewrite(exc.detail) if callable(rewrite) and isinstance(exc.detail, str) else exc.detail
+    return error_response(message=detail, status_code=exc.status_code, errors=getattr(exc, "errors", None))
 
 
 async def unhandled_exception_handler(request: Request, exc: Exception) -> JSONResponse:

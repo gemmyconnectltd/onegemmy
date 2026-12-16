@@ -58,7 +58,7 @@ export default function ManufacturingSettingsPage() {
       {!data.can_change && <p className="text-sm text-muted">Only an owner or administrator can change these settings.</p>}
 
       <section className="rounded-xl border border-border bg-card p-4 sm:p-5">
-        <Field label="Industry" hint="Describes your production for reports; it doesn't switch anything on.">
+        <Field label="Industry" hint="Changes the words and the product fields shown on manufacturing screens (for example Recipe or Parts list) and the suggested quality checks. It never changes your data, switches anything on or off, or changes permissions or accounting.">
           <Select value={data.settings.industry} disabled={!data.can_change || update.isPending}
             onChange={(e) => save({ industry: e.target.value }, "Industry saved")}>
             {data.industries.map((i) => <option key={i} value={i}>{INDUSTRY_LABEL[i] ?? i}</option>)}

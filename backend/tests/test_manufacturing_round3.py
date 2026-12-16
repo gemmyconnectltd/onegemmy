@@ -119,7 +119,7 @@ async def test_wip_and_the_added_reports(db, monkeypatch):
         async with AsyncClient(transport=ASGITransport(app=app, raise_app_exceptions=False), base_url="http://t",
                                headers={"Authorization": f"Bearer {token}", "X-Branch-Id": str(w.main.id)}) as c:
             csv = await c.get("/api/v1/tenants/manufacturing/reports/issuance?format=csv")
-            assert csv.status_code == 200 and csv.headers["content-type"].startswith("text/csv") and "order_number" in csv.text
+            assert csv.status_code == 200 and csv.headers["content-type"].startswith("text/csv") and "Order number" in csv.text.splitlines()[0]
             board = (await c.get("/api/v1/tenants/manufacturing/dashboard")).json()["data"]
             assert "alerts" in board and "trends" in board and board["pending_inspections"] == 0
     finally:
