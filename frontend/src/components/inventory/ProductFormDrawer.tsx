@@ -7,7 +7,8 @@ import { Drawer } from "@/components/ui/Drawer";
 import { Field, Input, Select, FormFooter } from "@/components/ui/Form";
 import { CsvImportDrawer, type ImportOutcome, type ImportRowMeta } from "@/components/ui/CsvImportDrawer";
 import { checkProductRow } from "@/lib/importValues";
-import { useCategories, useBrands, useUnits, useProductVatSummary, useBranchPricingStatus, useProductBranches, useUpdateProductBranches } from "@/lib/api/hooks";
+import { useCategories, useBrands, useUnits, useProductVatSummary, useBranchPricingStatus, useProductBranches, useUpdateProductBranches, useSavePrices } from "@/lib/api/hooks";
+import type { PriceChangeInput } from "@/lib/api/prices";
 import { Toggle } from "@/components/ui/Toggle";
 import { PRODUCT_VAT_OPTIONS, type ProductVatTreatment, type ApiBranchSetting, type BranchSettingInput } from "@/lib/api/inventory";
 import { resolveUploadUrl } from "@/lib/api/client";
@@ -243,7 +244,16 @@ function SingleForm({ initial, onClose, onSubmit, color, stockNote, minStockLabe
   });
   const branchPricesValid = branchChanges.every((c) => (c.price == null || c.price > 0) && (c.wholesale_price == null || c.wholesale_price > 0));
   const setBranch = (r: ApiBranchSetting, patch: Partial<BranchDraft>) => setBranchDraft((all) => ({ ...all, [r.branch_id]: { ...(all[r.branch_id] ?? branchFromRow(r)), ...patch } }));
-  const valid = validBase && (!perWarehouse || countsValid) && branchPricesValid;
+  // Editing: every price (base unit and packages, retail and wholesale, default and per branch) is in one grid, saved with
+  // Save Changes; the separate price boxes are for a new product only.
+  const editing = !!productId;
+  const savePrices = useSavePrices();
+  const [priceChanges, setPriceChanges] = useState<PriceChangeInput[]>([]);
+  const [priceProblem, setPriceProblem] = useState<string | null>(null);
+  // Stock, once: a product with no stock anywhere yet gets its opening stock (counted in any unit); one that has stock gets its
+  // warehouse counts (each change an adjustment). Never both.
+  const noStockYet = perWarehouse && !stockQ.loading && stockQ.places.every((p) => (p.onHand ?? 0) === 0);
+  const valid = validBase && (!perWarehouse || countsValid) && branchPricesValid && !priceProblem;
 
   const { data: categoriesData } = useCategories();
   const { data: brandsData } = useBrands();
@@ -279,6 +289,8 @@ function SingleForm({ initial, onClose, onSubmit, color, stockNote, minStockLabe
       }, imageFile ?? undefined);
       // The product is saved first, so a new default price is in place before the branches are compared with it.
       if (productId && branchChanges.length) await saveBranches.mutateAsync({ id: productId, branches: branchChanges });
+      // Prices last, so they are what stays.
+      if (productId && priceChanges.length) await savePrices.mutateAsync(priceChanges);
       onClose();
     } catch (err: unknown) {
       console.error("ProductFormDrawer error:", err);
@@ -435,15 +447,15 @@ function SingleForm({ initial, onClose, onSubmit, color, stockNote, minStockLabe
             ? <>More packages (e.g. Carton and Pack), their barcodes and retail prices: <Link href={`/inventory/packaging?product=${productId}`} className="font-medium text-accent hover:underline">Manage packaging</Link>.</>
             : "After saving, add more packages, their barcodes and retail prices in Packaging & Units."}</p>
         </fieldset>
-        <div className={`grid grid-cols-1 gap-3 ${askCost ? "sm:grid-cols-2" : ""}`}>
+        <div className={`grid grid-cols-1 gap-3 ${askCost && !editing ? "sm:grid-cols-2" : ""}`}>
           {askCost && <Field label={baseName ? `Cost per ${baseName}` : "Purchase price"} required hint={packSize > 1 ? `One ${packName} costs ${packSize.toLocaleString()} × this` : undefined}>
             <Input type="number" min="0" value={form.cost} onChange={(e) => set("cost", e.target.value)} placeholder="0" className="font-mono" />
           </Field>}
-          <Field label={baseName ? `Retail price per ${baseName}` : "Selling price"} required>
+          {!editing && <Field label={baseName ? `Retail price per ${baseName}` : "Selling price"} required>
             <Input type="number" min="0" value={form.price} onChange={(e) => set("price", e.target.value)} placeholder="0" className="font-mono" />
-          </Field>
+          </Field>}
         </div>
-        {wholesaleOn && <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+        {wholesaleOn && !editing && <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <Field label={packSize > 1 ? `Wholesale price per ${packName}` : "Wholesale price"} hint={byBranch ? "Default for branches without their own. Set per branch below" : "Leave empty if it isn't sold at wholesale"}>
             <Input type="number" min="0" value={form.wholesalePrice} onChange={(e) => set("wholesalePrice", e.target.value)} placeholder="Not sold at wholesale" className="font-mono" />
           </Field>
@@ -453,17 +465,15 @@ function SingleForm({ initial, onClose, onSubmit, color, stockNote, minStockLabe
         </div>}
         {byBranch && (
           <fieldset className="space-y-2">
-            <legend className="text-sm font-medium text-foreground">Prices by branch</legend>
-            <p className="text-xs text-muted">{wholesaleOn ? <>Retail and wholesale price for each branch. Empty = the price above; with no wholesale price anywhere, that branch doesn&apos;t sell it at wholesale.</> : "Leave a price empty and that branch sells at the price above."}</p>
+            <legend className="text-sm font-medium text-foreground">Sold in these branches</legend>
+            <p className="text-xs text-muted">Switch a branch off to stop selling this product there. Branch prices are in Prices below.</p>
             {branchesQ.isLoading ? <p className="text-sm text-muted">Loading branches…</p>
               : branchesQ.error ? <p role="alert" className="text-sm text-red-600">The branch prices could not be loaded.</p>
               : <div className="divide-y divide-border rounded-lg border border-border">{branchRows.map((r) => {
                   const d = branchDraft[r.branch_id] ?? branchFromRow(r);
                   return (
-                    <div key={r.branch_id} className={`grid items-center gap-2 px-3 py-2 ${wholesaleOn ? "grid-cols-2 sm:grid-cols-[minmax(0,1fr)_8rem_8rem_auto]" : "grid-cols-2 sm:grid-cols-[minmax(0,1fr)_8rem_auto]"}`}>
-                      <p className="col-span-2 truncate text-sm font-medium text-foreground sm:col-span-1">{r.branch_name}{r.is_main && <span className="ml-1.5 text-xs font-normal text-muted">Main</span>}</p>
-                      <Input type="number" min="0" aria-label={`Retail price in ${r.branch_name}`} value={d.price} onChange={(e) => setBranch(r, { price: e.target.value })} placeholder={form.price || "Default"} disabled={!r.editable} className="font-mono" />
-                      {wholesaleOn && <Input type="number" min="0" aria-label={`Wholesale price in ${r.branch_name}`} value={d.wholesale} onChange={(e) => setBranch(r, { wholesale: e.target.value })} placeholder={form.wholesalePrice || "Wholesale"} disabled={!r.editable} className="font-mono" />}
+                    <div key={r.branch_id} className="flex items-center justify-between gap-2 px-3 py-2">
+                      <p className="min-w-0 truncate text-sm font-medium text-foreground">{r.branch_name}{r.is_main && <span className="ml-1.5 text-xs font-normal text-muted">Main</span>}</p>
                       <label className="flex items-center gap-2 text-xs text-muted">
                         <Toggle checked={d.is_available} onChange={(on) => setBranch(r, { is_available: on })} disabled={!r.editable} size="sm" label={`Sold in ${r.branch_name}`} />Sold
                       </label>
@@ -475,18 +485,18 @@ function SingleForm({ initial, onClose, onSubmit, color, stockNote, minStockLabe
         )}
         {productId && (
           <fieldset className="space-y-2">
-            <legend className="text-sm font-medium text-foreground">Prices by package and branch</legend>
-            <BranchPriceGrid productId={productId} />
+            <legend className="text-sm font-medium text-foreground">Prices</legend>
+            <BranchPriceGrid productId={productId} onPending={(changes, problem) => { setPriceChanges(changes); setPriceProblem(problem); }} />
           </fieldset>
         )}
-        {productId && !isMaker && (
+        {productId && !isMaker && noStockYet && (
           <fieldset className="space-y-2">
             <legend className="text-sm font-medium text-foreground">Opening stock per branch</legend>
             <p className="text-xs text-muted">Count it in any unit: 3 Carton is kept as its base units, in that branch only.</p>
             <OpeningStockPanel productId={productId} />
           </fieldset>
         )}
-        {perWarehouse && (
+        {perWarehouse && !noStockYet && (
           <fieldset className="space-y-2">
             <legend className="text-sm font-medium text-foreground">Stock</legend>
             {stockQ.loading ? <p className="text-sm text-muted">Loading this product&apos;s stock…</p>

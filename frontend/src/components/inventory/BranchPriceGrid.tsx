@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/Button";
 import { Input } from "@/components/ui/Form";
 import { TableScroll } from "@/components/ui/TableScroll";
@@ -16,26 +16,43 @@ const SOURCE: Record<string, string> = { branch: "Branch price", default: "Defau
 
 /** One product's selling prices: rows are its base unit and each package, columns the business default and each branch.
  *  An empty branch cell follows the default; an empty package cell is its base units × size. Saved together (all or nothing);
- *  cells this person may not change are read-only. */
-export function BranchPriceGrid({ productId }: { productId: string }) {
+ *  cells this person may not change are read-only. At wholesale, each default price has its minimum under it.
+ *
+ *  `onPending` (inside the product form): no Save button here; the changes, or what's wrong with them, go to the form, which saves
+ *  them with its own Save Changes, so a product has one place for its prices and one button. */
+export function BranchPriceGrid({ productId, onPending }: { productId: string; onPending?: (changes: PriceChangeInput[], problem: string | null) => void }) {
   const wholesaleOn = useWholesaleEnabled();
   const q = useProductPrices(productId);
   const save = useSavePrices();
   const [mode, setMode] = useState<Mode>("retail");
-  const [edits, setEdits] = useState<Record<string, { change: Omit<PriceChangeInput, "amount">; value: string }>>({});
+  const [edits, setEdits] = useState<Record<string, { change: Omit<PriceChangeInput, "amount">; value: string; min?: string }>>({});
   const [problem, setProblem] = useState<string | null>(null);
   const data = q.data;
+  // What the edits come to: the changes to save, or why they can't be saved.
+  const collect = (): { body: PriceChangeInput[]; problem: string | null } => {
+    const body: PriceChangeInput[] = [];
+    for (const { change, value, min } of Object.values(edits)) {
+      const amount = value.trim() === "" ? null : Number(value);
+      if (amount != null && !(amount > 0)) return { body: [], problem: "A price must be more than zero, or empty to follow the default." };
+      const minimum = min === undefined ? change.wholesale_min_qty ?? null : min.trim() === "" ? null : Number(min);
+      if (minimum != null && !(minimum > 0)) return { body: [], problem: "A wholesale minimum must be more than zero, or empty for no minimum." };
+      body.push({ ...change, amount, ...(change.mode === "wholesale" ? { wholesale_min_qty: minimum } : {}) });
+    }
+    return { body, problem: null };
+  };
+  useEffect(() => {
+    if (!onPending) return;
+    const { body, problem } = collect();
+    onPending(body, problem);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [edits]);
   if (q.isLoading || q.error || !data) return <TableState loading={q.isLoading} error={q.error} onRetry={() => void q.refetch()} />;
   const pending = Object.values(edits);
 
   const submit = async () => {
     setProblem(null);
-    const body: PriceChangeInput[] = [];
-    for (const { change, value } of pending) {
-      const amount = value.trim() === "" ? null : Number(value);
-      if (amount != null && !(amount > 0)) return setProblem("A price must be more than zero, or empty to follow the default.");
-      body.push({ ...change, amount });
-    }
+    const { body, problem: wrong } = collect();
+    if (wrong) return setProblem(wrong);
     try {
       const done = await save.mutateAsync(body);
       setEdits({});
@@ -72,12 +89,19 @@ export function BranchPriceGrid({ productId }: { productId: string }) {
                 const cell = line.cells[column][mode];
                 const k = `${line.packaging_id ?? "unit"}:${column}:${mode}`;
                 const value = edits[k]?.value ?? (cell.own == null ? "" : String(cell.own));
+                const change = { product_id: productId, packaging_id: line.packaging_id, branch_id: c.id, mode, wholesale_min_qty: mode === "wholesale" ? cell.min : null };
+                const showMin = mode === "wholesale" && c.id == null;  // the minimum belongs to the default wholesale price
+                const minValue = edits[k]?.min ?? (cell.min == null ? "" : String(cell.min));
                 return <td key={column}>
                   <Input aria-label={`${line.unit_name} ${mode} price, ${c.name}`} inputMode="decimal" disabled={!c.editable}
                     className={cn("h-8 w-28 text-right tabular-nums", edits[k] && "border-accent")} placeholder={cell.amount == null ? "—" : String(cell.amount)} value={value}
-                    onChange={(e) => { setProblem(null); setEdits((all) => ({ ...all, [k]: { value: e.target.value.replace(/[^\d.]/g, ""),
-                      change: { product_id: productId, packaging_id: line.packaging_id, branch_id: c.id, mode, wholesale_min_qty: mode === "wholesale" ? cell.min : null } } })); }} />
+                    onChange={(e) => { setProblem(null); setEdits((all) => ({ ...all, [k]: { ...all[k], value: e.target.value.replace(/[^\d.]/g, ""), change } })); }} />
                   {cell.own == null && cell.source && <span className="mt-0.5 block text-[11px] text-muted">{SOURCE[cell.source]}</span>}
+                  {showMin && <label className="mt-1 flex items-center gap-1 text-[11px] text-muted">From
+                    <Input aria-label={`${line.unit_name} wholesale minimum`} inputMode="decimal" disabled={!c.editable} placeholder="Any"
+                      className={cn("h-7 w-16 text-right tabular-nums", edits[k]?.min !== undefined && "border-accent")} value={minValue}
+                      onChange={(e) => { setProblem(null); setEdits((all) => ({ ...all, [k]: { value: all[k]?.value ?? (cell.own == null ? "" : String(cell.own)),
+                        change, min: e.target.value.replace(/[^\d.]/g, "") } })); }} />{line.unit_name}</label>}
                 </td>;
               })}
             </tr>
@@ -85,10 +109,10 @@ export function BranchPriceGrid({ productId }: { productId: string }) {
         </table>
       </TableScroll>
       {problem && <p role="alert" className="text-sm text-red-700">{problem}</p>}
-      <div className="flex justify-end gap-2">
+      {!onPending && <div className="flex justify-end gap-2">
         {pending.length > 0 && <Button variant="ghost" onClick={() => setEdits({})}>Discard</Button>}
         <Button onClick={() => void submit()} disabled={!pending.length} loading={save.isPending}>Save prices{pending.length ? ` (${pending.length})` : ""}</Button>
-      </div>
+      </div>}
     </div>
   );
 }
