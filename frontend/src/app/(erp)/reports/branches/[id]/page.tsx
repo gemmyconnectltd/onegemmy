@@ -19,7 +19,7 @@ import { PageLoader } from "@/components/ui/PageLoader";
 import { StatCard } from "@/components/ui/StatCard";
 import { TableWrap } from "@/components/ui/Table";
 import { Toggle } from "@/components/ui/Toggle";
-import { dailyMetrics, dailyReportsApi, type DailyMetric, type DailyReport } from "@/lib/api/dailyReports";
+import { dailyBalances, dailyMetrics, dailyReportsApi, type DailyMetric, type DailyReport } from "@/lib/api/dailyReports";
 import { useBranchProfit, useDailyBranchReport, useMyBranch } from "@/lib/api/hooks";
 import { useAuth } from "@/lib/auth";
 import { formatMoney } from "@/lib/money";
@@ -34,6 +34,7 @@ const COLUMNS: { key: DailyMetric; label: string; hint: string }[] = [
   { key: "customer_credit", label: "Credit sales", hint: "Sales not paid at the till (new accounts receivable)" },
   { key: "expenses", label: "Operating expenses", hint: "Approved expenses" },
   { key: "deposits", label: "Bank deposits", hint: "Cash banked: moved from cash to bank or mobile money" },
+  { key: "undeposited", label: "Undeposited funds", hint: "Cash collected and not yet deposited, at the end of the day (as in Cash management)" },
   { key: "stock_value", label: "Closing inventory", hint: "Inventory at the end of the day, at cost" },
 ];
 const PAGE_SIZE = 31;
@@ -53,7 +54,7 @@ function Group({ title, children, wide }: { title: string; children: React.React
 }
 
 function DayTable({ data, money, quietHidden }: { data: DailyReport; money: (v: string | number) => string; quietHidden: boolean }) {
-  const quiet = (row: DailyReport["items"][number]) => dailyMetrics.filter((m) => m !== "stock_value").every((m) => !Number(row[m]));
+  const quiet = (row: DailyReport["items"][number]) => dailyMetrics.filter((m) => !dailyBalances.includes(m)).every((m) => !Number(row[m]));
   const rows = quietHidden ? data.items.filter((r) => !quiet(r)) : data.items;
   return (
     <TableWrap>
@@ -72,7 +73,7 @@ function DayTable({ data, money, quietHidden }: { data: DailyReport; money: (v: 
                 <td className="px-3 py-2.5"><span className="font-semibold text-foreground">{d.toLocaleDateString(undefined, { day: "numeric", month: "short" })}</span> <span className="text-[11px] text-muted">{d.toLocaleDateString(undefined, { weekday: "short" })}</span></td>
                 {COLUMNS.map((c) => {
                   const v = Number(row[c.key]);
-                  const tone = c.key === "sales" ? "font-semibold text-foreground" : c.key === "customer_credit" && v > 0 ? "text-amber-700 dark:text-amber-400" : c.key === "expenses" && v > 0 ? "text-red-600 dark:text-red-400" : c.key === "stock_value" ? "text-muted" : "";
+                  const tone = c.key === "sales" ? "font-semibold text-foreground" : c.key === "customer_credit" && v > 0 ? "text-amber-700 dark:text-amber-400" : c.key === "expenses" && v > 0 ? "text-red-600 dark:text-red-400" : c.key === "undeposited" && v > 0 ? "text-amber-700 dark:text-amber-400" : c.key === "stock_value" ? "text-muted" : "";
                   return <td key={c.key} className={`px-3 py-2.5 text-right tabular-nums ${tone}`}>{v || c.key === "stock_value" ? money(v) : <span className="text-muted/60">—</span>}</td>;
                 })}
               </tr>
@@ -204,6 +205,8 @@ export default function ReportBranchPage({ params }: { params: Promise<{ id: str
               <StatCard label="Operating expenses" icon={Receipt} color="#dc2626" loading={loading} value={t ? money(t.expenses) : "—"} hint="Approved" />
               <StatCard label="Credit sales" icon={HandCoins} color="#d97706" loading={loading} value={t ? money(t.customer_credit) : "—"} hint="New accounts receivable" />
               <StatCard label="Bank deposits" icon={ArrowRightLeft} color="#0f766e" loading={loading} value={t ? money(t.deposits) : "—"} hint="Cash banked" />
+              <StatCard label="Undeposited funds" icon={Wallet} color="#b45309" loading={loading} value={t ? money(t.undeposited) : "—"} hint={range.from === range.to ? "Not yet deposited, end of day" : "Not yet deposited, end of period"}
+                tone={t && Number(t.undeposited) > 0 ? "warning" : "default"} />
               <StatCard label="Closing inventory" icon={Boxes} color="#7c3aed" loading={loading} value={t ? money(t.stock_value) : "—"} hint={range.from === range.to ? "End of day, at cost" : "End of period, at cost"} />
             </Group>
           </div>

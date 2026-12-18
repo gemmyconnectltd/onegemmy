@@ -132,6 +132,42 @@ class DailyRepository:
                 out[(day, branch_id)] = amount
         return out, "ledger"
 
+    async def undeposited(self, tenant_id: uuid.UUID, branches: list[uuid.UUID] | None, timezone: str, days: list[date]
+                          ) -> dict[tuple[date, uuid.UUID | None], Decimal]:
+        """Undeposited funds at the close of each day, per branch: cash collected (Cash management's collections, from its
+        tracking start) up to that day, less what confirmed deposits dated up to that day banked of it. The same subledger
+        and rules as Cash management, so the last day agrees with its Undeposited cash. Read only: no policy yet, nothing tracked."""
+        from app.modules.accounting.models.cash_control import CashDeposit, CashDepositAllocation, CashPolicy
+        tracking = (await self.db.execute(select(CashPolicy.tracking_from).where(CashPolicy.tenant_id == tenant_id))).scalar_one_or_none()
+        if tracking is None or not days:
+            return {}
+        last = max(days)
+        day = func.date(func.timezone(timezone, OrderPayment.paid_at))
+        collected = case((OrderPayment.status == "Reversed", 0), else_=func.coalesce(OrderPayment.base_amount, OrderPayment.amount))
+        scope = [OrderPayment.tenant_id == tenant_id, func.lower(OrderPayment.payment_method) == "cash", day >= tracking]
+        if branches is not None:
+            scope.append(OrderPayment.branch_id.in_(branches))
+        cash_in = (await self.db.execute(select(OrderPayment.branch_id, day, func.sum(collected)).where(*scope, day <= last)
+                                         .group_by(OrderPayment.branch_id, day))).all()
+        banked = (await self.db.execute(
+            select(OrderPayment.branch_id, CashDeposit.deposit_date, func.sum(CashDepositAllocation.amount))
+            .select_from(CashDepositAllocation).join(CashDeposit, CashDeposit.id == CashDepositAllocation.deposit_id)
+            .join(OrderPayment, OrderPayment.id == CashDepositAllocation.payment_id)
+            .where(CashDepositAllocation.tenant_id == tenant_id, CashDeposit.status == "confirmed", CashDeposit.deposit_date <= last, *scope)
+            .group_by(OrderPayment.branch_id, CashDeposit.deposit_date))).all()
+        moves: list[tuple[date, uuid.UUID | None, Decimal]] = [(d, b, Decimal(a or 0)) for b, d, a in cash_in]
+        moves += [(d, b, -Decimal(a or 0)) for b, d, a in banked]
+        moves.sort(key=lambda m: m[0])
+        running: dict[uuid.UUID | None, Decimal] = {}
+        out, i = {}, 0
+        for current in sorted(days):
+            while i < len(moves) and moves[i][0] <= current:
+                running[moves[i][1]] = running.get(moves[i][1], Decimal(0)) + moves[i][2]
+                i += 1
+            for branch_id, amount in running.items():
+                out[(current, branch_id)] = amount
+        return out
+
     async def product_counts(self, tenant_id: uuid.UUID, branches: list[uuid.UUID] | None, end: datetime,
                              main_branch_id: uuid.UUID | None, source: str) -> dict[str, int]:
         """How many active products the branches in scope held at the close of the period: all of them, in stock (above zero),

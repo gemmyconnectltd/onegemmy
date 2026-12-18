@@ -8,7 +8,7 @@ import { formatMoney } from "@/lib/money";
 
 /**
  * The owner's daily sheet: one line per branch (and per day when a range is shown) with stock value, sales, other income,
- * debt, expense, deposit, Bank and MoMo (customer payments for sales only), plus a totals line. Like every report table, all columns stay available in the
+ * debt, expense, deposit, undeposited funds (end of day), Bank and MoMo (customer payments for sales only), plus a totals line. Like every report table, all columns stay available in the
  * shared scrolling table boundary on phones.
  */
 export function DailySheet({ data, showDate, stockNote }: { data: DailyReport; showDate?: boolean; stockNote?: string }) {
@@ -17,12 +17,12 @@ export function DailySheet({ data, showDate, stockNote }: { data: DailyReport; s
   const columns = dailyMetrics.length + (showDate ? 2 : 1);
   return (
     <TableWrap>
-      <table className="w-full min-w-[1080px] whitespace-nowrap text-left text-sm">
+      <table className="w-full min-w-[1200px] whitespace-nowrap text-left text-sm">
         <thead>
           <tr className="border-b border-border text-muted">
             {showDate && <th scope="col" className="font-semibold">Date</th>}
             <th scope="col" className="font-semibold">Branch</th>
-            {dailyMetrics.map((m) => <th key={m} scope="col" className="text-right font-semibold" title={m === "stock_value" ? stockNote : undefined}>{dailyLabels[m]}</th>)}
+            {dailyMetrics.map((m) => <th key={m} scope="col" className="text-right font-semibold" title={m === "stock_value" ? stockNote : m === "undeposited" ? "Cash collected and not yet deposited, at the end of the day (as in Cash management)" : undefined}>{dailyLabels[m]}</th>)}
           </tr>
         </thead>
         <tbody className="divide-y divide-border">
@@ -35,7 +35,7 @@ export function DailySheet({ data, showDate, stockNote }: { data: DailyReport; s
                   : row.branch}
               </td>
               {dailyMetrics.map((m) => (
-                <td key={m} className={`text-right tabular-nums ${m === "sales" ? "font-semibold" : ""} ${m === "customer_credit" && Number(row[m]) > 0 ? "text-amber-700 dark:text-amber-400" : ""}`}>{money(row[m])}</td>
+                <td key={m} className={`text-right tabular-nums ${m === "sales" ? "font-semibold" : ""} ${(m === "customer_credit" || m === "undeposited") && Number(row[m]) > 0 ? "text-amber-700 dark:text-amber-400" : ""}`}>{money(row[m])}</td>
               ))}
             </tr>
           ))}

@@ -10,7 +10,7 @@ import { Button } from "@/components/ui/Button";
 import { Field, Input, Select } from "@/components/ui/Form";
 import { PageLoader } from "@/components/ui/PageLoader";
 import { useDailyBranchReport, useMyBranches } from "@/lib/api/hooks";
-import { dailyLabels, dailyMetrics, dailyReportsApi, type DailyFilters } from "@/lib/api/dailyReports";
+import { dailyBalances, dailyLabels, dailyMetrics, dailyReportsApi, type DailyFilters } from "@/lib/api/dailyReports";
 import { formatMoney } from "@/lib/money";
 import { toISODate } from "@/lib/period";
 
@@ -62,8 +62,8 @@ export default function DailyReportsPage() {
       <p className="text-sm text-muted">{range ? `${longDate(data.from_date)} to ${longDate(data.to_date)}` : longDate(data.from_date)} · amounts in {data.currency}</p>
       {data.products && <ProductCounts products={data.products.products} inStock={data.products.in_stock} low={data.products.low} out={data.products.out}
         branchQ={branch ? `&branch=${branch}` : ""} note={range ? "At the end of the last day" : "At the end of the day"} />}
-      <div className="grid grid-cols-2 gap-3 md:grid-cols-4 xl:grid-cols-8">
-        {dailyMetrics.map((m) => <Kpi key={m} label={dailyLabels[m]} value={formatMoney(Number(data.totals[m]), data.currency)} note={m === "stock_value" ? (range ? "At the end of the last day" : "At the end of the day") : undefined} />)}
+      <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-5">
+        {dailyMetrics.map((m) => <Kpi key={m} label={dailyLabels[m]} value={formatMoney(Number(data.totals[m]), data.currency)} note={dailyBalances.includes(m) ? (range ? "At the end of the last day" : "At the end of the day") : undefined} />)}
       </div>
       <DailySheet data={data} showDate={!!range} />
       {data.total > 25 && <div className="flex items-center justify-between text-sm text-muted"><span>{data.total} lines · page {page}</span><div className="flex gap-2"><Button variant="secondary" disabled={page === 1} onClick={() => setPage(page - 1)}>Previous</Button><Button variant="secondary" disabled={page * 25 >= data.total} onClick={() => setPage(page + 1)}>Next</Button></div></div>}

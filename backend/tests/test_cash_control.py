@@ -395,3 +395,19 @@ def test_banking_own_till_cash_opens_only_the_undeposited_funds_endpoints():
     assert access.decide("accounting", "POST", "/accounting/transactions", cashier)[0] is False
     assert access.decide_read("accounting", "/accounting/cash-control/collections", cashier)[0] is True
 
+
+
+@pytest.mark.db
+async def test_daily_report_shows_undeposited_funds_per_branch_matching_cash_management(db, shop):
+    from app.modules.reporting.service.daily import daily_report
+    tenant, kigali, musanze, p, a = shop
+    sale = await sell(db, tenant, kigali, p["cashier"], 8000)
+    await sell(db, tenant, musanze, p["other"], 2000)
+    await cc.create_deposit(db, p["cashier"], deposit([sale], 5000, a["1010"], held(p["manager"])))
+    report = await daily_report(db, p["owner"], TODAY, TODAY, None)
+    held_by_branch = {row["branch_id"]: row["undeposited"] for row in report["items"]}
+    assert held_by_branch[kigali.id] == 3000 and held_by_branch[musanze.id] == 2000
+    assert report["totals"]["undeposited"] == 5000 == await cc._outstanding(db, p["owner"], None)
+    assert report["metrics"].index("undeposited") == report["metrics"].index("deposits") + 1
+    # Yesterday nothing had been collected yet.
+    assert (await daily_report(db, p["owner"], TODAY - timedelta(days=1), TODAY - timedelta(days=1), None))["totals"]["undeposited"] == 0

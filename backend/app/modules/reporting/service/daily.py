@@ -17,6 +17,7 @@ DEFINITIONS = {
     "customer_credit": "Debt is new credit given on that day (sales not paid at the till), not the customer's whole balance.",
     "expenses": "Expenses are approved expenses dated that day.",
     "deposits": "Deposit is cash moved out of a cash account into a bank or mobile-money account with Accounting → Transfer.",
+    "undeposited": "Undeposited funds is cash collected at the till and not yet deposited, at the end of the day: the same figure as Cash management, counted from the day it started tracking cash.",
     "other_income": "Other income is income recorded in Accounting that is not from sales (rent received, interest, commissions, grants), on the entry's date and branch.",
     "bank": "Bank is customer payments for sales received by bank transfer or card. Other income paid into the bank is shown under Other income, not here.",
     "momo": "MoMo is customer payments for sales received by mobile money (MTN MoMo, Airtel Money). Other income received by MoMo is shown under Other income, not here.",
@@ -81,8 +82,10 @@ async def daily_report(db: AsyncSession, user: User, start: date | None, end: da
             seen_keys.add(key)
         for row in rows:
             row["row_count"] = len(rows)
+    held = await repo.undeposited(tenant_id, allowed, tenant.timezone, days)
     for row in rows:
         row["stock_value"] = stock.get((row["day"], row["branch_id"]), Decimal(0))
+        row["undeposited"] = held.get((row["day"], row["branch_id"]), Decimal(0))
     # Names are bounded by the tenant's branch directory, rather than a lookup per row.
     ids = {row["branch_id"] for row in rows if row["branch_id"]}
     names = await branch_repo.names_for_ids(tenant_id, ids)
@@ -91,6 +94,8 @@ async def daily_report(db: AsyncSession, user: User, start: date | None, end: da
     totals = {metric: rows[0][f"total_{metric}"] if rows else Decimal(0) for metric in METRICS}
     # Stock value is a balance, not a flow: the total is the closing value on the last day, across the branches in scope.
     totals["stock_value"] = sum((v for (day, _), v in stock.items() if day == end), Decimal(0))
+    # Undeposited funds is a balance too: what is still held at the close of the last day.
+    totals["undeposited"] = sum((v for (day, _), v in held.items() if day == end), Decimal(0))
     outstanding = await repo.outstanding_debt(tenant_id, allowed)
     products = await repo.product_counts(tenant_id, allowed, window[1], main_branch_id, stock_source)
     definitions = dict(DEFINITIONS)
@@ -98,7 +103,7 @@ async def daily_report(db: AsyncSession, user: User, start: date | None, end: da
         definitions["stock_value"] += " The warehouse ledger has no movements, so current business-wide stock at cost is shown on the main branch."
     return {"outstanding_debt_now": outstanding, "products": products, "from_date": start, "to_date": end, "currency": tenant.currency,
             "timezone": tenant.timezone, "definitions": definitions, "totals": totals,
-            "metrics": ["stock_value", *METRICS],
+            "metrics": ["stock_value", *METRICS[:METRICS.index("deposits") + 1], "undeposited", *METRICS[METRICS.index("deposits") + 1:]],
             "items": rows, "total": rows[0]["row_count"] if rows else 0, "by_branch": by_branch,
             "page": page, "page_size": page_size}
 
@@ -114,12 +119,12 @@ async def daily_export_report(db: AsyncSession, user: User, start: date | None, 
         report["items"].extend(batch["items"])
         page += 1
     report["totals"] = {**{key: sum((Decimal(row[key]) for row in report["items"]), Decimal(0)) for key in METRICS},
-                        "stock_value": report["totals"]["stock_value"]}
+                        "stock_value": report["totals"]["stock_value"], "undeposited": report["totals"]["undeposited"]}
     return report
 
 
 LABELS = {"stock_value": ("Stock value", "money"), "sales": ("Sales", "money"), "other_income": ("Other income", "money"), "customer_credit": ("Debt", "money"),
-          "expenses": ("Expense", "money"), "deposits": ("Deposit", "money"), "bank": ("Bank", "money"), "momo": ("MoMo", "money")}
+          "expenses": ("Expense", "money"), "deposits": ("Deposit", "money"), "undeposited": ("Undeposited funds", "money"), "bank": ("Bank", "money"), "momo": ("MoMo", "money")}
 
 
 def export_report(report: dict, format: str, tenant=None) -> bytes:
