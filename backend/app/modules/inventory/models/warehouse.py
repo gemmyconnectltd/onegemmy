@@ -22,7 +22,7 @@ from app.modules.tenants.models.mixins import TenantScopedMixin
 
 # What a stock location is: a warehouse (bulk storage), a store (the shop floor a branch sells from) or storage (a backroom).
 LOCATION_KINDS = ("warehouse", "store", "storage")
-MOVEMENT_TYPES = ("opening", "receipt", "sale", "customer_return", "supplier_return", "transfer_out", "transfer_in", "adjustment", "count", "damage", "production")
+MOVEMENT_TYPES = ("opening", "receipt", "sale", "customer_return", "supplier_return", "transfer_out", "transfer_in", "adjustment", "count", "damage", "production", "used_at_sale")
 
 
 class Warehouse(UUIDPKMixin, TenantScopedMixin, TimestampMixin, Base):

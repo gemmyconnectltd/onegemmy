@@ -28,15 +28,33 @@ def _read(obj: ManufacturingSkuProfile) -> SkuProfileRead:
 
 
 async def _read_all(db: AsyncSession, rows) -> list[SkuProfileRead]:
-    """Profiles with their refill product's name (one query for the page)."""
+    """Profiles with their refill product's name, whether they have an approved recipe, and whether a linked refill still needs one."""
     ids = {r.refill_product_id for r in rows if r.refill_product_id}
     names = dict((await db.execute(select(Product.id, Product.name).where(Product.id.in_(ids)))).all()) if ids else {}
+    products = [r.product_id for r in rows]
+    approved = set((await db.execute(select(BillOfMaterial.product_id).where(BillOfMaterial.product_id.in_(products),
+                                                                             BillOfMaterial.status == "Approved"))).scalars().all()) if products else set()
+    linked = set((await db.execute(select(ManufacturingSkuProfile.refill_product_id).where(
+        ManufacturingSkuProfile.refill_product_id.in_(products)))).scalars().all()) if products else set()
     out = []
     for r in rows:
         data = _read(r)
         data.refill_product_name = names.get(r.refill_product_id)
+        data.has_approved_recipe = r.product_id in approved
+        data.needs_recipe = r.product_id in linked and r.product_id not in approved
         out.append(data)
     return out
+
+
+async def _validate_make_mode(db: AsyncSession, tenant_id: uuid.UUID, product_id: uuid.UUID, make_mode: str, batch_tracking: bool) -> None:
+    """Made when sold needs an approved recipe whose materials can be used at the sale, and has no batches of its own."""
+    if make_mode != "at_sale":
+        return
+    if batch_tracking:
+        raise ValidationError("A product made when sold has no stock or batches of its own: untick batch tracking")
+    from app.modules.manufacturing.service.at_sale import check_recipe
+    product = await db.get(Product, product_id)
+    await check_recipe(db, tenant_id, product_id, product.name if product else "")
 
 
 async def _product(db: AsyncSession, tenant_id: uuid.UUID, product_id: uuid.UUID) -> Product:
@@ -154,6 +172,7 @@ async def create_sku_profile(
     _validate_container(data.container_model, data.is_returnable)
     await _validate_bom(db, tenant_id, data.default_bom_id, data.product_id)
     await _validate_refill(db, tenant_id, data.refill_product_id, data.product_id)
+    await _validate_make_mode(db, tenant_id, data.product_id, data.make_mode, data.batch_tracking)
 
     first = (await db.execute(select(ManufacturingSkuProfile.id).where(ManufacturingSkuProfile.tenant_id == tenant_id).limit(1))).first() is None
     obj = ManufacturingSkuProfile(tenant_id=tenant_id, **data.model_dump())
@@ -183,6 +202,7 @@ async def update_sku_profile(
         await _validate_bom(db, tenant_id, payload["default_bom_id"], obj.product_id)
     if payload.get("refill_product_id"):
         await _validate_refill(db, tenant_id, payload["refill_product_id"], obj.product_id)
+    await _validate_make_mode(db, tenant_id, obj.product_id, payload.get("make_mode", obj.make_mode), payload.get("batch_tracking", obj.batch_tracking))
 
     for field, value in payload.items():
         setattr(obj, field, value)

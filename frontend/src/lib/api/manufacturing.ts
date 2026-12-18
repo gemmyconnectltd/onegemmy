@@ -178,7 +178,8 @@ export interface ApiMfgDashboard {
   upcoming?: { id: string; order_number: string; product_name: string | null; quantity: number; status: string; starts: string; priority: string }[];
   alerts?: { kind: string; tone: "warning" | "error" | "info"; text: string }[];
 }
-export const MFG_REPORTS = ["performance", "plan_vs_actual", "consumption", "wastage", "issuance", "quality", "rework", "wip", "costing", "labour", "machines", "losses"] as const;
+export const MFG_REPORTS = ["performance", "plan_vs_actual", "consumption", "wastage", "issuance", "quality", "rework", "wip", "costing", "labour", "machines", "losses",
+  "made_at_sale"] as const;
 export interface MfgFilters { from?: string; to?: string; product_id?: string; status?: string; work_centre_id?: string; warehouse_id?: string }
 
 export interface ApiMfgOverview extends ApiMfgDashboard {
@@ -328,6 +329,11 @@ export interface ApiSkuProfile {
   /** Sold as a refill too: the product sold into the customer's own container (the till asks which). */
   refill_product_id?: string | null;
   refill_product_name?: string | null;
+  /** "ahead": production orders and its own stock; "at_sale": made when sold, the sale uses its recipe's materials. */
+  make_mode?: "ahead" | "at_sale";
+  /** Linked as a refill but made ahead without an approved recipe. */
+  needs_recipe?: boolean;
+  has_approved_recipe?: boolean;
   notes: string | null;
   is_active: boolean;
   created_at: string | null;

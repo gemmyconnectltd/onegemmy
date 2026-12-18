@@ -17,6 +17,7 @@ const TITLES: Record<MfgReport, string> = {
   performance: "Production orders", plan_vs_actual: "Plan vs actual", consumption: "Material consumption", wastage: "Wastage",
   issuance: "Issuance & returns", quality: "Quality inspections", rework: "Rework", wip: "Work in progress",
   costing: "Production costing", labour: "Labour & overheads", machines: "Resource utilisation", losses: "Production losses",
+  made_at_sale: "Made when sold",
 };
 const HELP: Record<MfgReport, string> = {
   performance: "Every work order with its plan, output, yield and whether it ran late.",
@@ -31,8 +32,9 @@ const HELP: Record<MfgReport, string> = {
   labour: "Labour, machine and overhead costs absorbed, by rate.",
   machines: "Hours planned and worked on each work centre against what it had available.",
   losses: "Rejected output and damaged materials, valued.",
+  made_at_sale: "Products made when sold (refills): units sold, revenue without VAT, the materials' cost and the margin per unit; and the materials they used.",
 };
-const COST_REPORTS = new Set<MfgReport>(["costing", "labour", "losses", "plan_vs_actual", "wip"]);
+const COST_REPORTS = new Set<MfgReport>(["costing", "labour", "losses", "plan_vs_actual", "wip", "made_at_sale"]);
 const COLS: Record<MfgReport, Col[]> = {
   performance: [{ key: "order_number", label: "Order", kind: "code" }, { key: "product_name", label: "Product" }, { key: "status", label: "Status" },
     { key: "planned", label: "Planned", kind: "qty" }, { key: "good", label: "Good", kind: "qty" }, { key: "rejected", label: "Rejected", kind: "qty" },
@@ -67,6 +69,9 @@ const COLS: Record<MfgReport, Col[]> = {
   losses: [{ key: "order_number", label: "Order", kind: "code" }, { key: "product_name", label: "Product" }, { key: "rejected", label: "Rejected", kind: "qty" },
     { key: "rejected_value", label: "Rejected value", kind: "money" }, { key: "damaged_material_value", label: "Damaged materials", kind: "money" },
     { key: "loss_value", label: "Total loss", kind: "money" }],
+  made_at_sale: [{ key: "product_name", label: "Product" }, { key: "units_sold", label: "Sold", kind: "qty" }, { key: "revenue", label: "Revenue (excl. VAT)", kind: "money" },
+    { key: "material_cost", label: "Materials", kind: "money" }, { key: "margin", label: "Margin", kind: "money" }, { key: "margin_per_unit", label: "Margin per unit", kind: "money" },
+    { key: "margin_pct", label: "Margin %", kind: "pct" }],
 };
 const RIGHT = new Set(["money", "qty", "pct"]);
 const PRODUCT_FILTERED = new Set<MfgReport>(["performance", "plan_vs_actual", "consumption", "wastage", "costing", "losses"]);
@@ -152,9 +157,12 @@ export default function ManufacturingReportsPage() {
 
       {summary && Object.keys(summary).length > 0 && kind !== "machines" && (
         <p className="text-sm text-muted">
-          {Object.entries(summary).filter(([, v]) => v != null).map(([k, v]) =>
-            `${k.replace(/_/g, " ")}: ${/cost|value|labour|machine|overhead|issued|returned/.test(k) ? money(v as string) : k.endsWith("pct") ? `${v}%` : qty(v as number)}`).join(" · ")}
+          {Object.entries(summary).filter(([, v]) => v != null && !Array.isArray(v)).map(([k, v]) =>
+            `${k.replace(/_/g, " ")}: ${/cost|value|labour|machine|overhead|issued|returned|revenue|margin/.test(k) ? money(v as string) : k.endsWith("pct") ? `${v}%` : qty(v as number)}`).join(" · ")}
         </p>
+      )}
+      {kind === "made_at_sale" && Array.isArray(summary?.materials_used) && (summary.materials_used as { material: string; quantity: number }[]).length > 0 && (
+        <p className="text-sm text-muted">Materials used: {(summary.materials_used as { material: string; quantity: number }[]).map((m) => `${m.material} ${qty(m.quantity)}`).join(" · ")}</p>
       )}
 
       <div className="overflow-hidden rounded-xl border border-border bg-card">

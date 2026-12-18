@@ -7,6 +7,7 @@ import type { CatalogProductPrice } from "@/lib/api/discounts";
 import { ProductDiscountBadge } from "./ProductDiscountBadge";
 
 import { LOW_STOCK_THRESHOLD } from "./constants";
+import { MADE_AT_SALE_LOW, useRefillWords } from "@/lib/pos/refillWords";
 import { IconBadge, getProductIcon, productAccent } from "./icons";
 import type { Product, Variant } from "./types";
 
@@ -45,7 +46,14 @@ export function ProductCard({ product, pricing, variantPricing, inCartQty, bumpi
   const isVariantGroup = product.has_variants && (product.variants?.length ?? 0) > 0;
   const availableStock = isVariantGroup ? (product.variants ?? []).reduce((sum, variant) => sum + variant.stock, 0) : product.stock;
   const outOfStock = availableStock <= 0;
-  const lowStock = !outOfStock && availableStock <= LOW_STOCK_THRESHOLD;
+  const made = !!product.made_at_sale && !isVariantGroup;
+  const lowStock = !outOfStock && availableStock <= (made ? MADE_AT_SALE_LOW : LOW_STOCK_THRESHOLD);
+  const w = useRefillWords();
+  // A refill shows how many its materials make ("1,401 available"); when one runs short it names it ("Not enough Chlorine: 68 left").
+  const stockText = outOfStock
+    ? (made && product.limiting_material ? w("noneLeft", { m: product.limiting_material }) : made ? w("outOfStock") : "Unavailable")
+    : made ? w("available", { n: availableStock.toLocaleString() }) : `${availableStock} in stock`;
+  const shortText = made && lowStock && product.limiting_material ? w("short", { m: product.limiting_material, n: availableStock.toLocaleString() }) : null;
   const offers = isVariantGroup ? Array.from(new Map((product.variants ?? []).flatMap(variant => variantPricing?.[variant.id]?.offers ?? []).map(offer => [offer.rule_id, { ...offer, label: "VARIANT OFFER", conditional: true }])).values()) : pricing?.offers ?? [];
   const accent = productAccent(product.id);
   const disabled = outOfStock;
@@ -63,7 +71,7 @@ export function ProductCard({ product, pricing, variantPricing, inCartQty, bumpi
         <button
           type="button"
           onClick={() => (isVariantGroup ? onToggle(product.id) : onAdd(product))}
-          disabled={outOfStock}
+          aria-disabled={outOfStock}
           className="w-full flex items-center gap-3 px-3 py-2.5 text-left active:bg-surface/60 transition-colors"
         >
           {/* Small thumbnail */}
@@ -93,11 +101,12 @@ export function ProductCard({ product, pricing, variantPricing, inCartQty, bumpi
             <p className="text-[13px] font-semibold text-foreground leading-tight line-clamp-2" title={fullTitle}>{product.name}</p>
             {details && <p className="text-[11px] text-muted truncate mt-0.5">{details}</p>}
             <p className="text-[10px] text-muted truncate">
-              {isVariantGroup ? `${product.variants?.length} variants` : <>{code && <span className="font-mono">{code} · </span>}{outOfStock ? "Unavailable" : `${availableStock} in stock`}</>}
+              {isVariantGroup ? `${product.variants?.length} variants` : <>{code && <span className="font-mono">{code} · </span>}{stockText}</>}
             </p>
+            {shortText && <p className="truncate text-[10px] font-semibold text-amber-700 dark:text-amber-400">{shortText}</p>}
             <div className="flex items-center gap-2 mt-1">
               <CardPrice regular={product.price} pricing={pricing} currencySymbol={currencySymbol} fmt={fmt} />
-              {lowStock && !isVariantGroup && (
+              {lowStock && !isVariantGroup && !made && (
                 <span className="flex items-center gap-0.5 text-[10px] font-semibold text-amber-600">
                   <AlertTriangle size={9} /> {product.stock} left
                 </span>
@@ -107,7 +116,7 @@ export function ProductCard({ product, pricing, variantPricing, inCartQty, bumpi
 
           {/* Right affordance */}
           {outOfStock ? (
-            <span className="text-[9px] font-bold text-red-500 bg-red-500/10 px-2 py-1 rounded-full flex-shrink-0">Out of stock</span>
+            <span className="text-[9px] font-bold text-red-500 bg-red-500/10 px-2 py-1 rounded-full flex-shrink-0">{made ? w("outOfStock") : "Out of stock"}</span>
           ) : inCartQty > 0 ? (
             <span className="w-7 h-7 rounded-full bg-accent text-white text-[12px] font-bold flex items-center justify-center flex-shrink-0 shadow-sm">{inCartQty}</span>
           ) : (
@@ -170,7 +179,7 @@ export function ProductCard({ product, pricing, variantPricing, inCartQty, bumpi
       <button
         type="button"
         onClick={() => (isVariantGroup ? onToggle(product.id) : onAdd(product))}
-        disabled={outOfStock}
+        aria-disabled={outOfStock}
         className={`flex w-full flex-col text-left group focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent ${isVariantGroup ? "cursor-pointer" : "active:scale-[0.97] transition-transform"}`}
       >
         <div className="w-full h-16 shrink-0 relative overflow-hidden flex items-center justify-center bg-surface/30">
@@ -211,7 +220,7 @@ export function ProductCard({ product, pricing, variantPricing, inCartQty, bumpi
           {!!offers.length && <span className="absolute left-1 right-9 top-1 max-w-full"><ProductDiscountBadge offers={offers} currencySymbol={currencySymbol} fmt={fmt} /></span>}
           {outOfStock && (
             <div className="absolute inset-0 bg-background/70 backdrop-blur-[1px] flex items-center justify-center">
-              <span className="text-[10px] font-bold text-white bg-red-500/90 px-2 py-0.5 rounded-full shadow-sm">Out of stock</span>
+              <span className="text-[10px] font-bold text-white bg-red-500/90 px-2 py-0.5 rounded-full shadow-sm">{made ? w("outOfStock") : "Out of stock"}</span>
             </div>
           )}
         </div>
@@ -220,15 +229,16 @@ export function ProductCard({ product, pricing, variantPricing, inCartQty, bumpi
         <div className="flex w-full flex-1 flex-col gap-0.5 p-2">
           <p className="line-clamp-3 min-h-[2.2em] text-[12px] font-semibold leading-tight text-foreground" title={fullTitle}>{product.name}</p>
           {details && <p className="truncate text-[10px] font-medium text-muted" title={details}>{details}</p>}
+          {shortText && <p className="truncate text-[10px] font-semibold text-amber-700 dark:text-amber-400" title={shortText}>{shortText}</p>}
           <div className="flex items-center justify-between gap-1">
             {isVariantGroup ? <p className="min-h-8 text-xs text-muted">Choose a variant</p> : <CardPrice regular={product.price} pricing={pricing} currencySymbol={currencySymbol} fmt={fmt} />}
-            {lowStock && !isVariantGroup && (
+            {lowStock && !isVariantGroup && !made && (
               <span className="flex flex-shrink-0 items-center gap-0.5 rounded-md bg-amber-500/10 px-1.5 py-0.5 text-[10px] font-bold text-amber-700 dark:text-amber-400"><AlertTriangle size={9} /> {product.stock}</span>
             )}
           </div>
           <div className="flex items-center justify-between gap-1 text-[10px]">
             <span className="truncate text-muted">
-              {isVariantGroup ? <span className="inline-flex items-center gap-0.5 font-semibold text-accent">{product.variants?.length} variants <ChevronDown size={10} className={`transition-transform ${expanded ? "rotate-180" : ""}`} /></span> : <>{code ? <span className="font-mono">{code} · </span> : ""}{outOfStock ? "Unavailable" : `${availableStock} in stock`}</>}
+              {isVariantGroup ? <span className="inline-flex items-center gap-0.5 font-semibold text-accent">{product.variants?.length} variants <ChevronDown size={10} className={`transition-transform ${expanded ? "rotate-180" : ""}`} /></span> : <>{code ? <span className="font-mono">{code} · </span> : ""}{stockText}</>}
             </span>
             <span className="inline-flex shrink-0 items-center gap-0.5 font-semibold text-accent">{isVariantGroup ? "Choose" : inCartQty > 0 ? "Add more" : "Add"}<Plus size={11} /></span>
           </div>

@@ -1,4 +1,5 @@
 from app.modules.manufacturing.models.bom import BillOfMaterial, BillOfMaterialItem
+from app.modules.manufacturing.models.daily_check import DailyCheck
 from app.modules.manufacturing.models.execution import (
     BomOperation,
     BomOutput,
@@ -38,6 +39,7 @@ __all__ = [
     "BomOutput",
     "CostEntry",
     "CostRate",
+    "DailyCheck",
     "Downtime",
     "ManufacturingSkuProfile",
     "MaterialIntake",

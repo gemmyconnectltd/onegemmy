@@ -49,6 +49,10 @@ export interface ApiPackage {
 }
 
 export interface ApiProduct {
+  /** The till only (for_sale): made when sold, how many its materials make (in `stock`), the limiting material, why not sellable. */
+  made_at_sale?: boolean;
+  limiting_material?: string | null;
+  unavailable_reason?: string | null;
   id: string;
   name: string;
   sku: string | null;

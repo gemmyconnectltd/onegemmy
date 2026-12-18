@@ -21,7 +21,7 @@ import { useDebouncedValue } from "@/lib/useDebouncedValue";
 import { TableState } from "@/components/ui/TableState";
 
 const categories = [["all", "All activities"], ["movements", "Stock movements"], ["prices", "Price changes"], ["updates", "Product updates"], ["transfers", "Transfers"], ["returns", "Returns"]];
-const titles: Record<string, string> = {sale: "Sale", purchase: "Purchase order", receipt: "Stock received", transfer: "Stock transferred", customer_return: "Customer return", supplier_return: "Supplier return", product_created: "Product created", purchase_price: "Receipt price updated"};
+const titles: Record<string, string> = {sale: "Sale", used_at_sale: "Used at sale", purchase: "Purchase order", receipt: "Stock received", transfer: "Stock transferred", customer_return: "Customer return", supplier_return: "Supplier return", product_created: "Product created", purchase_price: "Receipt price updated"};
 export const activityTitle = (e: ProductActivity) => e.type === "product_event" ? String(e.details.summary ?? "Product updated") : titles[e.type] ?? e.type;
 const date = fmtDateTime;
 const display = (value: unknown) => value == null ? "Not recorded" : typeof value === "object" ? JSON.stringify(value) : String(value);

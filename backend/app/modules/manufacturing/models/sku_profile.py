@@ -17,6 +17,7 @@ CONTAINER_MODELS = (
     "franchise_owned",
     "customer_owned",
 )
+MAKE_MODES = ("ahead", "at_sale")
 
 
 class ManufacturingSkuProfile(UUIDPKMixin, TenantScopedMixin, TimestampMixin, Base):
@@ -51,6 +52,9 @@ class ManufacturingSkuProfile(UUIDPKMixin, TenantScopedMixin, TimestampMixin, Ba
     refill_product_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True), ForeignKey("inventory_products.id", ondelete="SET NULL"), nullable=True
     )
+    # How it is made: "ahead" (production orders, its own stock and quality release) or "at_sale" (made when sold: no stock of its
+    # own; the sale takes its approved recipe's materials). A refill is made when the customer brings the container.
+    make_mode: Mapped[str] = mapped_column(String(10), nullable=False, default="ahead", server_default="ahead")
     notes: Mapped[str | None] = mapped_column(Text, nullable=True)
     is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True, server_default="true")
 

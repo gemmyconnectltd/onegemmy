@@ -38,6 +38,7 @@ type FormState = {
   quality_spec_ref: string;
   default_bom_id: string;
   refill_product_id: string;
+  make_mode: string;
   notes: string;
   is_active: boolean;
 };
@@ -54,6 +55,7 @@ const EMPTY_FORM: FormState = {
   quality_spec_ref: "",
   default_bom_id: "",
   refill_product_id: "",
+  make_mode: "ahead",
   notes: "",
   is_active: true,
 };
@@ -81,6 +83,10 @@ export default function SkuProfilesPage() {
   const boms = bomsQ.data?.items ?? [];
   // Products that have their own refill can't be a refill themselves.
   const refillOf = new Set(profiles.filter((p) => p.refill_product_id).map((p) => p.product_id));
+  const refillTargets = new Set(profiles.map((p) => p.refill_product_id).filter((id): id is string => !!id));
+  const approvedFor = new Set(boms.filter((b) => b.status === "Approved").map((b) => b.product_id));
+  const atSale = form.make_mode === "at_sale";
+  const needsRecipeHere = atSale && !!form.product_id && !approvedFor.has(form.product_id);
 
   const createProfile = useCreateSkuProfile();
   const updateProfile = useUpdateSkuProfile();
@@ -110,6 +116,7 @@ export default function SkuProfilesPage() {
       quality_spec_ref: profile.quality_spec_ref ?? "",
       default_bom_id: profile.default_bom_id ?? "",
       refill_product_id: profile.refill_product_id ?? "",
+      make_mode: profile.make_mode ?? "ahead",
       notes: profile.notes ?? "",
       is_active: profile.is_active,
     });
@@ -137,6 +144,7 @@ export default function SkuProfilesPage() {
       quality_spec_ref: form.quality_spec_ref.trim() || null,
       default_bom_id: form.default_bom_id || null,
       refill_product_id: form.refill_product_id || null,
+      make_mode: form.make_mode,
       notes: form.notes.trim() || null,
       is_active: form.is_active,
     };
@@ -224,6 +232,8 @@ export default function SkuProfilesPage() {
                       <div>
                         <p className="text-sm font-bold text-foreground">{p.product_name ?? "—"}</p>
                         {p.sku && <p className="text-[11px] text-muted">{p.sku}</p>}
+                        {p.make_mode === "at_sale" && <span className="pesaa-badge pesaa-badge-neutral mt-1">Made when sold</span>}
+                        {p.needs_recipe && <span className="pesaa-badge pesaa-badge-warning mt-1" title={`Linked as a refill, but it has no approved ${T.lower("bom")}: approve one, then set it to Made when sold.`}>Needs a {T.lower("bom")}</span>}
                       </div>
                     </div>
                   </td>
@@ -233,7 +243,7 @@ export default function SkuProfilesPage() {
                     <p className="text-[11px] text-muted">{p.is_returnable ? "Returnable" : "Single use"}</p>
                   </td>}
                   <td className="px-4 py-3 text-sm text-muted">
-                    {p.batch_tracking ? "Batch tracked" : "No batch tracking"}
+                    {p.make_mode === "at_sale" ? "Uses materials at sale" : p.batch_tracking ? "Batch tracked" : "No batch tracking"}
                     {p.expiry_policy_days != null ? ` · ${p.expiry_policy_days}d shelf life` : ""}
                   </td>
                   <td className="px-4 py-3">
@@ -268,11 +278,25 @@ export default function SkuProfilesPage() {
         <form onSubmit={handleSubmit} className="p-5 space-y-4">
           <Field label={T.word("finished_product")} required>
             <Select value={form.product_id} disabled={!!editing}
-              onChange={(e) => setForm((f) => ({ ...f, product_id: e.target.value, default_bom_id: "" }))}>
+              onChange={(e) => {
+                const id = e.target.value;
+                // A product linked as another one's refill is made when sold by default; everything else is made ahead.
+                setForm((f) => ({ ...f, product_id: id, default_bom_id: "", make_mode: refillTargets.has(id) ? "at_sale" : "ahead",
+                                  batch_tracking: refillTargets.has(id) ? false : f.batch_tracking }));
+              }}>
               <option value="">Select {T.lower("finished_product")}...</option>
               {products.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
             </Select>
           </Field>
+          <Field label="How is it made?" hint={atSale ? "No stock of its own: each sale uses its approved recipe's materials (for example a refill, made when the customer brings the container)."
+            : "Made on production orders, released by quality, then sold from stock."}>
+            <Select value={form.make_mode} onChange={(e) => setForm((f) => ({ ...f, make_mode: e.target.value, batch_tracking: e.target.value === "at_sale" ? false : f.batch_tracking }))}>
+              <option value="ahead">Made ahead (production orders)</option>
+              <option value="at_sale">Made when sold (uses materials at sale)</option>
+            </Select>
+          </Field>
+          {needsRecipeHere && <p role="alert" className="text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2">
+            This {T.lower("finished_product")} has no approved {T.lower("bom")} yet. Approve one first: selling it uses that {T.lower("bom")}&apos;s materials.</p>}
           {(shows("volume") || shows("packaging")) && <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             {shows("volume") && <Field label="Volume (ml)">
               <Input type="number" min={0} value={form.nominal_volume_ml}
@@ -328,7 +352,7 @@ export default function SkuProfilesPage() {
               {eligibleBoms.map((b) => <option key={b.id} value={b.id}>{b.name} v{b.version} ({b.status})</option>)}
             </Select>
           </Field>
-          {shows("batch_tracking") && <label className="flex items-center gap-2 text-sm text-foreground">
+          {shows("batch_tracking") && !atSale && <label className="flex items-center gap-2 text-sm text-foreground">
             <input type="checkbox" checked={form.batch_tracking}
               onChange={(e) => setForm((f) => ({ ...f, batch_tracking: e.target.checked }))} className="w-4 h-4 rounded" />
             Track production in batches

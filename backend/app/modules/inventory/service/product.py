@@ -147,7 +147,11 @@ async def stock_in_route(db: AsyncSession, tenant_id: uuid.UUID, product: Produc
     'stock' — straight into sellable stock; 'inspect' — a batch-tracked finished good: into a batch pending inspection.
     Raises when it may not enter at all (an untracked finished good of a manufacturer, or a direct adjustment by one)."""
     from app.core.sod import is_manufacturer
+    from app.modules.manufacturing.service.at_sale import at_sale_ids
     from app.modules.manufacturing.service.batches import is_tracked
+    if variant_id is None and product.id in await at_sale_ids(db, tenant_id, [product.id]):
+        raise ValidationError(f"'{product.name}' is made when sold: it has no stock of its own (selling it uses its recipe's materials). "
+                              "Receive or adjust the materials instead.")
     if variant_id is None and await is_tracked(db, tenant_id, product.id):
         if mode == "adjust":
             raise ValidationError(ADJUST_THROUGH_APPROVAL)

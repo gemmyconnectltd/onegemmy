@@ -31,6 +31,9 @@ SWITCHES: dict[str, tuple[str, str]] = {
     "mrp": ("Material planning (MRP)", "See shortages across open work orders and raise purchase requests for them."),
     "scheduling": ("Scheduling and work centres", "Plan work orders on work centres with capacity, shifts and conflict checks."),
     "routing": ("Production stages and by-products", "Run a work order through stages and record by-products and co-products."),
+    "daily_check_blocks_sales": ("Block refill sales without today's water check",
+                                 ("Products made when sold (refills) can't be sold until today's daily check is recorded and passed for the branch "
+                                  "(Manufacturing › Quality).")),
 }
 INDUSTRIES = ("general", "water", "food", "bakery", "furniture", "cosmetics", "chemicals", "packaging", "agro_processing", "assembly")
 DEFAULTS: dict[str, Any] = {**{key: False for key in SWITCHES}, "industry": "general"}

@@ -235,6 +235,11 @@ class PackageRead(BaseModel):
 class ProductRead(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
+    # The till (for_sale): a product made when sold has no stock of its own; `stock` is then how many its materials make, the material
+    # that runs out first, and why it can't be sold at all (no approved recipe…).
+    made_at_sale: bool = False
+    limiting_material: str | None = None
+    unavailable_reason: str | None = None
     id: uuid.UUID
     tenant_id: uuid.UUID
     name: str

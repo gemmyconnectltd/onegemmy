@@ -115,6 +115,21 @@ async def _scope_stock(db, user, items, branch_id, for_sale: bool) -> None:
         warehouses = await branch_stock.viewing_warehouses(db, user, branch_id)
     if warehouses is not None:
         branch_stock.apply_stock(items, await branch_stock.stock_in(db, user.tenant_id, warehouses))
+    if for_sale:
+        # Made when sold (refills): what can be sold is what the recipe's materials in this warehouse make, not a stock of its own.
+        from app.modules.manufacturing.service.at_sale import at_sale_ids, availability
+        ids = [i.id for i in items if not getattr(i, "has_variants", False)]
+        if warehouse is False:  # no warehouse serves this branch: nothing to make them from
+            found = {pid: {"available": 0, "limiting": None, "problem": "This branch has no warehouse"} for pid in await at_sale_ids(db, user.tenant_id, ids)}
+        else:
+            found = await availability(db, user.tenant_id, ids, warehouse or None)
+        for i in items:
+            info = found.get(i.id)
+            if info is not None:
+                i.stock = info["available"]
+                i.made_at_sale = True
+                i.limiting_material = info["limiting"]
+                i.unavailable_reason = info["problem"]
 
 
 async def _scope_one(db, user, obj, branch_id, for_sale: bool = False) -> None:

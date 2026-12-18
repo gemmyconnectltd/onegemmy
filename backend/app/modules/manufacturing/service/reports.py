@@ -31,7 +31,8 @@ from app.modules.manufacturing.models.production_order import ProductionOrder
 ZERO = Decimal(0)
 OPEN = ("draft", "submitted", "approved", "in_progress")
 DONE = ("completed", "reconciled", "closed")
-REPORTS = ("performance", "consumption", "wastage", "costing", "labour", "machines", "losses", "plan_vs_actual", "issuance", "quality", "rework", "wip")
+REPORTS = ("performance", "consumption", "wastage", "costing", "labour", "machines", "losses", "plan_vs_actual", "issuance", "quality", "rework", "wip",
+           "made_at_sale")
 
 
 def _d(value) -> Decimal:
@@ -183,7 +184,7 @@ async def report(db: AsyncSession, tenant_id: uuid.UUID, kind: str, branch_id: u
     if kind not in REPORTS:
         raise ValidationError(f"Report must be one of: {', '.join(REPORTS)}")
     today, now = _today(period)
-    if kind in ("issuance", "quality", "rework", "wip"):
+    if kind in ("issuance", "quality", "rework", "wip", "made_at_sale"):
         rows, totals = await _more(db, tenant_id, kind, branch_id, period, filters)
         return rows[offset:offset + limit], len(rows), totals
     if kind in ("performance", "costing", "plan_vs_actual", "losses"):
@@ -364,6 +365,8 @@ async def quality_summary(db: AsyncSession, tenant_id: uuid.UUID, branch_id: uui
 
 
 async def _more(db: AsyncSession, tenant_id: uuid.UUID, kind: str, branch_id: uuid.UUID | None, period: DatePeriod | None, filters: dict | None) -> tuple[list[dict], dict]:
+    if kind == "made_at_sale":
+        return await _made_at_sale(db, tenant_id, branch_id, period)
     if kind == "wip":
         data = await wip(db, tenant_id, branch_id)
         return data["orders"], {"wip_value": data["wip_value"], "remaining": data["units_in_progress"]}
@@ -406,6 +409,45 @@ async def _more(db: AsyncSession, tenant_id: uuid.UUID, kind: str, branch_id: uu
              "rework_cost": _money(o.total_cost), "created_at": o.created_at}
             for o, number in (await db.execute(stmt.order_by(ProductionOrder.created_at.desc()))).unique().all()]
     return rows, {"rework_cost": _money(sum((r["rework_cost"] for r in rows), ZERO))}
+
+
+async def _made_at_sale(db: AsyncSession, tenant_id: uuid.UUID, branch_id: uuid.UUID | None, period: DatePeriod | None) -> tuple[list[dict], dict]:
+    """Products made when sold (refills): units sold on completed sales, revenue without VAT, the materials' cost and the margin, per
+    product; and the materials those sales used (net of what voids and returns put back)."""
+    from app.modules.inventory.models.product import Product
+    from app.modules.inventory.models.warehouse import StockMovement
+    from app.modules.sales.models.order import Order
+    from app.modules.sales.models.order_item import OrderItem
+    lines_used = select(StockMovement.reference_id).where(StockMovement.tenant_id == tenant_id, StockMovement.movement_type == "used_at_sale",
+                                                          StockMovement.reference_type == "order_item")
+    revenue = func.coalesce(OrderItem.taxable_base, OrderItem.line_total)
+    stmt = (select(OrderItem.product_id, OrderItem.product_name, func.sum(OrderItem.quantity), func.sum(revenue),
+                   func.sum(OrderItem.quantity * func.coalesce(OrderItem.cost_at_sale, 0)))
+            .join(Order, Order.id == OrderItem.order_id)
+            .where(Order.tenant_id == tenant_id, Order.status == "Completed", OrderItem.id.in_(lines_used))
+            .group_by(OrderItem.product_id, OrderItem.product_name))
+    if branch_id is not None:
+        stmt = stmt.where(Order.branch_id == branch_id)
+    if period is not None and period.active:
+        stmt = period.apply(stmt, Order.ordered_at)
+    rows = []
+    for product_id, name, qty, rev, cost in (await db.execute(stmt.order_by(func.sum(OrderItem.quantity).desc()))).all():
+        qty, rev, cost = _d(qty), _money(_d(rev)), _money(_d(cost))
+        rows.append({"id": product_id, "product_name": name, "units_sold": qty, "revenue": rev, "material_cost": cost, "margin": _money(rev - cost),
+                     "margin_per_unit": _money((rev - cost) / qty) if qty else ZERO, "margin_pct": round(float((rev - cost) * 100 / rev), 2) if rev else None})
+    used = (select(Product.name, func.sum(-StockMovement.quantity)).join(Product, Product.id == StockMovement.product_id)
+            .where(StockMovement.tenant_id == tenant_id, StockMovement.reference_type == "order_item",
+                   StockMovement.movement_type.in_(("used_at_sale", "customer_return")), StockMovement.reference_id.in_(lines_used))
+            .group_by(Product.name))
+    if branch_id is not None:
+        from app.modules.inventory.models.warehouse import Warehouse
+        used = used.join(Warehouse, Warehouse.id == StockMovement.warehouse_id).where(Warehouse.branch_id == branch_id)
+    if period is not None and period.active:
+        used = period.apply(used, StockMovement.created_at)
+    materials = [{"material": n, "quantity": _d(q)} for n, q in (await db.execute(used)).all()]
+    revenue_total, cost_total = sum((r["revenue"] for r in rows), ZERO), sum((r["material_cost"] for r in rows), ZERO)
+    return rows, {"units_sold": sum((r["units_sold"] for r in rows), ZERO), "revenue": revenue_total, "material_cost": cost_total,
+                  "margin": _money(revenue_total - cost_total), "materials_used": materials}
 
 
 # ── Manufacturing Overview (one call for the whole page) ─────────────────────

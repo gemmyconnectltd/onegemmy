@@ -34,6 +34,11 @@ export type Product = {
   packages?: SellPackage[];
   /** The price rows the server sent for the till (defaults and this branch's, minor units): what lib/pricing.ts resolves. */
   prices?: PriceRow[];
+  /** Made when sold (a refill): `stock` is how many its recipe's materials make here, `limiting_material` the one that runs out first,
+   *  `unavailable_reason` why it can't be sold at all (no approved recipe…). */
+  made_at_sale?: boolean;
+  limiting_material?: string | null;
+  unavailable_reason?: string | null;
 };
 
 export type SellPackage = {

@@ -168,3 +168,23 @@ async def inventory_reconciliation(db: DbSession, user: CurrentUser):
     from app.modules.manufacturing.service.costing import inventory_reconciliation as reconcile
     await require_permission("costing:read")(user)
     return success_response(data=jsonable_encoder(await reconcile(db, _tenant(user))), message="Inventory reconciliation")
+
+
+# ── Daily checks for what is made when sold (e.g. the water tank's free chlorine) ─────────────────────────
+
+@router.get("/manufacturing/quality/daily-checks")
+async def list_daily_checks(db: DbSession, user: CurrentUser, active_branch: ActiveBranchId, day: str | None = Query(None, description="YYYY-MM-DD, default today")):
+    from datetime import date as _date
+
+    from app.modules.manufacturing.service import at_sale
+    on = _date.fromisoformat(day) if day else await at_sale.business_today(db, _tenant(user))
+    rows = await at_sale.daily_checks(db, _tenant(user), on, visible_branches(user, active_branch))
+    return success_response(jsonable_encoder({"day": on, "items": rows, "blocks_sales": await at_sale.blocks_sales(db, _tenant(user))}),
+                            "Daily checks retrieved")
+
+
+@router.post("/manufacturing/quality/daily-checks", status_code=201)
+async def record_daily_check(data: dict, db: DbSession, user: CurrentUser, active_branch: ActiveBranchId):
+    from app.modules.manufacturing.service import at_sale
+    row = await at_sale.record_daily_check(db, user, data, active_branch)
+    return success_response(jsonable_encoder(row), "Daily check recorded")

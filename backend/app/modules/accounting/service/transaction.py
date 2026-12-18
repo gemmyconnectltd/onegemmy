@@ -311,6 +311,7 @@ async def create_sale_transaction(
     posting_date: date | None = None,
     branch_id: uuid.UUID | None = None,
     allow_repost: bool = False,
+    raw_cogs: float = 0.0,
 ) -> uuid.UUID:
     """Auto-called when an order is Completed. Returns the posted
     transaction's id (or None if accounts weren't seeded yet) so the
@@ -329,7 +330,8 @@ async def create_sale_transaction(
     Credits Revenue for the net (VAT-exclusive) amount and VAT Payable for
     the tax portion — `total` is VAT-inclusive throughout Pesaa, so
     Revenue must never include the tax collected on the business's behalf.
-    Also Debit COGS / Credit Inventory for the cost of goods sold, if any.
+    Also Debit COGS / Credit Inventory for the cost of goods sold, if any. `raw_cogs` is the part of `cogs` that is materials used at
+    the sale (products made when sold, e.g. refills): it is credited to Raw Materials (1210), the rest to Inventory (1200).
     """
     # One sale, one journal: a retry (or a second code path) gets the journal that already exists.
     prior = None if allow_repost else await db.scalar(select(Transaction.id).where(
@@ -382,8 +384,13 @@ async def create_sale_transaction(
     if cogs > 0:
         cogs_id = await _posting_account(db, tenant_id, "5000", "Cost of Goods Sold")
         inv_id = await _posting_account(db, tenant_id, "1200", "Inventory")
+        raw = round(min(max(raw_cogs, 0.0), cogs), 2)
         db.add(TransactionLine(transaction_id=txn.id, account_id=cogs_id, type="debit",  amount=round(cogs, 2), description="Cost of Goods Sold"))
-        db.add(TransactionLine(transaction_id=txn.id, account_id=inv_id,  type="credit", amount=round(cogs, 2), description="Inventory"))
+        if round(cogs - raw, 2) > 0:
+            db.add(TransactionLine(transaction_id=txn.id, account_id=inv_id,  type="credit", amount=round(cogs - raw, 2), description="Inventory"))
+        if raw > 0:
+            raw_id = await _posting_account(db, tenant_id, "1210", "Raw Materials & Packaging Inventory")
+            db.add(TransactionLine(transaction_id=txn.id, account_id=raw_id, type="credit", amount=raw, description="Materials used at sale"))
 
     return txn.id
 
@@ -535,10 +542,16 @@ async def create_return_transaction(
                        for r, _, b, t in snap if Decimal(str(b)) + Decimal(str(t)) > 0), Decimal(0))
         vat = (refund * doc_vat / doc_refund).quantize(Decimal("0.01")) if doc_refund > 0 else Decimal(0)
     cost = Decimal(0)
-    rows = (await db.execute(select(ReturnItem.quantity, OrderItem.cost_at_sale).join(OrderItem, OrderItem.id == ReturnItem.order_item_id)
+    raw = Decimal(0)  # lines made when sold: their materials went back to Raw Materials (1210), not to finished goods
+    from app.modules.manufacturing.service.at_sale import made_at_sale_line
+    rows = (await db.execute(select(ReturnItem.quantity, OrderItem.cost_at_sale, OrderItem.id).join(OrderItem, OrderItem.id == ReturnItem.order_item_id)
                              .where(ReturnItem.return_id == return_id))).all()
-    for quantity, unit_cost in rows:
-        cost += Decimal(str(quantity)) * Decimal(str(unit_cost or 0))
+    for quantity, unit_cost, order_item_id in rows:
+        value = Decimal(str(quantity)) * Decimal(str(unit_cost or 0))
+        if await made_at_sale_line(db, tenant_id, order_item_id):
+            raw += value
+        else:
+            cost += value
     # Manufactured goods come back into quarantine, not onto the shelf: their cost (the sold batches' cost) goes to Finished Goods on Hold.
     from app.modules.manufacturing.models.quality import BatchAllocation
     held = (await db.execute(select(func.coalesce(func.sum(BatchAllocation.quantity * BatchAllocation.unit_cost), 0))
@@ -547,12 +560,14 @@ async def create_return_transaction(
     held = Decimal(str(held)).quantize(Decimal("0.01"))
     if held > 0:
         cost = Decimal(0)
-        for quantity, unit_cost, item_id in (await db.execute(select(ReturnItem.quantity, OrderItem.cost_at_sale, ReturnItem.id)
+        for quantity, unit_cost, item_id, order_item_id in (await db.execute(select(ReturnItem.quantity, OrderItem.cost_at_sale, ReturnItem.id, OrderItem.id)
                                                               .join(OrderItem, OrderItem.id == ReturnItem.order_item_id)
                                                               .where(ReturnItem.return_id == return_id))).all():
+            if await made_at_sale_line(db, tenant_id, order_item_id):
+                continue  # already in `raw`
             if not (await db.execute(select(BatchAllocation.id).where(BatchAllocation.return_item_id == item_id).limit(1))).first():
                 cost += Decimal(str(quantity)) * Decimal(str(unit_cost or 0))
-    if refund == 0 and cost == 0 and held == 0:
+    if refund == 0 and cost == 0 and held == 0 and raw == 0:
         return  # a return recorded with no items and no refund moves no money and no stock: there is nothing to post
     from app.modules.tax.accounts import account_code as tax_code
     vat_code = await tax_code(db, tenant_id, "output_vat")
@@ -565,7 +580,8 @@ async def create_return_transaction(
                ("1100", "Accounts Receivable", "credit", refund, "Accounts Receivable"),
                ("1200", "Inventory", "debit", cost, "Inventory returned to stock"),
                ("1230", "Finished Goods on Hold (QC)", "debit", held, "Returned goods in quarantine"),
-               ("5000", "Cost of Goods Sold", "credit", cost + held, "Cost of Goods Sold reversed")],
+               ("1210", "Raw Materials & Packaging Inventory", "debit", raw.quantize(Decimal("0.01")), "Materials used at sale returned"),
+               ("5000", "Cost of Goods Sold", "credit", cost + held + raw.quantize(Decimal("0.01")), "Cost of Goods Sold reversed")],
     )
     method = getattr(ret, "refund_method", "credit_note")
     if method in {"cash", "bank", "mobile"} and refund > 0:

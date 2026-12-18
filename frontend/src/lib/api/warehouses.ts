@@ -31,7 +31,7 @@ export interface StockCountRead {
 export interface MovementFilters { warehouse_id?: string; product_id?: string; movement_type?: string; from_date?: string; to_date?: string }
 
 export const MOVEMENT_LABEL: Record<string, string> = {
-  opening: "Opening balance", receipt: "Goods received", sale: "Sale", customer_return: "Customer return", supplier_return: "Supplier return", transfer_out: "Transfer out",
+  opening: "Opening balance", receipt: "Goods received", sale: "Sale", used_at_sale: "Used at sale", customer_return: "Customer return", supplier_return: "Supplier return", transfer_out: "Transfer out",
   transfer_in: "Transfer in", adjustment: "Adjustment", count: "Stock count", damage: "Damaged", production: "Production",
 };
 

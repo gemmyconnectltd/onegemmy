@@ -272,6 +272,11 @@ class _SaleStock:
         self.used[key] = self.used.get(key, Decimal(0)) + want
 
 
+async def _made_at_sale(db: AsyncSession, tenant_id: uuid.UUID, product_id: uuid.UUID) -> bool:
+    from app.modules.manufacturing.service.at_sale import at_sale_ids
+    return product_id in await at_sale_ids(db, tenant_id, [product_id])
+
+
 def _complete_sale_item(item: OrderItem, product_name: str, quantity: float, variant: ProductVariant | None, product: Product | None,
                         stock: _SaleStock | None = None) -> float:
     """Validates stock, decrements it, snapshots cost_at_sale on the line, and returns this line's COGS."""
@@ -299,9 +304,17 @@ def _complete_sale_item(item: OrderItem, product_name: str, quantity: float, var
 
 
 async def _complete_line(db: AsyncSession, tenant_id: uuid.UUID, item: OrderItem, product_name: str, quantity: float, variant: ProductVariant | None,
-                         product: Product | None, stock: _SaleStock | None, order, user_id: uuid.UUID | None, batch_id: uuid.UUID | None = None) -> float:
+                         product: Product | None, stock: _SaleStock | None, order, user_id: uuid.UUID | None, batch_id: uuid.UUID | None = None,
+                         raw: list | None = None) -> float:
     """_complete_sale_item, then for a batch-tracked product the quantity is taken from released batches (picked by hand or
-    first-expiry-first-out) and the line's cost is those batches' cost. Unreleased stock is refused here whatever called it."""
+    first-expiry-first-out) and the line's cost is those batches' cost. Unreleased stock is refused here whatever called it.
+    A product made when sold has no stock: its recipe's materials are taken instead and their cost is added to `raw` (posted to 1210)."""
+    if product is not None and variant is None and await _made_at_sale(db, tenant_id, product.id):
+        from app.modules.manufacturing.service import at_sale
+        cost = await at_sale.issue(db, tenant_id, item, quantity, order, stock, user_id)
+        if raw is not None:
+            raw.append(float(cost))
+        return float(cost)
     from app.modules.manufacturing.service.batches import (
         allocate_sale,
         is_tracked,
@@ -498,10 +511,13 @@ async def correct_order(db: AsyncSession, tenant_id: uuid.UUID, id: uuid.UUID, d
     from app.modules.inventory.service.branch_stock import sale_warehouse as source_warehouse
     sale_warehouse = await source_warehouse(db, tenant_id, obj.id, obj.branch_id)
     old_items = list(obj.items)
+    from app.modules.manufacturing.service import at_sale
     for old in old_items:
         product = await db.get(Product, old.product_id) if old.product_id else None
         if product is not None and product.tracks_serials:
             raise ValidationError(f"'{old.product_name}' is serial-tracked. Record a return for it instead of correcting the sale.")
+        if await at_sale.put_back(db, tenant_id, old.id, Decimal(1), "Sale corrected: materials back", sale_warehouse, obj.order_number):
+            continue
         target = await db.get(ProductVariant, old.variant_id) if old.variant_id else product
         if target is not None:
             set_reason("customer_return", reference_type="order", reference_id=obj.id, note="Sale corrected", warehouse_id=sale_warehouse)
@@ -511,9 +527,12 @@ async def correct_order(db: AsyncSession, tenant_id: uuid.UUID, id: uuid.UUID, d
     # New lines in: validate, take stock out, snapshot cost. A product hidden in the sale's branch can't be added.
     await _refuse_hidden_products(db, tenant_id, obj.branch_id, data.items)
     await ProductRepository(db).lock_stock(tenant_id, {i.product_id for i in data.items if i.product_id}, {i.variant_id for i in data.items if i.variant_id})
+    await at_sale.lock_materials(db, tenant_id, {i.product_id for i in data.items if i.product_id and not i.variant_id})
     new_rows: list[OrderItem] = []
     batch_lines: list = []
+    made_lines: list = []
     cogs_total = 0.0
+    raw_cogs = 0.0
     sale_stock = await _SaleStock.for_branch(db, tenant_id, obj.branch_id)
     for item_data in data.items:
         variant = product = None
@@ -539,10 +558,13 @@ async def correct_order(db: AsyncSession, tenant_id: uuid.UUID, id: uuid.UUID, d
                         product_name=name, sku=sku, variant_attributes=attributes, unit_price=item_data.unit_price, quantity=item_data.quantity,
                         discount=item_data.discount, line_total=item_data.line_total, **_package_snapshot(item_data), **_price_snapshot(item_data))
         snapshot_tax(row, vat_lines.lines[len(new_rows)])
+        new_rows.append(row)
+        if product is not None and variant is None and await _made_at_sale(db, tenant_id, product.id):
+            made_lines.append((row, item_data.quantity))  # its materials are taken once the line is saved (their movements link to it)
+            continue
         stock_before = Decimal(str(product.stock)) if product is not None else Decimal(0)
         line_cogs = _complete_sale_item(row, name, item_data.quantity, variant, product, sale_stock)
         cogs_total += line_cogs
-        new_rows.append(row)
         batch_lines.append((row, product, variant, item_data.quantity, stock_before, line_cogs))
 
     before = {"total": old_total, "subtotal": float(obj.subtotal), "discount": float(obj.discount), "customer_id": str(obj.customer_id) if obj.customer_id else None,
@@ -554,6 +576,10 @@ async def correct_order(db: AsyncSession, tenant_id: uuid.UUID, id: uuid.UUID, d
     for row in new_rows:
         db.add(row)
     await db.flush()
+    for row, quantity in made_lines:
+        cost = float(await at_sale.issue(db, tenant_id, row, quantity, obj, sale_stock, user_id))
+        cogs_total += cost
+        raw_cogs += cost
     from app.modules.manufacturing.service.batches import allocate_sale
     for row, product, variant, quantity, stock_before, line_cogs in batch_lines:
         if variant is None:
@@ -570,7 +596,7 @@ async def correct_order(db: AsyncSession, tenant_id: uuid.UUID, id: uuid.UUID, d
     await db.flush()
     new_txn_id = await create_sale_transaction(
         db, tenant_id, user_id, obj.id, float(obj.base_total), obj.order_number, cogs=round(cogs_total, 2), tax=float(obj.base_tax),
-        payment_method=method, amount_paid=paid_in_journal, posting_date=day, branch_id=obj.branch_id, allow_repost=True)
+        payment_method=method, amount_paid=paid_in_journal, posting_date=day, branch_id=obj.branch_id, allow_repost=True, raw_cogs=round(raw_cogs, 2))
     for payment in (await db.execute(select(OrderPayment).where(OrderPayment.order_id == obj.id, OrderPayment.accounting_transaction_id == original.id))).scalars().all():
         payment.accounting_transaction_id = new_txn_id
     tax_rows = (await db.execute(select(TaxCalculation).where(TaxCalculation.tenant_id == tenant_id, TaxCalculation.reference_type == "sale", TaxCalculation.reference_id == str(obj.id)))).scalars().all()
@@ -637,7 +663,10 @@ async def void_order(db: AsyncSession, tenant_id: uuid.UUID, id: uuid.UUID, user
         references.append((await reverse_journal(db, tenant_id, user_id, journal, f"sale voided: {reason}", posting_date=day)).reference)
     from app.modules.inventory.service.branch_stock import sale_warehouse as source_warehouse
     sale_warehouse = await source_warehouse(db, tenant_id, obj.id, obj.branch_id)  # the stock goes back where the sale took it from
+    from app.modules.manufacturing.service.at_sale import put_back
     for item in items:
+        if await put_back(db, tenant_id, item.id, Decimal(1), "Sale voided: materials back", sale_warehouse, obj.order_number):
+            continue  # made when sold: its materials go back, the product itself never had stock
         target = await db.get(ProductVariant, item.variant_id) if item.variant_id else (await db.get(Product, item.product_id) if item.product_id else None)
         if target is not None:
             set_reason("customer_return", reference_type="order", reference_id=obj.id, note="Sale voided", warehouse_id=sale_warehouse)
@@ -1348,8 +1377,11 @@ async def create_order(
         await ProductRepository(db).lock_stock(tenant_id,
             {item.product_id for item in data.items if item.product_id},
             {item.variant_id for item in data.items if item.variant_id})
+        from app.modules.manufacturing.service.at_sale import lock_materials
+        await lock_materials(db, tenant_id, {item.product_id for item in data.items if item.product_id and not item.variant_id})
     created_items = []
     cogs_total = 0.0
+    raw_cogs: list[float] = []
     sale_stock = await _SaleStock.for_branch(db, tenant_id, resolved_branch_id) if completing else None
     for item_data in data.items:
         variant = None
@@ -1414,7 +1446,7 @@ async def create_order(
         # deduct stock + snapshot cost + post COGS when order is Completed
         if completing:
             cogs_total += await _complete_line(db, tenant_id, item, product_name, item_data.quantity, variant, product, sale_stock, order, user_id,
-                                               item_data.batch_id)
+                                               item_data.batch_id, raw_cogs)
 
             await _assign_serials(
                 db,
@@ -1438,7 +1470,7 @@ async def create_order(
         await _bump_order_targets(db, tenant_id)
         sale_txn_id = await create_sale_transaction(
             db, tenant_id, user_id, order.id, base_total, order_number, cogs=round(cogs_total, 2), tax=base_tax,
-            payment_method=data.payment_method, amount_paid=base_paid,
+            payment_method=data.payment_method, amount_paid=base_paid, raw_cogs=round(sum(raw_cogs), 2),
             posting_date=await _business_day(db, tenant_id, order.ordered_at), branch_id=resolved_branch_id,
         )
         await _record_vat(db, tenant_id, order.id, base_tax, base_total, vat_rate)
@@ -1551,12 +1583,15 @@ async def _finalize_completed_sale(
     await ProductRepository(db).lock_stock(tenant_id,
         {item.product_id for item in obj.items if item.product_id},
         {item.variant_id for item in obj.items if item.variant_id})
+    from app.modules.manufacturing.service.at_sale import lock_materials
+    await lock_materials(db, tenant_id, {item.product_id for item in obj.items if item.product_id and not item.variant_id})
     cogs_total = 0.0
+    raw_cogs: list[float] = []
     sale_stock = await _SaleStock.for_branch(db, tenant_id, obj.branch_id)
     for item in obj.items:
         refuse_unsaleable(item.product)
         cogs_total += await _complete_line(db, tenant_id, item, item.product_name, float(item.quantity), item.variant, item.product, sale_stock, obj,
-                                           user_id, item.requested_batch_id)
+                                           user_id, item.requested_batch_id, raw_cogs)
         await _assign_serials(db, tenant_id, item.product,
             [uuid.UUID(id) for id in item.requested_serial_ids] if item.requested_serial_ids else None,
             float(item.quantity), item.id)
@@ -1568,7 +1603,7 @@ async def _finalize_completed_sale(
     await _bump_order_targets(db, tenant_id)
     sale_txn_id = await create_sale_transaction(
         db, tenant_id, txn_user_id, obj.id, base_total, obj.order_number, cogs=round(cogs_total, 2), tax=base_tax,
-        payment_method=obj.payment_method, amount_paid=base_paid,
+        payment_method=obj.payment_method, amount_paid=base_paid, raw_cogs=round(sum(raw_cogs), 2),
         posting_date=await _business_day(db, tenant_id, obj.ordered_at), branch_id=obj.branch_id,
     )
     await _record_vat(db, tenant_id, obj.id, base_tax, base_total, vat_rate)

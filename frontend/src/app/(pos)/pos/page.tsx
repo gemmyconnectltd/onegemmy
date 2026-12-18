@@ -32,10 +32,14 @@ import { QuotationDetails } from "@/components/sales/QuotationDetails";
 import type { ApiProduct } from "@/lib/api";
 import { usePageTitle } from "@/lib/pageTitles";
 import { askConfirm } from "@/lib/feedback";
+import { MADE_AT_SALE_LOW, useRefillWords } from "@/lib/pos/refillWords";
 import { Select } from "@/components/ui/Form";
 import { useWholesaleEnabled } from "@/lib/wholesale";
 import { currencyPlaces, legacyRows, linesTotal, priceLines, quote, rulePrice, type PriceContext, type PriceOrigin, type PriceSource } from "@/lib/pricing";
 import { isApiError } from "@/lib/api/errors";
+
+/** The catalogue's Refills tab (not a category of the business's own). */
+const REFILL_TAB = "__refills";
 
 function apiToProduct(p: ApiProduct): Product {
   return {
@@ -50,6 +54,9 @@ function apiToProduct(p: ApiProduct): Product {
     category: p.category?.name ?? "Uncategorized",
     emoji: "📦",
     stock: p.stock,
+    made_at_sale: p.made_at_sale ?? false,
+    limiting_material: p.limiting_material ?? null,
+    unavailable_reason: p.unavailable_reason ?? null,
     image_url: p.image_url,
     sku: p.sku,
     barcode: p.barcode,
@@ -216,7 +223,7 @@ export default function POSPage() {
     () =>
       products.filter(
         (p) =>
-          (category === "All" || p.category === category) &&
+          (category === "All" || category === REFILL_TAB || p.category === category) &&
           (p.name.toLowerCase().includes(search.toLowerCase()) ||
             (p.sku ?? "").toLowerCase().includes(search.toLowerCase()) ||
             (p.barcode ?? "").toLowerCase().includes(search.toLowerCase()) ||
@@ -461,18 +468,37 @@ export default function POSPage() {
     const found = refillChoice ? refillQ.data?.items.find((p) => p.id === refillChoice.refillId) : undefined;
     return found ? apiToProduct(found) : null;
   }, [refillChoice, refillQ.data]);
+  const rw = useRefillWords();
+  // A tile that can't be added says why, next to the catalogue (a sold-out tile used to do nothing when tapped).
+  const [tileNotice, setTileNotice] = useState<string | null>(null);
+  useEffect(() => {
+    if (!tileNotice) return;
+    const id = window.setTimeout(() => setTileNotice(null), 5000);
+    return () => window.clearTimeout(id);
+  }, [tileNotice]);
+  const whyNot = (p: Product) => p.unavailable_reason ? rw("cantAddWhy", { p: p.name, r: p.unavailable_reason })
+    : p.made_at_sale && p.limiting_material ? rw("cantAddShort", { p: p.name, m: p.limiting_material }) : rw("cantAddOut", { p: p.name });
   const pickProduct = (p: Product) => {
     const profile = refillFor.get(p.id);
-    if (!profile?.refill_product_id || saleInFlight.current) return addToCart(p);
-    setRefillChoice({ full: p, refillId: profile.refill_product_id, refillName: profile.refill_product_name ?? "", container: profile.container_asset_type?.trim() || "container" });
+    if (profile?.refill_product_id && !saleInFlight.current) {  // asks even when the new container is sold out: the refill may not be
+      setRefillChoice({ full: p, refillId: profile.refill_product_id, refillName: profile.refill_product_name ?? "", container: profile.container_asset_type?.trim() || "container" });
+      return;
+    }
+    if (!p.has_variants && (p.stock <= 0 || p.unavailable_reason)) return setTileNotice(whyNot(p));
+    setTileNotice(null);
+    addToCart(p);
   };
   const refillOptions = refillChoice ? [
-    { key: "refill", product: refillProduct, title: "Refill", note: `Customer's own ${refillChoice.container.toLowerCase()}`, loading: refillQ.isLoading },
-    { key: "full", product: refillChoice.full as Product | null, title: `New ${refillChoice.container.toLowerCase()}`, note: `Comes with the ${refillChoice.container.toLowerCase()}`, loading: false },
+    { key: "refill", product: refillProduct, title: rw("refill"), note: rw("ownContainer", { c: refillChoice.container }), loading: refillQ.isLoading },
+    { key: "full", product: refillChoice.full as Product | null, title: rw("newContainer", { c: refillChoice.container }), note: rw("comesWith", { c: refillChoice.container }), loading: false },
   ].map((o) => {
-    const out = !o.product || o.product.stock <= 0;
-    return { ...o, out, price: o.product ? channelPrice(o.product)?.price ?? null : null,
-      status: o.loading ? "Checking stock…" : !o.product ? "Refill product not available here" : out ? "Out of stock" : `${o.product.stock} in stock` };
+    const p = o.product;
+    const out = !p || p.stock <= 0 || !!p.unavailable_reason;
+    const count = p ? (p.made_at_sale ? rw("available", { n: p.stock.toLocaleString() }) : rw("inStock", { n: p.stock.toLocaleString() })) : "";
+    const status = o.loading ? rw("checking") : !p ? rw("refillMissing") : out ? whyNot(p)
+      : p.made_at_sale && p.limiting_material && p.stock <= MADE_AT_SALE_LOW ? rw("short", { m: p.limiting_material, n: p.stock.toLocaleString() }) : count;
+    const limit = p && !out && p.made_at_sale && p.limiting_material && p.stock > MADE_AT_SALE_LOW ? rw("limitedBy", { m: p.limiting_material }) : null;
+    return { ...o, out, price: p ? channelPrice(p)?.price ?? null : null, status, limit };
   }) : [];
   const chooseRefill = (p: Product | null) => {
     if (p) addToCart(p);
@@ -481,6 +507,10 @@ export default function POSPage() {
   // A refill's own tile stays hidden while its full product is on screen and in stock (the full product's tile asks which);
   // search and barcodes still find it.
   const hiddenRefills = new Set([...refillFor.values()].filter((p) => p.refill_product_id && products.some((x) => x.id === p.product_id && x.stock > 0)).map((p) => p.refill_product_id!));
+  // The Refills tab: refills are most sales for a water business, so they are one tap away (the tile adds the refill directly).
+  const refillTargets = new Set([...refillFor.values()].map((p) => p.refill_product_id!));
+  const isRefill = (p: Product) => !!p.made_at_sale || refillTargets.has(p.id);
+  const showRefillTab = isMaker && (refillTargets.size > 0 || products.some((p) => p.made_at_sale));
   const [empties, setEmpties] = useState("");
   const [deposit, setDeposit] = useState("");
   const hasReturnable = cart.some((i) => i.product_id && returnableIds.has(i.product_id));
@@ -891,16 +921,17 @@ export default function POSPage() {
       </Drawer>
 
       <Drawer open={!!refillChoice} onClose={() => setRefillChoice(null)} side="center" size="sm" title={refillChoice?.full.name}
-        description="Did the customer bring their own container?">
+        description={refillChoice ? rw("question", { c: refillChoice.container }) : undefined}>
         {refillChoice && <div className="grid gap-3 p-5 sm:grid-cols-2">
           {refillOptions.map((o) => (
-            <Button key={o.key} type="button" variant={o.key === "refill" ? "primary" : "secondary"} disabled={o.out || o.loading}
+            <Button key={o.key} type="button" variant={o.key === "refill" ? "primary" : "secondary"} disabled={o.out || o.loading} autoFocus={o.key === "refill"}
               className="h-auto min-h-28 w-full flex-col items-start justify-start gap-1 whitespace-normal px-4 py-3 text-left sm:h-auto sm:px-4"
               onClick={() => chooseRefill(o.product)}>
               <span className="text-base font-bold">{o.title}</span>
               <span className="text-xs font-normal opacity-80">{o.note}</span>
               <span className="text-lg sm:text-xl font-extrabold tracking-tight tabular-nums">{o.loading ? "…" : o.price != null ? fmt(o.price) : "—"}</span>
               <span className="text-xs font-normal opacity-80">{o.status}</span>
+              {o.limit && <span className="text-[11px] font-normal opacity-70">{o.limit}</span>}
             </Button>
           ))}
         </div>}
@@ -980,7 +1011,7 @@ export default function POSPage() {
 
           {/* Category tabs */}
           <div className="flex gap-1.5 overflow-x-auto px-4 pt-2 flex-shrink-0">
-            {categories.map((c) => (
+            {(showRefillTab ? [categories[0], REFILL_TAB, ...categories.slice(1)] : categories).map((c) => (
               <button
                 key={c}
                 aria-pressed={category === c}
@@ -991,12 +1022,13 @@ export default function POSPage() {
                     : "bg-card border border-border text-foreground/60 hover:text-foreground hover:border-accent/40"
                 }`}
               >
-                {c}
+                {c === REFILL_TAB ? rw("refills") : c}
               </button>
             ))}
           </div>
 
 
+          {tileNotice && <p role="status" className="mx-4 mt-2 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-xs font-medium text-amber-800 dark:border-amber-500/40 dark:bg-amber-500/10 dark:text-amber-300">{tileNotice}</p>}
           {catalogPricing.isError && <p role="status" className="px-4 py-2 text-xs text-muted">Offers couldn&apos;t load right now. Regular prices are shown, and the final price is confirmed at checkout.</p>}
           <div className="flex items-center justify-between gap-2 px-4 py-2"><Button size="sm" variant="secondary" disabled={catalogPage <= 1} onClick={() => { setCatalogPage(page => page - 1); setCategory("All"); }}>Previous</Button><span className="text-xs text-muted">Page {catalogPage} of {Math.max(1, Math.ceil((productData?.total ?? 0) / 40))}</span><Button size="sm" variant="secondary" disabled={catalogPage * 40 >= (productData?.total ?? 0)} onClick={() => { setCatalogPage(page => page + 1); setCategory("All"); }}>Next</Button></div>
           {/* Product grid. Offers reload on every cart change: their loader floats over the grid and never moves the cards, so a
@@ -1015,7 +1047,7 @@ export default function POSPage() {
               </div>
             ) : (
               <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-3 xl:grid-cols-4 gap-2.5">
-                {filtered.filter((p) => search || !hiddenRefills.has(p.id)).map((p) => {
+                {filtered.filter((p) => category === REFILL_TAB ? isRefill(p) : (search || !hiddenRefills.has(p.id))).map((p) => {
                   const inCartQty = cart.filter(item => (item.product_id ?? item.id) === p.id).reduce((sum, item) => sum + item.qty, 0);
                   return (
                     <ProductCard

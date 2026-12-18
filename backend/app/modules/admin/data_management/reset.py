@@ -78,7 +78,7 @@ GROUPS: tuple[Group, ...] = (
            "manufacturing_production_items", "manufacturing_reservations", "manufacturing_outputs", "manufacturing_material_moves", "manufacturing_cost_entries",
            "manufacturing_order_stages", "manufacturing_quality_checks", "manufacturing_plans", "manufacturing_plan_lines", "manufacturing_sku_profiles",
            "manufacturing_work_centres", "manufacturing_downtimes", "manufacturing_cost_rates", "manufacturing_supply_sources", "manufacturing_meters",
-           "manufacturing_meter_readings", "manufacturing_material_intakes", "manufacturing_usage_entries")),
+           "manufacturing_meter_readings", "manufacturing_material_intakes", "manufacturing_usage_entries", "manufacturing_daily_checks")),
     Group("hr", "HR", "transactional", ("hr_applicants", "hr_attendance", "hr_employees", "hr_leave_requests", "hr_payroll_entries")),
     Group("services", "Services & appointments", "transactional", ("appointments", "appointment_services", "queue_entries", "services", "service_categories",
                                                                     "employee_services")),

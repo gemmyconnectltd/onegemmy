@@ -5,6 +5,7 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
+MakeMode = Literal["ahead", "at_sale"]
 ContainerModel = Literal[
     "non_returnable", "returnable", "company_owned", "franchise_owned", "customer_owned"
 ]
@@ -22,6 +23,7 @@ class SkuProfileCreate(BaseModel):
     quality_spec_ref: str | None = None
     default_bom_id: uuid.UUID | None = None
     refill_product_id: uuid.UUID | None = None
+    make_mode: MakeMode = "ahead"
     notes: str | None = None
     is_active: bool = True
 
@@ -37,6 +39,7 @@ class SkuProfileUpdate(BaseModel):
     quality_spec_ref: str | None = None
     default_bom_id: uuid.UUID | None = None
     refill_product_id: uuid.UUID | None = None
+    make_mode: MakeMode | None = None
     notes: str | None = None
     is_active: bool | None = None
 
@@ -60,6 +63,10 @@ class SkuProfileRead(BaseModel):
     default_bom_id: uuid.UUID | None = None
     refill_product_id: uuid.UUID | None = None
     refill_product_name: str | None = None
+    make_mode: str = "ahead"
+    # Linked as a refill (another product's "Also sold as a refill") but still made ahead and without an approved recipe.
+    needs_recipe: bool = False
+    has_approved_recipe: bool = False
     notes: str | None = None
     is_active: bool
     created_at: datetime | None = None
