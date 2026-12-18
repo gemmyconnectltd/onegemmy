@@ -452,6 +452,35 @@ export default function POSPage() {
   const [salespersonId, setSalespersonId] = useState("");
   const skuProfiles = useSkuProfiles(1, 500, true, { enabled: isMaker });
   const returnableIds = new Set((skuProfiles.data?.items ?? []).filter((p) => p.is_returnable || p.container_model === "returnable").map((p) => p.product_id));
+  // Sold as a refill too (manufacturers only): tapping the full product asks whether the customer brought their own container.
+  // Each answer sells its own product (own price, recipe, stock and quality release), so stock, cost and postings are unchanged.
+  const refillFor = useMemo(() => new Map((isMaker ? skuProfiles.data?.items ?? [] : []).filter((p) => p.is_active && p.refill_product_id).map((p) => [p.product_id, p])), [isMaker, skuProfiles.data]);
+  const [refillChoice, setRefillChoice] = useState<{ full: Product; refillId: string; refillName: string; container: string } | null>(null);
+  const refillQ = useProducts(1, 20, refillChoice?.refillName, true, { enabled: !!refillChoice }, undefined, undefined, undefined, true);
+  const refillProduct = useMemo(() => {
+    const found = refillChoice ? refillQ.data?.items.find((p) => p.id === refillChoice.refillId) : undefined;
+    return found ? apiToProduct(found) : null;
+  }, [refillChoice, refillQ.data]);
+  const pickProduct = (p: Product) => {
+    const profile = refillFor.get(p.id);
+    if (!profile?.refill_product_id || saleInFlight.current) return addToCart(p);
+    setRefillChoice({ full: p, refillId: profile.refill_product_id, refillName: profile.refill_product_name ?? "", container: profile.container_asset_type?.trim() || "container" });
+  };
+  const refillOptions = refillChoice ? [
+    { key: "refill", product: refillProduct, title: "Refill", note: `Customer's own ${refillChoice.container.toLowerCase()}`, loading: refillQ.isLoading },
+    { key: "full", product: refillChoice.full as Product | null, title: `New ${refillChoice.container.toLowerCase()}`, note: `Comes with the ${refillChoice.container.toLowerCase()}`, loading: false },
+  ].map((o) => {
+    const out = !o.product || o.product.stock <= 0;
+    return { ...o, out, price: o.product ? channelPrice(o.product)?.price ?? null : null,
+      status: o.loading ? "Checking stock…" : !o.product ? "Refill product not available here" : out ? "Out of stock" : `${o.product.stock} in stock` };
+  }) : [];
+  const chooseRefill = (p: Product | null) => {
+    if (p) addToCart(p);
+    setRefillChoice(null);
+  };
+  // A refill's own tile stays hidden while its full product is on screen and in stock (the full product's tile asks which);
+  // search and barcodes still find it.
+  const hiddenRefills = new Set([...refillFor.values()].filter((p) => p.refill_product_id && products.some((x) => x.id === p.product_id && x.stock > 0)).map((p) => p.refill_product_id!));
   const [empties, setEmpties] = useState("");
   const [deposit, setDeposit] = useState("");
   const hasReturnable = cart.some((i) => i.product_id && returnableIds.has(i.product_id));
@@ -479,7 +508,7 @@ export default function POSPage() {
     if (pack && packMatch && match === packMatch) addPackageToCart(packMatch, pack);
     else if (variant) addVariantToCart(match, variant);
     else if (match.has_variants) toggleExpanded(match.id);
-    else addToCart(match);
+    else pickProduct(match);
     setSearch("");
   };
 
@@ -861,6 +890,22 @@ export default function POSPage() {
         )}
       </Drawer>
 
+      <Drawer open={!!refillChoice} onClose={() => setRefillChoice(null)} side="center" size="sm" title={refillChoice?.full.name}
+        description="Did the customer bring their own container?">
+        {refillChoice && <div className="grid gap-3 p-5 sm:grid-cols-2">
+          {refillOptions.map((o) => (
+            <Button key={o.key} type="button" variant={o.key === "refill" ? "primary" : "secondary"} disabled={o.out || o.loading}
+              className="h-auto min-h-28 w-full flex-col items-start justify-start gap-1 whitespace-normal px-4 py-3 text-left sm:h-auto sm:px-4"
+              onClick={() => chooseRefill(o.product)}>
+              <span className="text-base font-bold">{o.title}</span>
+              <span className="text-xs font-normal opacity-80">{o.note}</span>
+              <span className="text-lg sm:text-xl font-extrabold tracking-tight tabular-nums">{o.loading ? "…" : o.price != null ? fmt(o.price) : "—"}</span>
+              <span className="text-xs font-normal opacity-80">{o.status}</span>
+            </Button>
+          ))}
+        </div>}
+      </Drawer>
+
       <Drawer open={cartOpen} onClose={() => setCartOpen(false)} side="right" size="md" title="Cart & checkout">
         <div className="flex h-[calc(100dvh-4rem)] min-h-0 flex-col">{cartOpen && checkoutPanel}</div>
       </Drawer>
@@ -970,7 +1015,7 @@ export default function POSPage() {
               </div>
             ) : (
               <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-3 xl:grid-cols-4 gap-2.5">
-                {filtered.map((p) => {
+                {filtered.filter((p) => search || !hiddenRefills.has(p.id)).map((p) => {
                   const inCartQty = cart.filter(item => (item.product_id ?? item.id) === p.id).reduce((sum, item) => sum + item.qty, 0);
                   return (
                     <ProductCard
@@ -984,7 +1029,7 @@ export default function POSPage() {
                       expanded={expanded.has(p.id)}
                       currencySymbol={currencySymbol}
                       fmt={fmt}
-                      onAdd={addToCart}
+                      onAdd={pickProduct}
                       onAddVariant={addVariantToCart}
                       onToggle={toggleExpanded}
                     />

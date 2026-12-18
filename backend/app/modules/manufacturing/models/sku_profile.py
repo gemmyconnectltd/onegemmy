@@ -46,10 +46,15 @@ class ManufacturingSkuProfile(UUIDPKMixin, TenantScopedMixin, TimestampMixin, Ba
     default_bom_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True), ForeignKey("manufacturing_boms.id", ondelete="SET NULL"), nullable=True
     )
+    # Sold as a refill too: the product a customer buys when they bring their own container (its own price, recipe, stock
+    # and quality release). The till asks "Refill or new container?" for this product. Optional.
+    refill_product_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("inventory_products.id", ondelete="SET NULL"), nullable=True
+    )
     notes: Mapped[str | None] = mapped_column(Text, nullable=True)
     is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True, server_default="true")
 
-    product = relationship("Product", lazy="joined")
+    product = relationship("Product", lazy="joined", foreign_keys=[product_id])
 
     __table_args__ = (
         UniqueConstraint("tenant_id", "product_id", name="uq_manufacturing_sku_tenant_product"),

@@ -14,7 +14,9 @@ from app.modules.manufacturing.schemas import (
     SkuProfileUpdate,
 )
 
-_RETURNABLE_MODELS = {"returnable", "company_owned", "franchise_owned", "customer_owned"}
+# The business's container lent out: it must come back. A customer-owned container is the customer's (a refill, or a
+# container sold outright), so it is never counted as owed back unless the business explicitly marks it returnable.
+_RETURNABLE_MODELS = {"returnable", "company_owned", "franchise_owned"}
 
 
 def _read(obj: ManufacturingSkuProfile) -> SkuProfileRead:
@@ -25,11 +27,43 @@ def _read(obj: ManufacturingSkuProfile) -> SkuProfileRead:
     return data
 
 
+async def _read_all(db: AsyncSession, rows) -> list[SkuProfileRead]:
+    """Profiles with their refill product's name (one query for the page)."""
+    ids = {r.refill_product_id for r in rows if r.refill_product_id}
+    names = dict((await db.execute(select(Product.id, Product.name).where(Product.id.in_(ids)))).all()) if ids else {}
+    out = []
+    for r in rows:
+        data = _read(r)
+        data.refill_product_name = names.get(r.refill_product_id)
+        out.append(data)
+    return out
+
+
 async def _product(db: AsyncSession, tenant_id: uuid.UUID, product_id: uuid.UUID) -> Product:
     product = await db.get(Product, product_id)
     if product is None or product.tenant_id != tenant_id:
         raise ValidationError("Product not found in this company")
     return product
+
+
+async def _validate_refill(db: AsyncSession, tenant_id: uuid.UUID, refill_id: uuid.UUID | None, product_id: uuid.UUID) -> None:
+    """The refill is another sellable product of this business, sold into the customer's own container: never the product itself,
+    never a container lent out (nothing is owed back on a refill) and never itself a product with a refill."""
+    if refill_id is None:
+        return
+    from app.modules.inventory.schemas.product import SALEABLE_ITEM_TYPES
+    if refill_id == product_id:
+        raise ValidationError("Choose a different product as the refill")
+    refill = await db.get(Product, refill_id)
+    if refill is None or refill.tenant_id != tenant_id or not refill.is_active:
+        raise ValidationError("Refill product not found in this company")
+    if (refill.item_type or "finished_good") not in SALEABLE_ITEM_TYPES:
+        raise ValidationError(f"'{refill.name}' is a {refill.item_type.replace('_', ' ')} item and can't be sold, so it can't be the refill")
+    profile = await SkuProfileRepository(db).get_by_product_for_tenant(tenant_id, refill_id)
+    if profile is not None and (profile.is_returnable or profile.container_model in _RETURNABLE_MODELS):
+        raise ValidationError(f"'{refill.name}' goes out in a returnable container; a refill goes into the customer's own container")
+    if profile is not None and profile.refill_product_id is not None:
+        raise ValidationError(f"'{refill.name}' has its own refill, so it can't be a refill")
 
 
 async def _validate_bom(
@@ -60,7 +94,7 @@ async def list_sku_profiles(
     is_active: bool | None = None,
 ) -> list[SkuProfileRead]:
     rows = await SkuProfileRepository(db).list_for_tenant(tenant_id, offset, limit, is_active)
-    return [_read(r) for r in rows]
+    return await _read_all(db, rows)
 
 
 async def count_sku_profiles(
@@ -75,7 +109,7 @@ async def get_sku_profile(
     obj = await SkuProfileRepository(db).get_by_id_for_tenant(tenant_id, id)
     if obj is None:
         raise NotFoundError("SKU profile not found")
-    return _read(obj)
+    return (await _read_all(db, [obj]))[0]
 
 
 async def _seed_water_categories(db: AsyncSession, tenant_id: uuid.UUID) -> None:
@@ -119,6 +153,7 @@ async def create_sku_profile(
         raise ConflictError("This product already has a manufacturing profile")
     _validate_container(data.container_model, data.is_returnable)
     await _validate_bom(db, tenant_id, data.default_bom_id, data.product_id)
+    await _validate_refill(db, tenant_id, data.refill_product_id, data.product_id)
 
     first = (await db.execute(select(ManufacturingSkuProfile.id).where(ManufacturingSkuProfile.tenant_id == tenant_id).limit(1))).first() is None
     obj = ManufacturingSkuProfile(tenant_id=tenant_id, **data.model_dump())
@@ -129,7 +164,7 @@ async def create_sku_profile(
         await _legacy_batch(db, tenant_id, data.product_id)
     await db.commit()
     obj = await repo.get_by_id_for_tenant(tenant_id, obj.id)
-    return _read(obj)
+    return (await _read_all(db, [obj]))[0]
 
 
 async def update_sku_profile(
@@ -146,13 +181,15 @@ async def update_sku_profile(
     _validate_container(container_model, is_returnable)
     if "default_bom_id" in payload:
         await _validate_bom(db, tenant_id, payload["default_bom_id"], obj.product_id)
+    if payload.get("refill_product_id"):
+        await _validate_refill(db, tenant_id, payload["refill_product_id"], obj.product_id)
 
     for field, value in payload.items():
         setattr(obj, field, value)
     await repo.save(obj)
     await db.commit()
     obj = await repo.get_by_id_for_tenant(tenant_id, id)
-    return _read(obj)
+    return (await _read_all(db, [obj]))[0]
 
 
 async def delete_sku_profile(

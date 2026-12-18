@@ -21,6 +21,7 @@ class SkuProfileCreate(BaseModel):
     expiry_policy_days: int | None = Field(default=None, ge=0)
     quality_spec_ref: str | None = None
     default_bom_id: uuid.UUID | None = None
+    refill_product_id: uuid.UUID | None = None
     notes: str | None = None
     is_active: bool = True
 
@@ -35,6 +36,7 @@ class SkuProfileUpdate(BaseModel):
     expiry_policy_days: int | None = Field(default=None, ge=0)
     quality_spec_ref: str | None = None
     default_bom_id: uuid.UUID | None = None
+    refill_product_id: uuid.UUID | None = None
     notes: str | None = None
     is_active: bool | None = None
 
@@ -56,6 +58,8 @@ class SkuProfileRead(BaseModel):
     expiry_policy_days: int | None = None
     quality_spec_ref: str | None = None
     default_bom_id: uuid.UUID | None = None
+    refill_product_id: uuid.UUID | None = None
+    refill_product_name: str | None = None
     notes: str | None = None
     is_active: bool
     created_at: datetime | None = None

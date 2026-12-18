@@ -20,10 +20,11 @@ const CONTAINER_MODELS = [
   { value: "returnable", label: "Returnable" },
   { value: "company_owned", label: "Company-owned" },
   { value: "franchise_owned", label: "Franchise-owned" },
-  { value: "customer_owned", label: "Customer-owned" },
+  { value: "customer_owned", label: "Customer-owned (refill or sold outright)" },
 ] as const;
 
-const RETURN_MODELS = new Set(["returnable", "company_owned", "franchise_owned", "customer_owned"]);
+// Containers the business lends out. A customer-owned container is the customer's, so it is not owed back.
+const RETURN_MODELS = new Set(["returnable", "company_owned", "franchise_owned"]);
 
 type FormState = {
   product_id: string;
@@ -36,6 +37,7 @@ type FormState = {
   expiry_policy_days: string;
   quality_spec_ref: string;
   default_bom_id: string;
+  refill_product_id: string;
   notes: string;
   is_active: boolean;
 };
@@ -51,6 +53,7 @@ const EMPTY_FORM: FormState = {
   expiry_policy_days: "",
   quality_spec_ref: "",
   default_bom_id: "",
+  refill_product_id: "",
   notes: "",
   is_active: true,
 };
@@ -76,6 +79,8 @@ export default function SkuProfilesPage() {
   const profiles = profilesQ.data?.items ?? [];
   const products = productsQ.data?.items ?? [];
   const boms = bomsQ.data?.items ?? [];
+  // Products that have their own refill can't be a refill themselves.
+  const refillOf = new Set(profiles.filter((p) => p.refill_product_id).map((p) => p.product_id));
 
   const createProfile = useCreateSkuProfile();
   const updateProfile = useUpdateSkuProfile();
@@ -104,6 +109,7 @@ export default function SkuProfilesPage() {
       expiry_policy_days: profile.expiry_policy_days != null ? String(profile.expiry_policy_days) : "",
       quality_spec_ref: profile.quality_spec_ref ?? "",
       default_bom_id: profile.default_bom_id ?? "",
+      refill_product_id: profile.refill_product_id ?? "",
       notes: profile.notes ?? "",
       is_active: profile.is_active,
     });
@@ -130,6 +136,7 @@ export default function SkuProfilesPage() {
       expiry_policy_days: form.expiry_policy_days ? Number(form.expiry_policy_days) : null,
       quality_spec_ref: form.quality_spec_ref.trim() || null,
       default_bom_id: form.default_bom_id || null,
+      refill_product_id: form.refill_product_id || null,
       notes: form.notes.trim() || null,
       is_active: form.is_active,
     };
@@ -154,7 +161,7 @@ export default function SkuProfilesPage() {
 
   const filled: Record<MfgFieldGroup, boolean> = {  // a field that already has a value is always shown
     volume: form.nominal_volume_ml !== "",
-    container: form.container_model !== "non_returnable" || form.is_returnable || form.container_asset_type.trim() !== "",
+    container: form.container_model !== "non_returnable" || form.is_returnable || form.container_asset_type.trim() !== "" || !!form.refill_product_id,
     expiry: form.expiry_policy_days !== "",
     batch_tracking: !form.batch_tracking,
     packaging: form.packaging_type.trim() !== "",
@@ -297,6 +304,12 @@ export default function SkuProfilesPage() {
                 onChange={(e) => setForm((f) => ({ ...f, is_returnable: e.target.checked }))} className="w-4 h-4 rounded" />
               Container is returnable
             </label>
+            <Field label="Also sold as a refill" hint="The product sold when the customer brings their own container. The till then asks: refill, or new container?">
+              <Select value={form.refill_product_id} onChange={(e) => setForm((f) => ({ ...f, refill_product_id: e.target.value }))}>
+                <option value="">Not sold as a refill</option>
+                {products.filter((p) => p.id !== form.product_id && !refillOf.has(p.id)).map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+              </Select>
+            </Field>
           </>}
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             {shows("expiry") && <Field label="Expiry (days)">

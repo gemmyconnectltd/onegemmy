@@ -325,6 +325,9 @@ export interface ApiSkuProfile {
   expiry_policy_days: number | null;
   quality_spec_ref: string | null;
   default_bom_id: string | null;
+  /** Sold as a refill too: the product sold into the customer's own container (the till asks which). */
+  refill_product_id?: string | null;
+  refill_product_name?: string | null;
   notes: string | null;
   is_active: boolean;
   created_at: string | null;
