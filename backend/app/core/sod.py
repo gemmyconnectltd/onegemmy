@@ -6,8 +6,9 @@ One rule per kind of approval, set per business (tenants.sod_policy) and optiona
 
 A missing rule takes its default. The manufacturing approvals (meter readings, BOMs, work orders, batch release) are always on by
 default. The others are on by default for a business that manufactures (it has SKU profiles) and off for a plain shop, so a one-person
-store keeps working until it chooses otherwise. The owner may approve their own work only when `owner_self_approve` is set, and every
-such approval is written to the audit log.
+store keeps working until it chooses otherwise. The business owner may always approve their own work (production included); every
+such approval is written to the audit log as an owner self-approval. Administrators and managers never approve their own work.
+(`owner_self_approve` is kept in the stored policy for older clients; it no longer restricts the owner.)
 """
 import uuid
 
@@ -53,13 +54,13 @@ async def rule_on(db: AsyncSession, tenant_id: uuid.UUID, action: str, branch_id
 
 async def enforce(db: AsyncSession, tenant_id: uuid.UUID, action: str, *, creator_id: uuid.UUID | None, actor_id: uuid.UUID | None,
                   actor_is_owner: bool = False, branch_id: uuid.UUID | None = None, entity_type: str = "", entity_id: str | None = None) -> None:
-    """Refuse when the approver is the person who created the record, unless the business switched the rule off (or lets its owner
-    self-approve, which is then audited)."""
+    """Refuse when the approver is the person who created the record, unless the business switched the rule off or the approver is the
+    business owner (always allowed, and audited)."""
     if creator_id is None or actor_id is None or creator_id != actor_id:
         return
     if not await rule_on(db, tenant_id, action, branch_id):
         return
-    if actor_is_owner and (await _policy(db, tenant_id)).get("owner_self_approve"):
+    if actor_is_owner:
         from app.modules.audit.service import record_audit
         await record_audit(db, tenant_id=tenant_id, actor_user_id=actor_id, actor_name=None, action="sod.owner_self_approval",
                            entity_type=entity_type or action, entity_id=entity_id, summary=f"Owner self-approved ({ACTIONS.get(action, action)})")

@@ -52,8 +52,8 @@ async def requests(db: AsyncSession, user: Any, *, tab: str, search: str | None,
     t = user.tenant_id
     take = offset + limit
     like = f"%{search.strip()}%" if search else None
-    from app.core.sod import _policy, is_owner_role
-    owner_self = is_owner_role(user) and bool((await _policy(db, t)).get("owner_self_approve"))
+    from app.core.sod import is_owner_role
+    owner_self = is_owner_role(user)  # the owner may decide their own requests (audited)
     rows: list[dict] = []
     total = 0
     since = datetime.combine(start, time.min) if start else None
@@ -99,7 +99,7 @@ async def requests(db: AsyncSession, user: Any, *, tab: str, search: str | None,
                     "requested_by_id": str(a.requested_by) if a.requested_by else None, "requested_at": a.created_at, "decided_by": a.decided_by_name,
                     "decided_at": a.decided_at, "branch_id": str(a.branch_id) if a.branch_id else None, "amount": a.payload.get("new_price") or a.payload.get("total"),
                     "impact": impact(a.kind, a.payload),
-                    "can_decide": a.status == "pending" and (a.requested_by != user.id or (owner_self and a.kind == "stock_adjustment"))
+                    "can_decide": a.status == "pending" and (a.requested_by != user.id or owner_self)
                                   and can_decide(user, a.kind) and _branch_ok(user, a.branch_id),
                     "self_approved": a.status == "approved" and a.decided_by is not None and a.decided_by == a.requested_by,
                     "link": f"/approvals?request={a.id}"}

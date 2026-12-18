@@ -359,17 +359,16 @@ async def test_a_price_below_the_list_needs_an_approved_override_used_once(db):
                                          active_branch_id=w.main.id)
 
 
-# ── B10. The owner self-approves only when the business allows it, audited ───
+# ── B10. The owner may always approve their own work (production included), audited; nobody else may ───
 
-async def test_owner_self_approval_needs_the_explicit_setting_and_is_audited(db):
+async def test_the_owner_self_approves_without_a_setting_and_it_is_audited(db):
     from app.core.sod import enforce
     from app.modules.audit.models import AuditLog
     w = await world(db)
-    with pytest.raises(ForbiddenError):
-        await enforce(db, w.t.id, "batch_release", creator_id=w.owner.id, actor_id=w.owner.id, actor_is_owner=True)
-    w.t.sod_policy = {"owner_self_approve": True, "branches": {str(w.other.id): {"returns": False}}}
+    w.t.sod_policy = {"branches": {str(w.other.id): {"returns": False}}}
     await db.flush()
-    await enforce(db, w.t.id, "batch_release", creator_id=w.owner.id, actor_id=w.owner.id, actor_is_owner=True)
+    for action in ("batch_release", "work_order_approval", "bom_approval", "meter_reading_review", "stock_adjustment", "returns"):
+        await enforce(db, w.t.id, action, creator_id=w.owner.id, actor_id=w.owner.id, actor_is_owner=True)
     assert (await db.execute(select(AuditLog).where(AuditLog.tenant_id == w.t.id, AuditLog.action == "sod.owner_self_approval"))).scalars().first()
     with pytest.raises(ForbiddenError):  # still never for anyone else
         await enforce(db, w.t.id, "batch_release", creator_id=w.qc.id, actor_id=w.qc.id)

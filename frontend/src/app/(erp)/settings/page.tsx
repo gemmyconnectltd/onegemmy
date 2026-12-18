@@ -6,8 +6,7 @@ import { Button } from "@/components/ui/Button";
 import { Building2, ShieldCheck, Store } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Field, Input, Select } from "@/components/ui/Form";
-import { useCurrentTenant, useMyEntitlements, useSegregationPolicy, useSetSegregationPolicy, useUpdateMyTenant } from "@/lib/api/hooks";
-import { Toggle } from "@/components/ui/Toggle";
+import { useCurrentTenant, useMyEntitlements, useUpdateMyTenant } from "@/lib/api/hooks";
 import type { Tenant } from "@/lib/api";
 import { PageLoader } from "@/components/ui/PageLoader";
 import { NotAvailable, SaveBar, SettingsCard } from "@/components/settings/parts";
@@ -86,28 +85,14 @@ function BusinessInfoForm({ tenant }: { tenant: Tenant }) {
   );
 }
 
-/** Business Settings › Approvals: whether the owner may approve their own manufacturing and quality steps. Owner only; off by default.
- *  The backend enforces it (work-order approval, batch release, return approval, stock adjustments) and audits every self-approval. */
+/** Business Settings › Approvals: who may approve whose work. The owner may always approve their own steps (production included); the
+ *  backend audits every such approval and marks it "Self-approved". Everyone else always needs a second person. */
 function ApprovalsCard() {
-  const policy = useSegregationPolicy();
-  const save = useSetSegregationPolicy();
-  const [error, setError] = useState<string | null>(null);
-  const data = policy.data;
-  const change = async (on: boolean) => {
-    if (!data) return;
-    setError(null);
-    try { await save.mutateAsync({ rules: data.rules, branches: data.branches, owner_self_approve: on }); }
-    catch (err: unknown) { setError((err as { detail?: string })?.detail ?? "Couldn't save the approval setting. Try again."); }
-  };
   return (
     <SettingsCard title="Approvals" description="Who may approve whose work." icon={ShieldCheck}>
-      <div className="flex items-start justify-between gap-4 py-3">
-        <div className="min-w-0">
-          <p className="text-sm font-semibold text-foreground">Allow the owner to approve their own manufacturing and quality steps</p>
-          <p className="mt-0.5 text-xs text-muted">Work-order approval, batch release, return approval and stock adjustments. Only the Owner role, every time recorded in the audit log and marked &ldquo;Self-approved&rdquo;. Everyone else always needs a second person.</p>
-          {error && <p role="alert" className="mt-1 text-[12px] font-medium text-red-600 dark:text-red-400">{error}</p>}
-        </div>
-        <Toggle checked={!!data?.owner_self_approve} onChange={(on) => void change(on)} disabled={!data || save.isPending} label="Allow owner self-approval" />
+      <div className="py-3">
+        <p className="text-sm font-semibold text-foreground">The owner can approve everything, including their own records</p>
+        <p className="mt-0.5 text-xs text-muted">Production orders, recipes, batch release, meter readings, stock adjustments and returns. Every time the owner approves their own record it is written to the audit log and marked &ldquo;Self-approved&rdquo;. Administrators, managers and everyone else always need a second person.</p>
       </div>
     </SettingsCard>
   );
