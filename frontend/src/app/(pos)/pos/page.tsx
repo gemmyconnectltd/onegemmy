@@ -4,7 +4,7 @@ import { fromBusinessInput } from "@/lib/date";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useWideScreen } from "@/components/ui/ListFilters";
 import { useQueryClient } from "@tanstack/react-query";
-import { RefreshCw, Search, X } from "lucide-react";
+import { Boxes, RefreshCw, Search, ShoppingBag, Store, X } from "lucide-react";
 
 import { CartPanel } from "@/components/pos/CartPanel";
 import { timeLabel } from "@/components/pos/constants";
@@ -791,30 +791,48 @@ export default function POSPage() {
   };
 
   useEffect(() => { holdRef.current = holdSale; });  // F8 always holds the sale as it is now
-  const channelBar = !wholesaleOn ? null : (
-    // Always in view above the lines (sticky); in Wholesale the bar is tinted and says so, so the mode is never missed.
-    <div className={`sticky top-0 z-10 flex shrink-0 flex-col gap-1 border-b px-3 py-2 ${channel === "wholesale" ? "border-accent/30 bg-accent/10" : "border-border bg-card"}`}>
-      <div role="radiogroup" aria-label="Sales channel" className="flex flex-1 rounded-lg border border-border bg-surface p-0.5">
-        {(["retail", "wholesale"] as const).map((c) => (
-          <button key={c} type="button" role="radio" aria-checked={channel === c} onClick={() => void switchChannel(c)}
-            className={`flex-1 rounded-md px-3 py-1.5 text-xs font-semibold transition-colors ${channel === c ? "bg-accent text-white" : "text-muted hover:text-foreground"}`}>
-            {c === "retail" ? "Retail sale" : "Wholesale sale"}</button>))}
+  // Retail / Wholesale lives in the top bar; in Wholesale the cart keeps a tinted line saying so, so the mode is never missed.
+  const channelSwitch = !wholesaleOn ? null : (
+    <div className={`flex items-center gap-2 rounded-xl border-2 px-2 py-1 ${channel === "wholesale" ? "border-accent bg-accent/10" : "border-border bg-surface"}`}>
+      <span className="hidden pl-1 text-[11px] font-bold uppercase tracking-wide text-muted sm:inline">Sale type</span>
+      <div role="radiogroup" aria-label="Sale type" className="flex rounded-lg bg-card p-0.5 shadow-sm">
+        {(["retail", "wholesale"] as const).map((c) => {
+          const Icon = c === "retail" ? ShoppingBag : Boxes;
+          return (
+            <button key={c} type="button" role="radio" aria-checked={channel === c} onClick={() => void switchChannel(c)}
+              className={`flex min-h-9 items-center gap-1.5 rounded-md px-3.5 text-sm font-bold transition-colors ${channel === c ? "bg-accent text-white shadow" : "text-muted hover:text-foreground"}`}>
+              <Icon size={15} aria-hidden />{c === "retail" ? "Retail" : "Wholesale"}</button>
+          );
+        })}
       </div>
-      {channel === "wholesale" && <p className="text-[11px] font-semibold text-accent">Wholesale prices · below a minimum, retail applies</p>}
     </div>
   );
+  const channelBar = wholesaleOn && channel === "wholesale" ? (
+    <p className="shrink-0 border-b border-accent/30 bg-accent/10 px-3 py-1.5 text-[11px] font-semibold text-accent">Wholesale sale · below a minimum, retail applies</p>
+  ) : null;
   // Branch prices: someone who works in several branches can sell for another one here; the cart is repriced with a confirm.
   const sellBranches = myBranches.data?.items ?? [];
-  const branchBar = tenant?.branch_pricing && !user?.branchId && sellBranches.length > 1 && (
-    <div className="flex shrink-0 items-center gap-2 border-b border-border px-3 py-2">
-      <label htmlFor="pos-branch" className="shrink-0 text-xs font-semibold text-muted">Prices of</label>
-      <Select id="pos-branch" value={activeBranchId ?? ""} className="h-8 min-w-0 flex-1 text-xs"
+  // The branch switch is for a business with more than one branch, and only for those who work in every branch (Owner, Admin,
+  // Operations Manager); everyone else sees the branch they sell in, as a label.
+  const seesAllBranches = useMyEntitlements().data?.features?.all_branches === true;
+  // The branch the till sells for: the one chosen, else the person's own, else the business's main branch.
+  const branchName = sellBranches.find((b) => b.id === activeBranchId)?.name ?? user?.branchName
+    ?? (sellBranches.find((b) => (b as { is_main?: boolean }).is_main) ?? sellBranches[0])?.name ?? null;
+  const branchSwitch = seesAllBranches && sellBranches.length > 1 ? (
+    <label className={`flex items-center gap-2 rounded-xl border-2 px-2 py-1 ${activeBranchId ? "border-border bg-surface" : "border-(--warning) bg-(--warning)/10"}`}>
+      <Store size={16} aria-hidden className="shrink-0 text-muted" />
+      <span className="hidden shrink-0 text-[11px] font-bold uppercase tracking-wide text-muted sm:inline">Branch</span>
+      <Select id="pos-branch" aria-label="Branch you are selling in" value={activeBranchId ?? ""} className="h-9 w-44 text-sm font-semibold"
         onChange={(e) => setActiveBranchId(e.target.value || null)}>
         {!activeBranchId && <option value="">Choose a branch</option>}
         {sellBranches.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
       </Select>
-    </div>
-  );
+    </label>
+  ) : branchName ? (
+    <span className="flex min-h-11 items-center gap-2 rounded-xl border-2 border-border bg-surface px-3 text-sm font-semibold text-foreground">
+      <Store size={16} aria-hidden className="text-muted" />{branchName}
+    </span>
+  ) : null;
   const containerBar = hasReturnable && (
     <div className="flex shrink-0 items-center gap-2 border-b border-border px-3 py-2">
       <label className="flex flex-1 items-center gap-2 text-xs font-semibold text-muted">Empties back
@@ -826,7 +844,7 @@ export default function POSPage() {
     </div>
   );
   const cartPanel = (
-            <div className="flex h-full min-h-0 flex-col">{branchBar}{channelBar}{containerBar}<div className="min-h-0 flex-1">
+            <div className="flex h-full min-h-0 flex-col">{channelBar}{containerBar}<div className="min-h-0 flex-1">
             <CartPanel
               cart={cart.map(item => {
                 const product = products.find(product => product.id === item.product_id);
@@ -977,6 +995,7 @@ export default function POSPage() {
         showLang={showLang}
         onSetLocale={(c) => setLocale(c)}
         onToggleTheme={() => setTheme(theme === "dark" ? "light" : "dark")}
+        controls={channelSwitch || branchSwitch ? <>{channelSwitch}{branchSwitch}</> : undefined}
       />
 
       {/* Body */}

@@ -101,6 +101,9 @@ async def get_current_tenant_entitlements(db: DbSession, current_user: CurrentUs
         features["pos_salesperson_picker"] = await may_choose_salesperson(db, current_user)
         from app.core.sod import is_manufacturer
         features["manufacturer"] = await is_manufacturer(db, current_user.tenant_id)  # makes its own stock: no typed-in stock
+        # Whether this person sees and works in every branch (Owner, Admin, Operations Manager): the till's branch switch.
+        from app.core.branches import sees_every_branch
+        features["all_branches"] = sees_every_branch(current_user)
         # The manufacturing workflows this business switched on (Manufacturing › Settings), so the menu shows only their pages.
         from app.modules.manufacturing.service.settings import SWITCHES
         from app.modules.manufacturing.service.settings import (

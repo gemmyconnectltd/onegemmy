@@ -24,13 +24,15 @@ interface POSHeaderProps {
   showLang: boolean;
   onSetLocale: (code: LocaleCode) => void;
   onToggleTheme: () => void;
+  /** The sale's own switches (Retail / Wholesale, the branch whose prices apply), kept in the top bar. */
+  controls?: React.ReactNode;
 }
 
 export function POSHeader({
   heldCount, heldOrders, showHeld, todayCount, todayRevenue,
   locale, locales, currencySymbol, fmt, theme,
   onToggleHeld, onResumeHeld, onDeleteHeld,
-  onToggleLang, showLang, onSetLocale, onToggleTheme,
+  onToggleLang, showLang, onSetLocale, onToggleTheme, controls,
 }: POSHeaderProps) {
   return (
     <header className="flex-shrink-0 z-20 bg-card border-b border-border ">
@@ -58,6 +60,8 @@ export function POSHeader({
           <span className="w-px h-4 bg-accent/20" />
           <span className="text-[13px] font-bold font-mono text-foreground">{currencySymbol} {fmt(todayRevenue)}</span>
         </div>
+
+        {controls && <div className="flex flex-wrap items-center gap-2">{controls}</div>}
 
         <div className="ml-auto flex items-center gap-2">
           {/* Returns: take back one or two items from an earlier sale */}
