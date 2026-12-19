@@ -10,3 +10,6 @@ __pycache__/
 .vercel
 .env*
 flutter_app/.vscode/
+
+# Local dev: backups of scrambled passwords made by scripts/dev_set_passwords.py
+backend/.dev-password-backups/

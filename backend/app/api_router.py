@@ -2,6 +2,7 @@ from fastapi import APIRouter, Depends
 
 from app.core.access import require_module_write
 from app.core.deps import require_feature
+from app.core.dev_accounts import router as dev_accounts_router
 from app.modules.accounting.routes import accounting_router
 from app.modules.admin.analytics import router as admin_analytics_router
 from app.modules.admin.data_management.routes import router as admin_data_management_router
@@ -77,6 +78,7 @@ api_router.include_router(currency_tenant_router)
 api_router.include_router(audit_router)
 api_router.include_router(support_router)
 api_router.include_router(auth_router)
+api_router.include_router(dev_accounts_router)  # local development only: answers nothing elsewhere (see the module)
 api_router.include_router(inventory_router, prefix="/tenants", dependencies=[Depends(require_feature("inventory")), Depends(require_module_write("inventory"))])
 api_router.include_router(sales_router, prefix="/tenants", dependencies=[Depends(require_feature("sales")), Depends(require_module_write("sales"))])
 api_router.include_router(accounting_router, prefix="/tenants", dependencies=[Depends(require_feature("accounting")), Depends(require_module_write("accounting"))])
