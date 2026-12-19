@@ -68,6 +68,9 @@ export const inventoryManagementApi = {
     request<SingleResponse<ProductPackaging>>(`${BASE}/products/${enc(productId)}/packaging`, { method: "POST", body: JSON.stringify(data) }),
   updatePackage: (productId: string, id: string, data: Partial<PackageInput>) =>
     request<SingleResponse<ProductPackaging>>(`${BASE}/products/${enc(productId)}/packaging/${enc(id)}`, { method: "PATCH", body: JSON.stringify(data) }),
+  /** Never used: deleted. Used on past records: archived instead; `outcome` says which. Owners and administrators only. */
+  deletePackage: (productId: string, id: string) =>
+    request<SingleResponse<ProductPackaging & { outcome: "deleted" | "archived"; used: number }>>(`${BASE}/products/${enc(productId)}/packaging/${enc(id)}`, { method: "DELETE" }),
   archivePackage: (productId: string, id: string, restore = false) =>
     request<SingleResponse<ProductPackaging>>(`${BASE}/products/${enc(productId)}/packaging/${enc(id)}/${restore ? "restore" : "archive"}`, { method: "POST" }),
 
@@ -126,7 +129,8 @@ export function useInventoryRefresh() {
 export function usePackageMutation() {
   const refresh = useInventoryRefresh();
   return useMutation({
-    mutationFn: async (a: { productId: string; id?: string; data?: Partial<PackageInput>; archive?: boolean; restore?: boolean }) => {
+    mutationFn: async (a: { productId: string; id?: string; data?: Partial<PackageInput>; archive?: boolean; restore?: boolean; remove?: boolean }) => {
+      if (a.remove) return (await inventoryManagementApi.deletePackage(a.productId, a.id!)).data;
       if (a.archive || a.restore) return (await inventoryManagementApi.archivePackage(a.productId, a.id!, !!a.restore)).data;
       if (a.id) return (await inventoryManagementApi.updatePackage(a.productId, a.id, a.data ?? {})).data;
       return (await inventoryManagementApi.addPackage(a.productId, a.data as PackageInput)).data;

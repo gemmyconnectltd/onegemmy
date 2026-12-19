@@ -52,7 +52,10 @@ export function useStockPlaces(productId: string | undefined, enabled: boolean) 
     .filter((row) => row.editable && (row.shared ? !activeBranchId : !activeBranchId || row.branch_id === activeBranchId))
     .flatMap((row) => row.warehouses.filter((w) => w.active !== false)
       .map((w) => ({ id: w.id, label: activeBranchId ? w.name : `${row.name} · ${w.name}`, onHand: w.on_hand, branchId: row.branch_id, branchName: row.name, warehouseName: w.name }))) : [];
-  return { loading: !!productId && q.isLoading, uses, places };
+  // The whole business's stock of this product (every branch this person may see) and how many branches that covers.
+  const total = uses ? Number(q.data?.total_on_hand ?? 0) : 0;
+  const branchCount = uses ? (q.data?.items ?? []).filter((row) => !row.shared).length : 0;
+  return { loading: !!productId && q.isLoading, uses, places, total, branchCount };
 }
 
 interface RestockDrawerProps {

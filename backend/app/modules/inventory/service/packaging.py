@@ -306,6 +306,27 @@ async def set_active(db: AsyncSession, tenant_id: uuid.UUID, user, product_id: u
     return await list_for_product(db, tenant_id, product.id, include_archived=True)
 
 
+async def delete(db: AsyncSession, tenant_id: uuid.UUID, user, product_id: uuid.UUID, packaging_id: uuid.UUID) -> dict:
+    """Delete a package. One never used (no sale, purchase or stock adjustment line, no recipe line) is removed with its prices.
+    One already used is archived instead, so the records that used it keep their size and price. Says which happened."""
+    from app.modules.manufacturing.models.bom import BillOfMaterialItem
+    product = await _product(db, tenant_id, product_id, lock=True)
+    pack = await _get(db, tenant_id, product_id, packaging_id)
+    used = (await usage(db, {pack.id})).get(pack.id, 0)
+    used += (await db.execute(select(func.count()).select_from(BillOfMaterialItem).where(BillOfMaterialItem.packaging_id == pack.id))).scalar_one()
+    name = pack.name
+    if used:
+        result = await set_active(db, tenant_id, user, product_id, packaging_id, False) if pack.is_active else await list_for_product(db, tenant_id, product.id, include_archived=True)
+        return {**result, "outcome": "archived", "used": used}
+    await db.delete(pack)
+    await db.flush()
+    await sync_product(db, product)
+    await record_audit(db, tenant_id=tenant_id, actor_user_id=user.id, actor_name=user.full_name, action="product.packaging.delete",
+                       entity_type="product", entity_id=str(product.id), summary=f"{product.name}: package {name} deleted")
+    await db.commit()
+    return {**await list_for_product(db, tenant_id, product.id, include_archived=True), "outcome": "deleted", "used": 0}
+
+
 async def sync_from_product_form(db: AsyncSession, tenant_id: uuid.UUID, user, product: Product) -> None:
     """The product form still edits one package (purchase unit + units per package). Keep the packaging list in step: the default
     package takes the new size, or, when that package is already used on past lines, is archived and replaced, so history stays."""

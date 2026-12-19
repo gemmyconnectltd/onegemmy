@@ -10,7 +10,8 @@ import { X } from "lucide-react";
 export type DrawerSide = "left" | "right" | "center" | "bottom";
 /** `wide`: big forms (e.g. a product's full edit). Centred, it fills the phone screen and takes up to 56rem (92% of the window)
  *  from tablets up, with the title and the save bar fixed while the fields scroll. */
-export type DrawerSize = "sm" | "md" | "lg" | "xl" | "document" | "wide";
+/** `full`: the largest centred form (up to 80rem, 96% of the window), for a product's full edit with its packages and branches. */
+export type DrawerSize = "sm" | "md" | "lg" | "xl" | "document" | "wide" | "full";
 interface DrawerProps {
   open: boolean; onClose: () => void; title?: string; description?: string;
   side?: DrawerSide; size?: DrawerSize; children?: ReactNode; footer?: ReactNode;
@@ -29,10 +30,10 @@ const serverSnapshot = () => false;
 const overlayStack: string[] = [];
 let originalOverflow = "";
 const SIDE_WIDTHS: Record<DrawerSize, string> = {
-  sm: "sm:w-80", md: "sm:w-96", lg: "sm:w-[420px]", xl: "sm:w-[480px]", document: "sm:w-[480px]", wide: "sm:w-[560px]",
+  sm: "sm:w-80", md: "sm:w-96", lg: "sm:w-[420px]", xl: "sm:w-[480px]", document: "sm:w-[480px]", wide: "sm:w-[560px]", full: "sm:w-[640px]",
 };
 const CENTER_WIDTHS: Record<DrawerSize, string> = {
-  sm: "max-w-sm", md: "max-w-md", lg: "max-w-lg", xl: "max-w-xl", document: "max-w-3xl", wide: "sm:max-w-[min(56rem,92vw)]",
+  sm: "max-w-sm", md: "max-w-md", lg: "max-w-lg", xl: "max-w-xl", document: "max-w-3xl", wide: "sm:max-w-[min(56rem,92vw)]", full: "sm:max-w-[min(80rem,96vw)]",
 };
 const controls = 'a[href], button:not([disabled]), input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
@@ -69,7 +70,7 @@ export function Drawer({ open, onClose, title, description, side = "right", size
     const fit = () => {
       const height = window.visualViewport?.height ?? window.innerHeight;
       // A wide centred form fills a phone screen; everything else centred keeps a 16px margin around it.
-      const margin = side === "center" && !(size === "wide" && window.innerWidth < 640) ? 32 : 0;
+      const margin = side === "center" && !((size === "wide" || size === "full") && window.innerWidth < 640) ? 32 : 0;
       if (panel.current) panel.current.style.maxHeight = `${Math.max(160, height - margin)}px`;
       if (panel.current?.contains(document.activeElement)) (document.activeElement as HTMLElement)?.scrollIntoView?.({ block: "nearest" });
     };
@@ -90,7 +91,7 @@ export function Drawer({ open, onClose, title, description, side = "right", size
   }, [open, isClient, id, side, size]);
   if (!open || !isClient) return null;
   const centered = side === "center";
-  const fullOnPhone = centered && size === "wide";
+  const fullOnPhone = centered && (size === "wide" || size === "full");
   const sheet = side === "bottom";
   const placement = centered
     ? fullOnPhone

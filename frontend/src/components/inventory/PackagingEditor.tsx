@@ -1,6 +1,8 @@
 "use client";
 import { useState } from "react";
-import { Archive, Pencil, Plus, RotateCcw } from "lucide-react";
+import { Archive, Pencil, Plus, RotateCcw, Trash2 } from "lucide-react";
+import { useConfirmDialog } from "@/components/ui/ConfirmDialog";
+import { toast } from "@/lib/feedback";
 import { Button } from "@/components/ui/Button";
 import { Field, Input, Select } from "@/components/ui/Form";
 import { TableScroll } from "@/components/ui/TableScroll";
@@ -34,7 +36,10 @@ const num = (v: string) => (v.trim() === "" ? null : Number(v));
  */
 export function PackagingEditor({ productId }: { productId: string }) {
   const { currencySymbol } = useAppConfig();
-  const { hasPermission } = useAuth();
+  const { hasPermission, user } = useAuth();
+  // Deleting is for owners and administrators (the server enforces the same rule).
+  const canDelete = !!user && (user.isSuperuser || ["owner", "admin"].includes((user.role ?? "").toLowerCase()));
+  const { confirm, dialog: confirmDialog } = useConfirmDialog();
   const canEdit = hasPermission("items:update");
   const canPrice = useCanPrice();
   const q = useProductPackaging(productId, true);
@@ -72,10 +77,26 @@ export function PackagingEditor({ productId }: { productId: string }) {
     catch (e) { setProblem((e as { detail?: string })?.detail ?? (e as Error).message); }
   };
 
+  const remove = (p: Package) => confirm({
+    title: `Delete ${p.name}?`,
+    message: p.used_on > 0
+      ? `${p.name} is on ${p.used_on} past document${p.used_on === 1 ? "" : "s"}, so it can't be erased: it will be archived instead (hidden from new sales and purchases; those records keep it).`
+      : `${p.name} and its prices are removed. Stock is not affected: it is kept in ${data?.base_unit ?? "base units"}.`,
+    confirmLabel: p.used_on > 0 ? "Archive it" : "Delete package", danger: true,
+    onConfirm: async () => {
+      setProblem(null);
+      try {
+        const done = await save.mutateAsync({ productId, id: p.id, remove: true }) as { outcome?: string };
+        toast(done?.outcome === "archived" ? `${p.name} archived: it is used on past records` : `${p.name} deleted`, "success");
+      } catch (e) { setProblem((e as { detail?: string })?.detail ?? (e as Error).message); }
+    },
+  });
+
   if (q.isLoading || q.error || !data) return <TableState loading={q.isLoading} error={q.error} onRetry={() => void q.refetch()} empty={!data} title="Product not found" />;
   const sizeNow = Number(draft.units_per_package) || 0;
   return (
     <div className="space-y-4">
+      {confirmDialog}
       <div className="grid gap-3 sm:grid-cols-3">
         <div className="rounded-lg border border-border bg-surface px-3 py-2"><p className="text-xs text-muted">Base unit (stock is kept in it)</p><p className="font-semibold">{data.base_unit ?? "Not set"}</p></div>
         <div className="rounded-lg border border-border bg-surface px-3 py-2"><p className="text-xs text-muted">Unit price</p><p className="font-semibold tabular-nums">{money(data.price)} <span className="text-xs font-normal text-muted">per {base}</span></p></div>
@@ -107,6 +128,7 @@ export function PackagingEditor({ productId }: { productId: string }) {
                     <td className="px-3 py-2 text-right">{canEdit && <div className="flex justify-end gap-1">
                       {p.is_active && <Button size="sm" variant="ghost" aria-label={`Edit ${p.name}`} onClick={() => open(p)}><Pencil size={13} aria-hidden /></Button>}
                       <Button size="sm" variant="ghost" disabled={save.isPending} aria-label={p.is_active ? `Archive ${p.name}` : `Restore ${p.name}`} onClick={() => void archive(p, !p.is_active)}>{p.is_active ? <Archive size={13} aria-hidden /> : <RotateCcw size={13} aria-hidden />}</Button>
+                      {canDelete && <Button size="sm" variant="ghost" disabled={save.isPending} aria-label={`Delete ${p.name}`} title="Delete" onClick={() => remove(p)}><Trash2 size={13} aria-hidden className="text-(--error)" /></Button>}
                     </div>}</td>
                   </tr>);
               })}</tbody>

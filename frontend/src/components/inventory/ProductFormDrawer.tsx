@@ -1,5 +1,4 @@
 "use client";
-import Link from "next/link";
 
 import { useState, useRef } from "react";
 import { XCircle, ImagePlus, X } from "lucide-react";
@@ -26,6 +25,7 @@ const MANUFACTURER_STOCK_NOTE = "Stock comes from production and quality release
 import { useStockPlaces, applyStockChange, type StockPlace } from "./RestockDrawer";
 import { BranchPriceGrid } from "./BranchPriceGrid";
 import { OpeningStockPanel } from "./OpeningStockPanel";
+import { PackagingEditor } from "./PackagingEditor";
 
 /** Neighbouring branches alternate tints so each branch's warehouses read as one group. Only brand and neutral tints:
  *  amber and red mean warning and error in the design system. */
@@ -331,6 +331,12 @@ function SingleForm({ initial, onClose, onSubmit, color, stockNote, minStockLabe
   const baseName = unitOptions.find((u) => u.id === form.unit_id)?.name ?? form.unit ?? "";
   const packName = units.find((u) => u.id === form.packUnitId)?.name ?? "";
   const wsUnit = wsLine?.unit_name ?? (packName || baseName);
+  // A wholesale price under the cost of what it covers is allowed but loses money: said here, before it reaches a sale.
+  const wsBelowCost = (() => {
+    const price = Number(wsShown.price), cost = Number(form.cost), size = wsLine?.units_per_package || 1;
+    if (!askCost || !(price > 0) || !(cost > 0) || price >= cost * size) return null;
+    return `Below cost: ${size > 1 ? `one ${wsUnit} costs ${(cost * size).toLocaleString()}` : `it costs ${cost.toLocaleString()}`}. Wholesale sales at this price lose money (the till will warn).`;
+  })();
   // A stock figure in base units, said in packages too: 100 Piece with 6 per Carton = "16 Carton + 4 Piece".
   const inPackages = (value: string) => {
     const qty = Number(value);
@@ -350,7 +356,7 @@ function SingleForm({ initial, onClose, onSubmit, color, stockNote, minStockLabe
       title={initial ? "Edit Product" : "Add Product"}
       description={initial ? `Update ${initial.name}` : "Create a new product in your inventory"}
       side="center"
-      size="wide"
+      size="full"
       footer={<form onSubmit={submit}><FormFooter submitLabel={initial ? "Save Changes" : "Add Product"} busy={submitting} busyLabel="Saving…" onCancel={onClose} disabled={!valid || submitting} color={color} /></form>}
     >
       {/* Wide screens: the picture on the left (it stays while the fields scroll), the fields on the right. */}
@@ -453,6 +459,7 @@ function SingleForm({ initial, onClose, onSubmit, color, stockNote, minStockLabe
                 {unitOptions.map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}
               </Select>
             </Field>
+            {!editing && <>
             <Field label="Package / purchase unit" hint={packLocked ? "Serial-numbered items are counted one by one" : "Leave as none if it is only bought and sold loose"}>
               <Select value={form.packUnitId} disabled={packLocked} onChange={(e) => setForm((f) => ({ ...f, packUnitId: e.target.value, ...(e.target.value ? {} : { unitsPerPack: "", saleUnitId: f.saleUnitId === f.packUnitId ? "" : f.saleUnitId }) }))}>
                 <option value="">None</option>
@@ -462,6 +469,7 @@ function SingleForm({ initial, onClose, onSubmit, color, stockNote, minStockLabe
             <Field label={`${baseName || "Base units"} per package`} hint={form.packUnitId ? `How many ${baseName} are in one ${packName}` : "Choose a package unit first"}>
               <Input type="number" min="0" step="any" value={form.unitsPerPack} disabled={!form.packUnitId} onChange={(e) => set("unitsPerPack", e.target.value)} placeholder="e.g. 60" className="font-mono" aria-label="Units per package" />
             </Field>
+            </>}
             <Field label="Default selling unit" hint="What the till starts with">
               <Select value={form.saleUnitId} onChange={(e) => set("saleUnitId", e.target.value)}>
                 <option value="">{baseName ? `${baseName} (base unit)` : "Base unit"}</option>
@@ -469,11 +477,15 @@ function SingleForm({ initial, onClose, onSubmit, color, stockNote, minStockLabe
               </Select>
             </Field>
           </div>
-          {packSize > 1 && <p className="text-xs font-medium text-foreground">1 {packName} = {packSize.toLocaleString()} {baseName}. Stock stays in {baseName}; it is shown with its equivalent in {packName}.</p>}
+          {!editing && packSize > 1 && <p className="text-xs font-medium text-foreground">1 {packName} = {packSize.toLocaleString()} {baseName}. Stock stays in {baseName}; it is shown with its equivalent in {packName}.</p>}
           {packProblem && <p role="alert" className="text-xs text-red-600">{packProblem}</p>}
-          <p className="text-xs text-muted">{productId
-            ? <>More packages (e.g. Carton and Pack), their barcodes and retail prices: <Link href={`/inventory/packaging?product=${productId}`} className="font-medium text-accent hover:underline">Manage packaging</Link>.</>
-            : "After saving, add more packages, their barcodes and retail prices in Packaging & Units."}</p>
+          {productId ? (
+            // Editing: every package (Carton, Pack…), its size, barcode and prices, managed here without leaving the product.
+            <div className="space-y-2 border-t border-border pt-3">
+              <p className="text-sm font-medium text-foreground">Packages</p>
+              <PackagingEditor productId={productId} />
+            </div>
+          ) : <p className="text-xs text-muted">After saving, add more packages, their barcodes and prices here in Edit product.</p>}
         </fieldset>
         <div className={`grid grid-cols-1 gap-3 ${askCost ? "sm:grid-cols-2" : ""}`}>
           {askCost && <Field label={baseName ? `Cost per ${baseName}` : "Purchase price"} required hint={packSize > 1 ? `One ${packName} costs ${packSize.toLocaleString()} × this` : undefined}>
@@ -499,6 +511,7 @@ function SingleForm({ initial, onClose, onSubmit, color, stockNote, minStockLabe
               </div>
             )}
             {wsProblem && <p role="alert" className="text-xs text-red-600">{wsProblem}</p>}
+            {wsBelowCost && <p role="alert" className="text-xs font-medium text-(--warning)">{wsBelowCost}</p>}
           </fieldset>
         )}
         {wholesaleOn && !editing && <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
@@ -568,6 +581,20 @@ function SingleForm({ initial, onClose, onSubmit, color, stockNote, minStockLabe
                       })}
                     </div>);
                 })}</div>}
+            {stockQ.branchCount > 1 && (() => {
+              // Whole business: every branch's stock, with the counts typed here instead of the old figures.
+              const total = stockQ.total + changedCounts.reduce((sum, p) => sum + Number(countOf(p)) - (p.onHand ?? 0), 0);
+              const packs = inPackages(String(total));
+              return (
+                <div className="flex flex-wrap items-baseline justify-between gap-2 rounded-lg border border-border bg-surface px-3 py-2">
+                  <span className="text-sm font-semibold text-foreground">Whole business</span>
+                  <span className="text-right">
+                    <span className="block text-lg sm:text-xl font-extrabold tracking-tight text-foreground tabular-nums">{total.toLocaleString()} {baseName}</span>
+                    {packs && <span className="block text-xs text-muted tabular-nums">{packs}</span>}
+                  </span>
+                </div>
+              );
+            })()}
             <p className="text-xs text-muted">{changedCounts.length ? `${changedCounts.length} warehouse${changedCounts.length === 1 ? "" : "s"} changed. Each is saved as a stock adjustment, with who and when.` : "Change a count and save: it is recorded as a stock adjustment, with who and when."}</p>
           </fieldset>
         )}

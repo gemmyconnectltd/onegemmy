@@ -78,3 +78,10 @@ async def archive_package(product_id: uuid.UUID, packaging_id: uuid.UUID, db: Db
 @router.post("/inventory/products/{product_id}/packaging/{packaging_id}/restore")
 async def restore_package(product_id: uuid.UUID, packaging_id: uuid.UUID, db: DbSession, user: CurrentUser):
     return success_response(data=await svc.set_active(db, _tenant(user), user, product_id, packaging_id, True), message="Package restored")
+
+
+@router.delete("/inventory/products/{product_id}/packaging/{packaging_id}")
+async def delete_package(product_id: uuid.UUID, packaging_id: uuid.UUID, db: DbSession, user: CurrentUser):
+    """Never used: deleted. Used on past records: archived instead (they keep its size and price)."""
+    data = await svc.delete(db, _tenant(user), user, product_id, packaging_id)
+    return success_response(data=data, message="Package deleted" if data["outcome"] == "deleted" else "Package archived: it is used on past records")

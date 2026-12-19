@@ -264,7 +264,8 @@ function ProductsContent() {
       brand_id: v.brand_id && !v.brand_id.startsWith("__fb") ? v.brand_id : null,
       unit_id: v.unit_id && !v.unit_id.startsWith("__fb") ? v.unit_id : null,
       // Units & packaging (checked again on the server): the package unit, its size in base units, the default selling unit.
-      purchase_unit_id: v.packUnitId || null, conversion_factor: v.packUnitId ? v.unitsPerPack ?? 1 : 1, sale_unit_id: v.saleUnitId || null,
+      // Editing, the packages are managed in the form's own Packages section (saved there), so the update leaves them as they are.
+      ...(editing ? {} : { purchase_unit_id: v.packUnitId || null, conversion_factor: v.packUnitId ? v.unitsPerPack ?? 1 : 1 }), sale_unit_id: v.saleUnitId || null,
       // The product update never sends stock: a changed Stock figure is saved afterwards as a stock adjustment for its warehouse.
       // Opening stock is set on create.
       price: v.price, cost: v.cost, ...(!editing && !restricted && can("stock","update") && v.stock ? {stock:v.stock} : {}),
