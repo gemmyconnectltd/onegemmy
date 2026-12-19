@@ -50,7 +50,8 @@ def require_manage(user: Any) -> None:
 
 def own_branches(user: Any) -> set[uuid.UUID] | None:
     """The branches this person may change prices in; None = every branch (owners and people not limited to branches)."""
-    if user.is_superuser:
+    from app.core.branches import sees_every_branch
+    if sees_every_branch(user):
         return None
     ids = getattr(user, "branch_ids", None)
     if ids is None:
@@ -232,6 +233,7 @@ def _editable(user: Any, branch_id: uuid.UUID) -> bool:
 
 
 async def product_branches(db: AsyncSession, user: Any, product_id: uuid.UUID) -> dict:
+    from app.core.branches import sees_every_branch
     """The product's default price and cost and, for each active branch, whether it is sold there and at what price."""
     tenant_id = user.tenant_id
     await require_enabled(db, tenant_id)
@@ -243,7 +245,11 @@ async def product_branches(db: AsyncSession, user: Any, product_id: uuid.UUID) -
         "product_id": str(product.id), "name": product.name, "default_price": float(product.price),
         "default_wholesale_price": float(product.wholesale_price) if product.wholesale_price is not None else None,
         "cost": float(product.cost), "has_variants": product.has_variants, "currency": await get_base_currency(db, tenant_id),
-        "branches": [_row(b, by_branch.get(b.id), product.price, _editable(user, b.id), product.wholesale_price) for b in await _branches(db, tenant_id)],
+        # The Owner, Admins and the Operations Manager manage every branch; the product form shows "Sold in these branches" to them only.
+        "all_branches": sees_every_branch(user),
+        # Staff see their own branches only; the Owner and Operations Manager see every branch.
+        "branches": [_row(b, by_branch.get(b.id), product.price, _editable(user, b.id), product.wholesale_price) for b in await _branches(db, tenant_id)
+                     if (mine := own_branches(user)) is None or b.id in mine],
     }
 
 

@@ -127,6 +127,8 @@ export interface ApiBranchSetting {
 }
 export interface ApiProductBranches {
   product_id: string; name: string; default_price: number; default_wholesale_price?: number | null; cost: number; has_variants: boolean; currency: string; branches: ApiBranchSetting[];
+  /** The Owner, Admins and the Operations Manager manage every branch: only they get "Sold in these branches" in the product form. */
+  all_branches?: boolean;
 }
 export interface BranchSettingInput { branch_id: string; is_available: boolean; price: number | null; keep_price?: boolean; /** Left out = unchanged. */ wholesale_price?: number | null }
 /** Is branch pricing on, may this person switch it (the owner, when Pesaa allows) or change prices, and in which branches. */

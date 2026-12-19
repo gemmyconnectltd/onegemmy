@@ -27,7 +27,8 @@ ZERO = Decimal(0)
 
 def restricted_branches(user: Any) -> list[uuid.UUID] | None:
     """The branches a person is limited to, or None when they may see every branch (owners, administrators, "all branches" staff)."""
-    if getattr(user, "is_superuser", False):
+    from app.core.branches import sees_every_branch
+    if sees_every_branch(user):
         return None
     ids = getattr(user, "branch_ids", None)
     if ids is None:

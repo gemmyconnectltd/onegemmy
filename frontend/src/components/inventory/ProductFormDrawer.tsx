@@ -7,7 +7,7 @@ import { Drawer } from "@/components/ui/Drawer";
 import { Field, Input, Select, FormFooter } from "@/components/ui/Form";
 import { CsvImportDrawer, type ImportOutcome, type ImportRowMeta } from "@/components/ui/CsvImportDrawer";
 import { checkProductRow } from "@/lib/importValues";
-import { useCategories, useBrands, useUnits, useProductVatSummary, useBranchPricingStatus, useProductBranches, useUpdateProductBranches, useSavePrices } from "@/lib/api/hooks";
+import { useCategories, useBrands, useUnits, useProductVatSummary, useBranchPricingStatus, useProductBranches, useUpdateProductBranches, useSavePrices, useProductPrices } from "@/lib/api/hooks";
 import type { PriceChangeInput } from "@/lib/api/prices";
 import { Toggle } from "@/components/ui/Toggle";
 import { PRODUCT_VAT_OPTIONS, type ProductVatTreatment, type ApiBranchSetting, type BranchSettingInput } from "@/lib/api/inventory";
@@ -253,7 +253,24 @@ function SingleForm({ initial, onClose, onSubmit, color, stockNote, minStockLabe
   // Stock, once: a product with no stock anywhere yet gets its opening stock (counted in any unit); one that has stock gets its
   // warehouse counts (each change an adjustment). Never both.
   const noStockYet = perWarehouse && !stockQ.loading && stockQ.places.every((p) => (p.onHand ?? 0) === 0);
-  const valid = validBase && (!perWarehouse || countsValid) && branchPricesValid && !priceProblem;
+  // Wholesale, editing: one price and the quantity it starts from, on the line the till sells wholesale (the package when the
+  // product has a package size, else the base unit). Read from and saved to the prices themselves, never the product's old copy.
+  const pricesQ = useProductPrices(productId, { enabled: editing });
+  const wsLine = (() => {
+    const lines = pricesQ.data?.lines ?? [];
+    if (pricesQ.data?.loose_wholesale !== false) return lines.find((l) => !l.packaging_id);
+    const size = Number(initial?.unitsPerPack ?? 0);
+    return lines.find((l) => l.packaging_id && l.units_per_package === size) ?? lines.find((l) => l.packaging_id);
+  })();
+  const wsCell = wsLine?.cells.default?.wholesale;
+  const [ws, setWs] = useState<{ price: string; min: string } | null>(null);
+  const wsShown = ws ?? { price: wsCell?.own == null ? "" : String(wsCell.own), min: wsCell?.min == null ? "" : String(wsCell.min) };
+  const wsChanged = !!ws && !!wsLine && (ws.price !== (wsCell?.own == null ? "" : String(wsCell.own)) || ws.min !== (wsCell?.min == null ? "" : String(wsCell.min)));
+  const wsProblem = !ws ? null : ws.price.trim() !== "" && !(Number(ws.price) > 0) ? "The wholesale price must be more than zero, or empty if it isn't sold at wholesale."
+    : ws.min.trim() !== "" && !(Number(ws.min) > 0) ? "Starts from must be more than zero, or empty for any quantity."
+    : wsLine?.packaging_id && ws.min.trim() !== "" && !Number.isInteger(Number(ws.min)) ? `Starts from is a whole number of ${wsLine.unit_name}.` : null;
+
+  const valid = validBase && (!perWarehouse || countsValid) && branchPricesValid && !priceProblem && !wsProblem;
 
   const { data: categoriesData } = useCategories();
   const { data: brandsData } = useBrands();
@@ -290,7 +307,9 @@ function SingleForm({ initial, onClose, onSubmit, color, stockNote, minStockLabe
       // The product is saved first, so a new default price is in place before the branches are compared with it.
       if (productId && branchChanges.length) await saveBranches.mutateAsync({ id: productId, branches: branchChanges });
       // Prices last, so they are what stays.
-      if (productId && priceChanges.length) await savePrices.mutateAsync(priceChanges);
+      const wholesale: PriceChangeInput[] = productId && wsChanged && wsLine && ws ? [{ product_id: productId, packaging_id: wsLine.packaging_id, branch_id: null,
+        mode: "wholesale", amount: ws.price.trim() === "" ? null : Number(ws.price), wholesale_min_qty: ws.min.trim() === "" ? null : Number(ws.min) }] : [];
+      if (productId && (priceChanges.length || wholesale.length)) await savePrices.mutateAsync([...priceChanges, ...wholesale]);
       onClose();
     } catch (err: unknown) {
       console.error("ProductFormDrawer error:", err);
@@ -311,6 +330,15 @@ function SingleForm({ initial, onClose, onSubmit, color, stockNote, minStockLabe
   const realUnits = units;  // a package unit must be a saved unit of this business (Inventory › Units)
   const baseName = unitOptions.find((u) => u.id === form.unit_id)?.name ?? form.unit ?? "";
   const packName = units.find((u) => u.id === form.packUnitId)?.name ?? "";
+  const wsUnit = wsLine?.unit_name ?? (packName || baseName);
+  // A stock figure in base units, said in packages too: 100 Piece with 6 per Carton = "16 Carton + 4 Piece".
+  const inPackages = (value: string) => {
+    const qty = Number(value);
+    if (!(packSize > 1) || !packName || value.trim() === "" || !(qty >= 0)) return null;
+    const whole = Math.floor(qty / packSize);
+    const rest = Number((qty - whole * packSize).toFixed(3));
+    return `= ${whole.toLocaleString()} ${packName}${rest ? ` + ${rest.toLocaleString()} ${baseName}` : ""}`;
+  };
   const packSize = form.packUnitId ? Number(form.unitsPerPack) || 0 : 1;
   const packLocked = !!initial?.tracksSerials;
   const packProblem = packagingProblem(form);
@@ -447,14 +475,32 @@ function SingleForm({ initial, onClose, onSubmit, color, stockNote, minStockLabe
             ? <>More packages (e.g. Carton and Pack), their barcodes and retail prices: <Link href={`/inventory/packaging?product=${productId}`} className="font-medium text-accent hover:underline">Manage packaging</Link>.</>
             : "After saving, add more packages, their barcodes and retail prices in Packaging & Units."}</p>
         </fieldset>
-        <div className={`grid grid-cols-1 gap-3 ${askCost && !editing ? "sm:grid-cols-2" : ""}`}>
+        <div className={`grid grid-cols-1 gap-3 ${askCost ? "sm:grid-cols-2" : ""}`}>
           {askCost && <Field label={baseName ? `Cost per ${baseName}` : "Purchase price"} required hint={packSize > 1 ? `One ${packName} costs ${packSize.toLocaleString()} × this` : undefined}>
             <Input type="number" min="0" value={form.cost} onChange={(e) => set("cost", e.target.value)} placeholder="0" className="font-mono" />
           </Field>}
-          {!editing && <Field label={baseName ? `Retail price per ${baseName}` : "Selling price"} required>
+          <Field label={baseName ? `Retail price per ${baseName}` : "Selling price"} required>
             <Input type="number" min="0" value={form.price} onChange={(e) => set("price", e.target.value)} placeholder="0" className="font-mono" />
-          </Field>}
+          </Field>
         </div>
+        {wholesaleOn && editing && (
+          <fieldset className="space-y-2">
+            <legend className="text-sm font-medium text-foreground">Wholesale</legend>
+            {pricesQ.isLoading ? <p className="text-sm text-muted">Loading the wholesale price…</p> : (
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <Field label={`Wholesale price per ${wsUnit}`} hint="Leave empty if it isn't sold at wholesale">
+                  <Input type="number" min="0" inputMode="decimal" value={wsShown.price} onChange={(e) => setWs({ ...wsShown, price: e.target.value })}
+                    placeholder="Not sold at wholesale" className="font-mono" aria-label="Wholesale price" />
+                </Field>
+                <Field label={`Starts from (${wsUnit})`} hint={`The wholesale price applies when a customer buys at least this many ${wsUnit}`}>
+                  <Input type="number" min="0" step="any" inputMode="decimal" value={wsShown.min} onChange={(e) => setWs({ ...wsShown, min: e.target.value })}
+                    placeholder="Any quantity" className="font-mono" disabled={wsShown.price.trim() === ""} aria-label="Wholesale starts from" />
+                </Field>
+              </div>
+            )}
+            {wsProblem && <p role="alert" className="text-xs text-red-600">{wsProblem}</p>}
+          </fieldset>
+        )}
         {wholesaleOn && !editing && <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <Field label={packSize > 1 ? `Wholesale price per ${packName}` : "Wholesale price"} hint={byBranch ? "Default for branches without their own. Set per branch below" : "Leave empty if it isn't sold at wholesale"}>
             <Input type="number" min="0" value={form.wholesalePrice} onChange={(e) => set("wholesalePrice", e.target.value)} placeholder="Not sold at wholesale" className="font-mono" />
@@ -463,10 +509,10 @@ function SingleForm({ initial, onClose, onSubmit, color, stockNote, minStockLabe
             <Input type="number" min="0" step="any" value={form.wholesaleMinQty} onChange={(e) => set("wholesaleMinQty", e.target.value)} placeholder="No minimum" className="font-mono" disabled={!byBranch && !form.wholesalePrice} />
           </Field>
         </div>}
-        {byBranch && (
+        {byBranch && branchesQ.data?.all_branches && (
           <fieldset className="space-y-2">
             <legend className="text-sm font-medium text-foreground">Sold in these branches</legend>
-            <p className="text-xs text-muted">Switch a branch off to stop selling this product there. Branch prices are in Prices below.</p>
+            <p className="text-xs text-muted">Switch a branch off to stop selling this product there. Branch prices are in Package and branch prices below.</p>
             {branchesQ.isLoading ? <p className="text-sm text-muted">Loading branches…</p>
               : branchesQ.error ? <p role="alert" className="text-sm text-red-600">The branch prices could not be loaded.</p>
               : <div className="divide-y divide-border rounded-lg border border-border">{branchRows.map((r) => {
@@ -485,8 +531,8 @@ function SingleForm({ initial, onClose, onSubmit, color, stockNote, minStockLabe
         )}
         {productId && (
           <fieldset className="space-y-2">
-            <legend className="text-sm font-medium text-foreground">Prices</legend>
-            <BranchPriceGrid productId={productId} onPending={(changes, problem) => { setPriceChanges(changes); setPriceProblem(problem); }} />
+            <legend className="text-sm font-medium text-foreground">{byBranch && branchesQ.data?.all_branches ? "Package and branch prices" : "Package prices"}</legend>
+            <BranchPriceGrid productId={productId} retailOnly baseInForm onPending={(changes, problem) => { setPriceChanges(changes); setPriceProblem(problem); }} />
           </fieldset>
         )}
         {productId && !isMaker && noStockYet && (
@@ -496,9 +542,9 @@ function SingleForm({ initial, onClose, onSubmit, color, stockNote, minStockLabe
             <OpeningStockPanel productId={productId} />
           </fieldset>
         )}
-        {perWarehouse && !noStockYet && (
+        {perWarehouse && !(noStockYet && !isMaker) && (
           <fieldset className="space-y-2">
-            <legend className="text-sm font-medium text-foreground">Stock</legend>
+            <legend className="text-sm font-medium text-foreground">Stock{baseName && packName && packSize > 1 ? ` (in ${baseName})` : ""}</legend>
             {stockQ.loading ? <p className="text-sm text-muted">Loading this product&apos;s stock…</p>
               : !stockQ.places.length ? <p role="alert" className="rounded-lg border border-(--warning)/30 bg-(--warning)/10 px-3 py-2 text-sm text-foreground">This branch has no warehouse of its own yet. Add one under Inventory › Warehouses first.</p>
               : <div className="grid gap-2 sm:grid-cols-2">{branchOrder.map((b, i) => {
@@ -508,12 +554,16 @@ function SingleForm({ initial, onClose, onSubmit, color, stockNote, minStockLabe
                       <p className="text-xs font-semibold text-foreground">{rows[0].branchName}</p>
                       {rows.map((p) => {
                         const change = Number(countOf(p)) - (p.onHand ?? 0);
+                        const packs = inPackages(countOf(p));
                         return (
-                          <div key={p.id} className="mt-2 flex items-center gap-2">
+                          <div key={p.id} className="mt-2">
+                          <div className="flex items-center gap-2">
                             <span className="min-w-0 flex-1 truncate text-sm text-muted" title={p.warehouseName}>{p.warehouseName}</span>
                             {countOf(p).trim() !== "" && change !== 0 && <span className={`text-xs tabular-nums ${change > 0 ? "text-accent" : "text-(--error)"}`}>{change > 0 ? "+" : ""}{change.toLocaleString()}</span>}
                             <Input type="number" min="0" inputMode="decimal" aria-label={`Stock in ${p.branchName}, ${p.warehouseName}`} value={countOf(p)}
                               onChange={(e) => setCounts((c) => ({ ...c, [p.id]: e.target.value }))} className="w-28 bg-card font-mono" />
+                          </div>
+                          {packs && <p className="mt-1 text-right text-lg sm:text-xl font-extrabold tracking-tight text-foreground tabular-nums">{packs}</p>}
                           </div>);
                       })}
                     </div>);
@@ -522,8 +572,10 @@ function SingleForm({ initial, onClose, onSubmit, color, stockNote, minStockLabe
           </fieldset>
         )}
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-          {!perWarehouse && !(isMaker && !initial) && <Field label="Stock" required={!stockLocked} hint={stockHint}>
+          {!perWarehouse && !(isMaker && !initial) && <Field label={baseName && packName && packSize > 1 ? `Stock (${baseName})` : "Stock"} required={!stockLocked}
+            hint={stockHint}>
             <Input type="number" min="0" value={form.stock} onChange={(e) => set("stock", e.target.value)} placeholder="0" readOnly={stockLocked} aria-readonly={stockLocked} className={stockLocked ? "bg-surface text-muted" : "font-mono"} />
+            {inPackages(form.stock) && <p className="mt-1 text-lg sm:text-xl font-extrabold tracking-tight text-foreground tabular-nums">{inPackages(form.stock)}</p>}
           </Field>}
           <Field label={minStockLabel ?? "Min stock"} required>
             <Input type="number" min="0" value={form.minStock} onChange={(e) => set("minStock", e.target.value)} placeholder="0" />

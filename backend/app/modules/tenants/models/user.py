@@ -74,6 +74,12 @@ class User(UUIDPKMixin, TimestampMixin, Base):
     def remember_permissions(self) -> None:
         """Keep this user's role permission names for the rest of the request (call while the role is loaded)."""
         self.__dict__["_role_permission_names"] = tuple(p.name for p in self.role_rel.permissions) if self.role_rel else ()
+        self.__dict__["_role_name"] = self.role_rel.name if self.role_rel else None
+
+    @property
+    def role_name(self) -> str | None:
+        """The name of this person's role (e.g. Operations Manager), as loaded with the signed-in user."""
+        return self.__dict__.get("_role_name")
 
     @property
     def permissions_names(self) -> list[str]:

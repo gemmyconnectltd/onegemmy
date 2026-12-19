@@ -157,7 +157,8 @@ async def test_the_migration_leaves_every_effective_price_unchanged(db):
     db.add(d.kigali)
     await db.flush()
     await price_service.set_price(db, d.t.id, d.owner, product_id=d.paper.id, branch_id=d.kigali.id, mode="retail", amount=1100)
-    await price_service.set_price(db, d.t.id, d.owner, product_id=d.foil.id, mode="wholesale", amount=1800, wholesale_min_qty=Decimal(12))
+    await price_service.set_price(db, d.t.id, d.owner, product_id=d.foil.id, packaging_id=uuid.UUID(str(d.carton["id"])), mode="wholesale",
+                                  amount=9800, wholesale_min_qty=Decimal(12))
 
     async def snapshot():
         rows = (await db.execute(select(InventoryPrice).where(InventoryPrice.tenant_id == d.t.id))).scalars().all()
@@ -238,3 +239,58 @@ async def test_one_products_grid_has_the_default_and_every_branch(db):
     assert carton["cells"]["default"]["retail"]["amount"] == 11000
     assert carton["cells"][str(d.kigali.id)]["retail"] == {"amount": 11500, "source": "branch", "own": 11500, "min": None}
     assert carton["cells"][str(d.branch.id)]["retail"]["source"] == "default"
+
+
+async def test_editing_a_cartons_wholesale_price_updates_the_product_and_a_single_units_wholesale_is_refused(db):
+    """Edit Product: a product bought and sold by the Carton (6 pieces) keeps its wholesale price on the Carton. Changing it in the
+    price grid also updates the product's own figure (the products list reads it); a wholesale price per piece would never be used,
+    so it is refused instead of silently dropped."""
+    from app.modules.inventory.models.product import Product
+    from app.modules.inventory.models.unit import Unit
+    from app.modules.inventory.schemas.product import ProductCreate
+    from app.modules.inventory.service import product as products
+    d = await depot(db)
+    piece, carton = Unit(tenant_id=d.t.id, name="QA-Piece"), Unit(tenant_id=d.t.id, name="QA-Carton")
+    db.add_all([piece, carton])
+    await db.flush()
+    foil = await products.create_product(db, d.t.id, ProductCreate(name="QA Foil grade 1", price=12000, cost=6000, stock=0, unit_id=piece.id,
+                                                                   purchase_unit_id=carton.id, conversion_factor=6, wholesale_price=58000,
+                                                                   wholesale_min_qty=1), d.owner)
+    grid = await price_service.product_grid(db, d.t.id, d.owner, foil.id)
+    assert grid["loose_wholesale"] is False
+    pack_line = next(line for line in grid["lines"] if line["packaging_id"])
+    assert pack_line["cells"]["default"]["wholesale"]["amount"] == 58000
+    await price_service.save_prices(db, d.t.id, d.owner, [{"product_id": foil.id, "packaging_id": uuid.UUID(pack_line["packaging_id"]), "branch_id": None,
+                                                           "mode": "wholesale", "amount": 60000, "wholesale_min_qty": 2}])
+    row = await db.get(Product, foil.id)
+    await db.refresh(row)
+    assert (Decimal(str(row.wholesale_price)), Decimal(str(row.wholesale_min_qty))) == (60000, 2)
+    grid = await price_service.product_grid(db, d.t.id, d.owner, foil.id)
+    cell = next(line for line in grid["lines"] if line["packaging_id"])["cells"]["default"]["wholesale"]
+    assert (cell["amount"], cell["min"]) == (60000, 2)
+    with pytest.raises(ValidationError, match="sold at wholesale by the package"):
+        await price_service.save_prices(db, d.t.id, d.owner, [{"product_id": foil.id, "packaging_id": None, "branch_id": None,
+                                                               "mode": "wholesale", "amount": 9500}])
+
+
+async def test_only_the_owner_admins_and_operations_manager_get_branch_columns_in_the_product_edit_form(db):
+    """Edit Product: branch price columns and "Sold in these branches" are for the Owner, Admins and the Operations Manager, who
+    manage every branch. Other staff see the product's own prices only, and never another branch."""
+    from app.core.branches import sees_every_branch
+    from app.modules.inventory.service import branch_pricing
+    from app.modules.inventory.service.branch_stock import restricted_branches
+    d = await shop(db)
+    assert [c["name"] for c in (await price_service.product_grid(db, d.t.id, d.manager, d.foil.id))["columns"]] == ["Default"]
+    listed = await branch_pricing.product_branches(db, d.manager, d.foil.id)
+    assert listed["all_branches"] is False and [b["branch_name"] for b in listed["branches"]] == ["QA-Main"]
+    assert not sees_every_branch(d.manager) and restricted_branches(d.manager) == [d.branch.id]
+    admin = User(tenant_id=d.t.id, email=f"{uuid.uuid4().hex}@example.test", full_name="QA-Admin", role="admin", hashed_password="x",
+                 is_active=True, is_superuser=True, branch_id=d.branch.id, branch_ids=[str(d.branch.id)])
+    ops = User(tenant_id=d.t.id, email=f"{uuid.uuid4().hex}@example.test", full_name="QA-Ops", role="member", hashed_password="x",
+               is_active=True, branch_id=d.branch.id, branch_ids=[str(d.branch.id)])
+    ops.__dict__["_role_name"] = "Operations Manager"
+    for boss in (d.owner, admin, ops):
+        assert sees_every_branch(boss) and restricted_branches(boss) is None
+    columns = {c["name"] for c in (await price_service.product_grid(db, d.t.id, admin, d.foil.id))["columns"]}
+    assert columns >= {"Default", "QA-Main", "QA-Kigali"}
+    assert (await branch_pricing.product_branches(db, admin, d.foil.id))["all_branches"] is True

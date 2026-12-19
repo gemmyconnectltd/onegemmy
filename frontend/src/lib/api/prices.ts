@@ -22,6 +22,8 @@ export type ApiPriceList = {
 export type ApiProductPrices = {
   currency: string; branch_pricing: boolean;
   columns: { id: string | null; name: string; editable: boolean }[];
+  /** False with a package size: wholesale is priced on the packages only, never per base unit. */
+  loose_wholesale?: boolean;
   lines: { packaging_id: string | null; unit_name: string; units_per_package: number; base_unit: string;
     cells: Record<string, { retail: PriceCell; wholesale: PriceCell }> }[];
 };

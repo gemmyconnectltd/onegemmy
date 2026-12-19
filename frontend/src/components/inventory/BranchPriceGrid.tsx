@@ -20,8 +20,12 @@ const SOURCE: Record<string, string> = { branch: "Branch price", default: "Defau
  *
  *  `onPending` (inside the product form): no Save button here; the changes, or what's wrong with them, go to the form, which saves
  *  them with its own Save Changes, so a product has one place for its prices and one button. */
-export function BranchPriceGrid({ productId, onPending }: { productId: string; onPending?: (changes: PriceChangeInput[], problem: string | null) => void }) {
-  const wholesaleOn = useWholesaleEnabled();
+export function BranchPriceGrid({ productId, onPending, retailOnly, baseInForm }: { productId: string; onPending?: (changes: PriceChangeInput[], problem: string | null) => void;
+  /** The product form keeps wholesale as one simple price and "starts from" quantity, so its grid shows retail only. */
+  retailOnly?: boolean;
+  /** The product form has its own "Retail price per Piece" box: the base unit's default price is not repeated here. */
+  baseInForm?: boolean }) {
+  const wholesaleOn = useWholesaleEnabled() && !retailOnly;
   const q = useProductPrices(productId);
   const save = useSavePrices();
   const [mode, setMode] = useState<Mode>("retail");
@@ -48,6 +52,9 @@ export function BranchPriceGrid({ productId, onPending }: { productId: string; o
   }, [edits]);
   if (q.isLoading || q.error || !data) return <TableState loading={q.isLoading} error={q.error} onRetry={() => void q.refetch()} />;
   const pending = Object.values(edits);
+  // With the base price in the form and no branch prices, the base-unit line has nothing left to set here.
+  const lines = baseInForm && data.columns.length === 1 ? data.lines.filter((l) => l.packaging_id) : data.lines;
+  if (!lines.length) return <p className="text-xs text-muted">No packages. Add one (e.g. Carton) in Packaging &amp; Units to give it its own price.</p>;
 
   const submit = async () => {
     setProblem(null);
@@ -78,7 +85,7 @@ export function BranchPriceGrid({ productId, onPending }: { productId: string; o
             <th scope="col" className="text-left">Sold as</th>
             {data.columns.map((c) => <th key={c.id ?? "default"} scope="col" className="text-left">{c.name}{!c.editable && <span className="block text-[11px] font-normal normal-case text-muted">View only</span>}</th>)}
           </tr></thead>
-          <tbody>{data.lines.map((line) => (
+          <tbody>{lines.map((line) => (
             <tr key={line.packaging_id ?? "unit"}>
               <td>
                 <span className="font-medium text-foreground">{line.unit_name}</span>
@@ -90,6 +97,11 @@ export function BranchPriceGrid({ productId, onPending }: { productId: string; o
                 const k = `${line.packaging_id ?? "unit"}:${column}:${mode}`;
                 const value = edits[k]?.value ?? (cell.own == null ? "" : String(cell.own));
                 const change = { product_id: productId, packaging_id: line.packaging_id, branch_id: c.id, mode, wholesale_min_qty: mode === "wholesale" ? cell.min : null };
+                // With a package size, wholesale is sold by the package: the base-unit line has no wholesale price.
+                const byPackageOnly = mode === "wholesale" && !line.packaging_id && data.loose_wholesale === false;
+                if (byPackageOnly) return <td key={column}><span className="block w-28 text-xs text-muted">By the package only</span></td>;
+                if (baseInForm && !line.packaging_id && c.id == null && mode === "retail")
+                  return <td key={column}><span className="block w-28 text-xs text-muted">Set above</span></td>;
                 const showMin = mode === "wholesale" && c.id == null;  // the minimum belongs to the default wholesale price
                 const minValue = edits[k]?.min ?? (cell.min == null ? "" : String(cell.min));
                 return <td key={column}>

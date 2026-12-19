@@ -128,7 +128,7 @@ async def test_store_manager_changes_only_their_own_branch(db, client):
         product = await c.put(f"{API}/products/{s.paper.id}/branches", json={"branches": [{"branch_id": str(s.kigali.id), "is_available": False}]})
         assert product.status_code == 403
         rows = (await c.get(f"{API}/products/{s.paper.id}/branches")).json()["data"]["branches"]
-        assert {r["branch_name"]: r["editable"] for r in rows} == {"QA-Kigali": False, "QA-Huye": True}
+        assert {r["branch_name"]: r["editable"] for r in rows} == {"QA-Huye": True}  # other branches aren't shown to branch staff at all
 
 
 async def test_cashier_sees_prices_at_the_till_but_cannot_manage_them(db, client):

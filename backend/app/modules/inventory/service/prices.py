@@ -222,10 +222,17 @@ async def set_price(db, tenant_id: uuid.UUID, user, *, product_id: uuid.UUID, va
         variant = await db.get(ProductVariant, variant_id)
         if variant is None or variant.product_id != product_id:
             raise ValidationError("That variant isn't one of this product's")
+    # With a package size, wholesale is sold by the package only: a wholesale price for one base unit would never be used (and
+    # would overwrite the product's per-package figure), so it is refused rather than silently dropped.
+    if mode == "wholesale" and pack is None and variant_id is None and Decimal(str(product.conversion_factor or 1)) != 1 and amount is not None:
+        raise ValidationError(f"{product.name} is sold at wholesale by the package: set the wholesale price on the package line, not per single unit")
     if branch_id is None and pack is not None:          # default package price: the package's own columns
         setattr(pack, "retail_price" if mode == "retail" else "wholesale_price", value)
         if mode == "wholesale":
             pack.wholesale_min_qty = wholesale_min_qty
+            if pack.is_purchase_default and Decimal(str(product.conversion_factor or 1)) != 1:
+                # The product keeps its default package's wholesale price too (the products list and older screens read it).
+                product.wholesale_price, product.wholesale_min_qty = value, wholesale_min_qty
     elif branch_id is None and variant_id is not None:  # default variant price
         variant = await db.get(ProductVariant, variant_id)
         if mode == "retail":
@@ -358,15 +365,21 @@ async def product_grid(db, tenant_id: uuid.UUID, user, product_id: uuid.UUID) ->
     columns = [{"id": None, "name": "Default", "editable": first["editable"]}]
     cells = {None: first["items"]}
     if first["branch_pricing"]:
-        for b in first["branches"]:
+        from app.core.branches import sees_every_branch
+        # Branch columns are for the Owner, Admins and the Operations Manager, who manage every branch; other staff see the
+        # product's own (default and package) prices only.
+        for b in (first["branches"] if sees_every_branch(user) else []):
             listed = await price_list(db, tenant_id, user, branch_id=uuid.UUID(b["id"]), search=None, offset=0, limit=1, product_id=product_id)
             columns.append({"id": b["id"], "name": b["name"], "editable": b["editable"]})
             cells[b["id"]] = listed["items"]
+    product = await db.get(Product, product_id)
     lines = []
     for i, line in enumerate(first["items"]):
         lines.append({**{k: line[k] for k in ("packaging_id", "unit_name", "units_per_package", "base_unit")},
                       "cells": {str(c["id"]) if c["id"] else "default": {m: cells[c["id"]][i][m] for m in PRICE_MODES} for c in columns}})
-    return {"currency": first["currency"], "branch_pricing": first["branch_pricing"], "columns": columns, "lines": lines}
+    # With a package size, wholesale is priced on the packages only (the base-unit line has no wholesale price of its own).
+    return {"currency": first["currency"], "branch_pricing": first["branch_pricing"], "columns": columns, "lines": lines,
+            "loose_wholesale": Decimal(str(product.conversion_factor or 1)) == 1}
 
 
 async def save_prices(db, tenant_id: uuid.UUID, user, changes: list[dict]) -> int:
