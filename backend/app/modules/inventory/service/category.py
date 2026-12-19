@@ -70,21 +70,41 @@ async def get_category_templates(db: AsyncSession, tenant_id: uuid.UUID) -> Cate
     )
 
 
+def category_key(name: str) -> str:
+    """The name as a duplicate check sees it: capitals, spacing, "&"/"and" and plurals don't make a different category
+    ("Battery" = "Batteries", "Pens & Pencils" = "pen and pencil"). Used only to compare; names are stored as typed."""
+    import re
+    words = re.sub(r"[^a-z0-9]+", " ", name.lower().replace("&", " and ")).split()
+
+    def singular(w: str) -> str:
+        if len(w) > 4 and w.endswith("ies"):
+            return w[:-3] + "y"
+        if len(w) > 4 and w.endswith(("ches", "shes", "xes", "zes")):
+            return w[:-2]
+        if len(w) > 3 and w.endswith("s") and not w.endswith(("ss", "us", "is")):
+            return w[:-1]
+        return w
+    return " ".join(singular(w) for w in words)
+
+
 async def import_categories(db: AsyncSession, tenant_id: uuid.UUID, names: list[str]) -> CategoryImportResult:
+    """Create the chosen categories this business doesn't have yet. Existing categories (and their IDs and products) are never
+    touched; a name that is the same category written differently is skipped. Safe to run again: nothing is created twice."""
     existing = await CategoryRepository(db).list_all_for_tenant(tenant_id)
-    existing_names_lower = {c.name.strip().lower() for c in existing}
+    existing_keys = {category_key(c.name) for c in existing}
 
     created: list[CategoryRead] = []
     skipped: list[str] = []
     for raw_name in names:
-        name = raw_name.strip()
-        if not name or name.lower() in existing_names_lower:
+        name = " ".join(raw_name.split())
+        key = category_key(name)
+        if not key or key in existing_keys:
             skipped.append(raw_name)
             continue
         obj = Category(tenant_id=tenant_id, name=name)
         obj = await CategoryRepository(db).save(obj)
         created.append(CategoryRead.model_validate(obj))
-        existing_names_lower.add(name.lower())
+        existing_keys.add(key)
 
     await db.commit()
     return CategoryImportResult(created=created, skipped=skipped)

@@ -218,6 +218,35 @@ CATEGORY_TEMPLATES: list[dict] = [
         ],
     },
     {
+        "id": "stationery-office", "name": "Stationery and Office Supplies", "industry": "Retail",
+        "groups": [
+            {"name": "Writing", "items": ["Pens", "Pencils", "Markers & Highlighters", "Erasers & Correctors"]},
+            {"name": "Paper & Notebooks", "items": ["Printing Paper", "Notebooks", "Exercise Books", "Sticky Notes"]},
+            {"name": "Envelopes & Mailing", "items": ["Envelopes", "Mailing Bags", "Labels"]},
+            {"name": "Filing & Organising", "items": ["Files & Folders", "Box Files", "Binders", "Clips & Pins"]},
+            {"name": "Desk & Office", "items": ["Staplers & Staples", "Punches", "Scissors", "Tape & Glue", "Calculators"]},
+            {"name": "Printing & Toner", "items": ["Ink & Toner", "Printing Services"]},
+            # For a stationery wholesaler: what is sold by the ream, box and carton.
+            {"name": "Paper Rolls & Forms", "items": ["Receipt Rolls", "Thermal Paper", "Carbon Paper", "Manila Paper", "Invoice & Receipt Books"]},
+            {"name": "School Supplies", "items": ["Rulers & Geometry Sets", "Crayons & Colours", "Chalk & Dusters", "School Packs"]},
+            {"name": "Bulk & Wholesale Packs", "items": ["Paper Reams (Boxes)", "Pens (Boxes)", "Notebooks (Bundles)", "Envelopes (Boxes)"]},
+        ],
+    },
+    {
+        "id": "packaging-disposables", "name": "Packaging and Disposables", "industry": "Wholesale",
+        "groups": [
+            {"name": "Food Packaging", "items": ["Aluminium Foil", "Aluminium Containers", "Takeaway Boxes", "Cling Film"]},
+            {"name": "Cups & Lids", "items": ["Coffee Cups", "Juice Cups", "Cup Lids & Caps", "Straws"]},
+            {"name": "Bags & Wrapping", "items": ["Plastic Bags", "Paper Bags", "Wrapping Paper"]},
+            {"name": "Office Packaging", "items": ["Envelopes", "Rubber Bands", "Packing Tape"]},
+            # For a packaging wholesaler: catering, hygiene and bulk lines sold by the carton.
+            {"name": "Disposable Tableware", "items": ["Plastic Cutlery", "Paper Plates", "Napkins & Serviettes", "Toothpicks & Skewers"]},
+            {"name": "Plastic Containers", "items": ["Food Containers", "Sauce Cups", "Plastic Bottles & Jars"]},
+            {"name": "Hygiene Disposables", "items": ["Disposable Gloves", "Tissue & Toilet Paper", "Kitchen Towels", "Garbage Bags"]},
+            {"name": "Bulk & Custom", "items": ["Bulk Cartons", "Branded Packaging", "Custom Printing", "Stretch Film"]},
+        ],
+    },
+    {
         "id": "general-merchandise", "name": "General Merchandise Shop", "industry": "Other",
         "groups": [
             {"name": "Household Items", "items": ["Kitchenware", "Cleaning Supplies", "Storage"]},
