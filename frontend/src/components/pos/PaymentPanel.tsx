@@ -67,6 +67,8 @@ interface PaymentPanelProps {
   checkoutBlocked?: boolean;
   /** Why pricing keeps the sale from completing, shown under the button. */
   blockedReason?: string | null;
+  /** Not blocking: a wholesale line sold below cost, with the loss. */
+  costWarning?: string | null;
   onRetryPricing?: () => void;
   approvalPending?: boolean;
   saleError?: string | null;
@@ -81,7 +83,7 @@ interface PaymentPanelProps {
 
 export function PaymentPanel({
   payment, cashGiven, subtotal, discount, discountBreakdown, tax, total, cartCount, hasCustomer, customerName, customerId, customers = [], onCustomerChange, dueDate, vatEnabled, vatRate, vatMode = "inclusive", vatBreakdown, currencySymbol, fmt,
-  saving, pricingPending, checkoutBlocked, blockedReason, onRetryPricing, approvalPending, saleError, notes, onNotesChange, onPaymentChange, onCashChange, onDueDateChange, onCharge,
+  saving, pricingPending, checkoutBlocked, blockedReason, costWarning, onRetryPricing, approvalPending, saleError, notes, onNotesChange, onPaymentChange, onCashChange, onDueDateChange, onCharge,
 }: PaymentPanelProps) {
   const can = useCan();
   const canCredit = can("credit", "create");
@@ -336,6 +338,9 @@ export function PaymentPanel({
 
       {/* The error and the action stay pinned to the bottom of the scrolling checkout, so Charge is never scrolled out of reach. */}
       <div className="sticky -bottom-3 z-10 -mx-1 space-y-2 bg-card px-1 pb-3 pt-2">
+      {costWarning && (
+        <div role="status" className="flex items-start gap-1.5 rounded-lg border border-amber-300 bg-amber-50 px-2.5 py-2 text-[11px] font-medium text-amber-800 dark:border-amber-500/40 dark:bg-amber-500/10 dark:text-amber-300"><AlertCircle size={12} className="mt-0.5 flex-shrink-0" /><span>{costWarning}</span></div>
+      )}
       {saleError && (
         <div className="flex items-start gap-1.5 rounded-lg border border-red-200 bg-red-50 px-2.5 py-2 text-[11px] font-medium text-red-600"><AlertCircle size={12} className="mt-0.5 flex-shrink-0" /><span>{saleError}</span></div>
       )}

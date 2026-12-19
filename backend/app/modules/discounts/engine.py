@@ -130,6 +130,8 @@ class Context:
     )
     advanced: bool = True
     coupons_enabled: bool = True
+    # A wholesale sale may go below cost (the business's choice); retail never does.
+    allow_below_cost: bool = False
 
 
 def _in(values, item) -> bool:

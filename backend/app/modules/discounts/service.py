@@ -61,7 +61,9 @@ def pricing_hash(result: engine.Result) -> str:
     return hashlib.sha256(json.dumps(result.dump(), sort_keys=True, default=str).encode()).hexdigest()
 
 
-async def _lines(db, tenant_id: uuid.UUID, data: PriceIn) -> list[engine.Line]:
+async def _lines(db, tenant_id: uuid.UUID, data: PriceIn, check_cost: bool = True) -> list[engine.Line]:
+    """The cart as the discount engine sees it. At the till a price below the item's cost is refused, saying which item and why
+    (check_cost=False: the catalogue's offers only read the cart, they never sell it)."""
     variant_ids = [i.variant_id for i in data.items if i.variant_id]
     variants = {v.id: v for v in (await db.execute(select(ProductVariant).where(ProductVariant.id.in_(variant_ids)))).scalars().all()} if variant_ids else {}
     product_ids = {i.product_id for i in data.items if i.product_id} | {v.product_id for v in variants.values()}
@@ -77,8 +79,11 @@ async def _lines(db, tenant_id: uuid.UUID, data: PriceIn) -> list[engine.Line]:
         size = engine.D(item.units_per_package) if item.units_per_package else engine.D(1)
         cost = engine.D(variant.cost if variant is not None else product.cost) * size if product is not None else None
         unit_cost = engine.D(variant.cost if variant is not None else product.cost) * size if product is not None else engine.D(0)
-        if data.channel == "pos" and engine.D(item.unit_price) < unit_cost:
-            raise ValidationError("The selling price cannot be below unit cost")
+        # Retail never sells below cost; a wholesale sale may (the business's choice: the till shows the loss as a warning).
+        if check_cost and data.channel == "pos" and data.sale_mode != "wholesale" and engine.D(item.unit_price) < unit_cost:
+            name = product.name if product is not None else "This item"
+            raise ValidationError(f"{name}: its price {engine.D(item.unit_price).normalize():,f} is below its cost {unit_cost.normalize():,f}, "
+                                  "so it can't be sold. Raise the price (check its wholesale price) or correct the cost in Edit product.")
         lines.append(engine.Line(str(index), engine.D(item.unit_price), engine.D(item.quantity), product_id=str(product.id) if product else None,
                                  category_id=str(product.category_id) if product is not None and product.category_id else None, cost=cost,
                                  variant_id=str(variant.id) if variant else None))
@@ -190,7 +195,8 @@ async def prepare_pricing(db, user, data: PriceIn, branch, *, lock_coupons: bool
     ctx = engine.Context(now=now, branch_id=str(branch) if branch else None, channel=data.channel, customer_id=str(customer.id) if customer else None,
                          customer_type=customer.customer_type if customer else None, valid_coupons=valid, usage=await repo.usage(tenant_id, customer.id if customer else None, {uuid.UUID(rule.id) for rule in engine_rules if any((rule.config.get("conditions") or {}).get(key) is not None for key in ("usage_limit", "per_customer_limit"))}),
                          automatic=eff["automatic"], manual=manual, manual_allowed=eff["manual_pos"] and (user.is_superuser or (user.role or "").lower() in ("owner", "admin") or "discounts:apply" in user.permissions_names), legacy_manual_lines=legacy,
-                         authority_percent=await settings.authority_percent(db, user, config), advanced=eff["advanced"], coupons_enabled=eff["coupons"])
+                         authority_percent=await settings.authority_percent(db, user, config), advanced=eff["advanced"], coupons_enabled=eff["coupons"],
+                         allow_below_cost=getattr(data, "sale_mode", "retail") == "wholesale")
     boundaries = [value for rule in engine_rules for value in (rule.starts_at, rule.ends_at) if value and value > ctx.now]
     valid_until = min([ctx.now + timedelta(seconds=15), *boundaries]).isoformat()
     return engine_rules, ctx, rules, held, {**config, "_coupon_problems": problems, "_valid_until": valid_until}
@@ -198,7 +204,7 @@ async def prepare_pricing(db, user, data: PriceIn, branch, *, lock_coupons: bool
 
 def calculate_pricing(lines, rules, ctx):
     result = engine.price_cart(lines, rules, ctx)
-    if ctx.channel == "pos" and any(
+    if ctx.channel == "pos" and not ctx.allow_below_cost and any(
         line.cost is not None and engine.D(priced["net"]) < line.cost * line.qty
         for line, priced in zip(lines, result.lines, strict=True)
     ):

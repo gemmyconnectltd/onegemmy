@@ -127,6 +127,8 @@ class PriceIn(BaseModel):
     customer_id: uuid.UUID | None = None
     branch_id: uuid.UUID | None = None
     channel: Literal["pos", "sales_order", "quotation"] = "pos"
+    # Retail or wholesale sale: at wholesale a price below cost is allowed (the till warns of the loss instead).
+    sale_mode: Literal["retail", "wholesale"] = "retail"
     coupon_codes: list[str] = Field(default_factory=list, max_length=5)
     manual_discount: ManualDiscount | None = None
     discount_approval_id: uuid.UUID | None = None

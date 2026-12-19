@@ -433,7 +433,7 @@ async def test_pos_rejects_price_below_unit_cost_with_or_without_discounts(db, d
     tenant, user, product = await setup(db)
     tenant.discount_settings = {'enabled': discounts_enabled}
     await db.flush()
-    with pytest.raises(ValidationError, match='below unit cost'):
+    with pytest.raises(ValidationError, match='below its cost'):
         async with db.begin_nested():
             await create_order(db, tenant.id, user.id, OrderCreate(pricing_channel='pos', items=[{
                 'product_id': product.id, 'product_name': product.name, 'unit_price': 39.99, 'quantity': 1,
@@ -459,7 +459,7 @@ async def test_pos_checks_variant_cost_instead_of_parent_cost(db):
     variant = ProductVariant(product_id=product.id, price=Decimal(100), cost=Decimal(55), stock=10)
     db.add(variant)
     await db.flush()
-    with pytest.raises(ValidationError, match='below unit cost'):
+    with pytest.raises(ValidationError, match='below its cost'):
         await create_order(db, tenant.id, user.id, OrderCreate(pricing_channel='pos', items=[{
             'product_id': product.id, 'variant_id': variant.id, 'product_name': product.name,
             'unit_price': 50, 'quantity': 1,

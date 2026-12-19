@@ -154,3 +154,16 @@ async def test_the_receipt_qr_link_opens_that_receipt_without_signing_in(db):
             assert forged.status_code == 404
     finally:
         app.dependency_overrides.clear()
+
+
+async def test_a_wholesale_sale_may_go_below_cost_but_retail_never_does(db):
+    """The business's choice: a wholesale price under cost still sells (the till warns of the loss); retail is refused."""
+    s, eggs, shop, _ = await world(db)
+    eggs.cost = 4200  # wholesale 4,000 is now below cost; retail 4,500 isn't
+    eggs.price = 4100
+    await db.flush()
+    whole = await order_service.create_order(db, s.t.id, s.owner.id, sale(eggs, 10, 4000, "wholesale", shop).model_copy(update={"amount_paid": 40000}),
+                                             active_branch_id=s.kigali.id)
+    assert (whole.status, float(whole.items[0].unit_price)) == ("Completed", 4000)
+    with pytest.raises(ValidationError, match="below unit cost"):
+        await order_service.create_order(db, s.t.id, s.owner.id, sale(eggs, 1, 4100), active_branch_id=s.kigali.id)

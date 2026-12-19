@@ -124,7 +124,7 @@ async def catalog_prices(db: AsyncSession, user: User, data: CatalogPriceIn, bra
     # The selected customer applies to both catalogue and cart. Never accept a conflicting identity.
     sample = sample.model_copy(update={"customer_id": data.customer_id, "channel": "pos"})
     rules, ctx, _, _, config = await prepare_pricing(db, user, sample, branch, lock_coupons=False)
-    base_lines = await _lines(db, tenant_id, sample) if data.cart else []
+    base_lines = await _lines(db, tenant_id, sample, check_cost=False) if data.cart else []
     # Manual discounts belong to the existing sale, never to hypothetical catalogue additions.
     already_applied = calculate_pricing(base_lines, rules, ctx).applied if base_lines else []
     active_coupon_rules = {item.rule_id for item in already_applied if item.kind == "coupon"}

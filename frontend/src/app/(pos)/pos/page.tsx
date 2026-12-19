@@ -556,7 +556,7 @@ export default function POSPage() {
   const asSold = (i: CartItem) => ({ unit_price: i.price, quantity: i.qty, ...(i.units_per_package ? { units_per_package: i.units_per_package } : {}) });
   const pricingInput = {
     items: cart.map(i => ({ product_id: i.product_id ?? null, variant_id: i.variant_id ?? null, ...asSold(i), discount: manualAvailable ? i.discount : 0 })),
-    customer_id: customerId, channel: "pos" as const, manual_reason: discountReason || undefined, discount_approval_id: approvalId,
+    customer_id: customerId, channel: "pos" as const, sale_mode: channel, manual_reason: discountReason || undefined, discount_approval_id: approvalId,
     coupon_codes: discountSettings.data?.enabled && discountSettings.data.coupons && couponCode.trim() ? [couponCode.trim()] : [],
     ...(manualAvailable && Number(manualValue) > 0 ? { manual_discount: { kind: manualKind, value: Number(manualValue), reason: discountReason } } : {}),
   };
@@ -586,9 +586,26 @@ export default function POSPage() {
   // Discount settings that fail to load never lock the till: the server prices every sale itself, discounts included.
   const pricingBlocked = (vatEnabled && vatMode === "exclusive" && cart.length > 0 && !discountSettings.data?.enabled && (taxPreview.isFetching || !taxPreview.data)) || (discountSettings.isPending && !discountSettings.isError) || (discountSettings.data?.enabled && cart.length > 0 && (discountPricing.isFetching || discountPricing.isError || !livePricing || !!livePricing.blocked || !!livePricing.coupon_errors?.length || (livePricing.approval_required && livePricing.approval_status !== "approved")));
 
+  // Wholesale may sell below cost (the business's choice); the cashier sees what it costs the business, without being stopped.
+  const costWarning = (() => {
+    if (channel !== "wholesale") return null;
+    const losses = cart.flatMap((i) => {
+      const size = i.units_per_package || 1;
+      const perUnit = i.price / size;
+      const cost = Number(i.cost ?? 0);
+      if (!(cost > 0) || perUnit >= cost) return [];
+      return [{ name: i.name, loss: (cost - perUnit) * i.qty * size }];
+    });
+    if (!losses.length) return null;
+    const total = losses.reduce((sum, l) => sum + l.loss, 0);
+    return `Below cost: ${losses.map((l) => l.name).join(", ")} ${losses.length === 1 ? "sells" : "sell"} under what ${losses.length === 1 ? "it costs" : "they cost"}. This sale loses ${currencySymbol} ${fmt(Math.round(total))}.`;
+  })();
+
   // Why Complete Sale is unavailable, said to the cashier instead of a silently grey button.
   const pricingReason = !pricingBlocked || cart.length === 0 ? null
-    : discountSettings.data?.enabled && discountPricing.isError ? "We couldn't confirm the price. Check your internet connection and tap Retry."
+    // The server's own reason when it refused the price (e.g. below cost); the connection message only when it couldn't be reached.
+    : discountSettings.data?.enabled && discountPricing.isError ? ((discountPricing.error as { detail?: string } | null)?.detail
+      || "We couldn't confirm the price. Check your internet connection and tap Retry.")
     : livePricing?.blocked ? livePricing.blocked
     : livePricing?.coupon_errors?.length ? `This coupon can't be used: ${livePricing.coupon_errors.join("; ")}. Remove it to continue.`
     : livePricing?.approval_required && livePricing.approval_status !== "approved" ? "A manager needs to approve this discount before you can complete the sale."
@@ -882,6 +899,7 @@ export default function POSPage() {
                 onRetryPricing={retryPricing}
                 approvalPending={!!livePricing?.approval_required && livePricing.approval_status !== "approved"}
                 saleError={saleError}
+                costWarning={costWarning}
                 onPaymentChange={(m) => { setPayment(m); setCashGiven(""); }}
                 onCashChange={setCashGiven}
                 onDueDateChange={setDueDate}

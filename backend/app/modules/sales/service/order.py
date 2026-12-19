@@ -1267,7 +1267,8 @@ async def create_order(
             quantity=Decimal(str(i.package_quantity if i.packaging_id and i.package_quantity is not None else i.quantity)),
             units_per_package=Decimal(str(i.units_per_package)) if i.packaging_id and i.units_per_package else None,
             discount=Decimal(str(i.discount))) for i in data.items], customer_id=data.customer_id,
-            branch_id=pricing_branch, channel=data.pricing_channel, coupon_codes=data.coupon_codes,
+            branch_id=pricing_branch, channel=data.pricing_channel, sale_mode="wholesale" if data.sales_channel == "wholesale" else "retail",
+            coupon_codes=data.coupon_codes,
             manual_discount=manual, manual_reason=data.manual_discount_reason, discount_approval_id=data.discount_approval_id)
         pricing = await validate_checkout(db, pricing_user, request, pricing_branch)
         priced = pricing[0]
@@ -1412,10 +1413,12 @@ async def create_order(
         refuse_unsaleable(product)
 
         unit_cost = Decimal(str(variant.cost if variant else product.cost))
-        if _base_value(item_data.unit_price, currency_code, base_ccy, fx_rate) < unit_cost:
+        # Retail never sells below cost. A wholesale sale may: the business chose that (the till shows the loss as a warning).
+        below_cost_allowed = data.sales_channel == "wholesale"
+        if not below_cost_allowed and _base_value(item_data.unit_price, currency_code, base_ccy, fx_rate) < unit_cost:
             raise ValidationError(f"The selling price for '{product_name}' cannot be below unit cost")
 
-        if data.pricing_channel == "pos":
+        if data.pricing_channel == "pos" and not below_cost_allowed:
             effective_line = Decimal(str(item_data.line_total))
             if data.discount and subtotal:
                 effective_line *= (Decimal(str(subtotal)) - Decimal(str(data.discount))) / Decimal(str(subtotal))
