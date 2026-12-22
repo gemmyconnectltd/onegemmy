@@ -26,6 +26,7 @@ import { useStockPlaces, applyStockChange, type StockPlace } from "./RestockDraw
 import { BranchPriceGrid } from "./BranchPriceGrid";
 import { OpeningStockPanel } from "./OpeningStockPanel";
 import { PackagingEditor } from "./PackagingEditor";
+import { SaleOptionsEditor } from "./SaleOptionsEditor";
 
 /** Neighbouring branches alternate tints so each branch's warehouses read as one group. Only brand and neutral tints:
  *  amber and red mean warning and error in the design system. */
@@ -196,7 +197,10 @@ function SingleForm({ initial, onClose, onSubmit, color, stockNote, minStockLabe
   // The purchase price is entered and changed only by people allowed to ("Change cost prices"); for anyone else the box
   // isn't shown, a new product starts at zero and an edit leaves the cost as it is (the server ignores a zero).
   const askCost = useCanChangeCost();
-  const isMaker = useMyEntitlements().data?.features?.manufacturer === true;
+  const entitlements = useMyEntitlements().data?.features;
+  const isMaker = entitlements?.manufacturer === true;
+  // Manufacturing Sales Configurations (Refill / New container): businesses with the Manufacturing module only (the server checks it too).
+  const hasManufacturing = entitlements?.manufacturing === true;
   const canClassify = vatSummary.data?.can_classify ?? false;
   const [form, setForm] = useState(() => toForm(initial));
   const [submitting, setSubmitting] = useState(false);
@@ -487,6 +491,13 @@ function SingleForm({ initial, onClose, onSubmit, color, stockNote, minStockLabe
             </div>
           ) : <p className="text-xs text-muted">After saving, add more packages, their barcodes and prices here in Edit product.</p>}
         </fieldset>
+        {productId && hasManufacturing && form.itemType === "finished_good" && (
+          <fieldset className="space-y-2 rounded-lg border border-border p-3">
+            <legend className="px-1 text-sm font-semibold">Manufacturing Sales Configurations</legend>
+            <p className="text-xs text-muted">Sell this product as a Refill (the customer brings the container) or with a New container, each at its own price.</p>
+            <SaleOptionsEditor productId={productId} />
+          </fieldset>
+        )}
         <div className={`grid grid-cols-1 gap-3 ${askCost ? "sm:grid-cols-2" : ""}`}>
           {askCost && <Field label={baseName ? `Cost per ${baseName}` : "Purchase price"} required hint={packSize > 1 ? `One ${packName} costs ${packSize.toLocaleString()} × this` : undefined}>
             <Input type="number" min="0" value={form.cost} onChange={(e) => set("cost", e.target.value)} placeholder="0" className="font-mono" />

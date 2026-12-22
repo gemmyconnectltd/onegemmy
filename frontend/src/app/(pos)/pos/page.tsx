@@ -33,6 +33,7 @@ import type { ApiProduct } from "@/lib/api";
 import { usePageTitle } from "@/lib/pageTitles";
 import { askConfirm } from "@/lib/feedback";
 import { MADE_AT_SALE_LOW, useRefillWords } from "@/lib/pos/refillWords";
+import { type TillSaleOption, useTillSaleOptions } from "@/lib/api/saleOptions";
 import { Select } from "@/components/ui/Form";
 import { useWholesaleEnabled } from "@/lib/wholesale";
 import { currencyPlaces, legacyRows, linesTotal, priceLines, quote, rulePrice, type PriceContext, type PriceOrigin, type PriceSource } from "@/lib/pricing";
@@ -250,7 +251,9 @@ export default function POSPage() {
     for (const p of products) if (map.has(p.id)) map.set(p.id, priceSource(p, places));
     return map;
   };
-  const reprice = (lines: CartItem[], mode: "retail" | "wholesale" = channel) => priceLines(lines, sourcesFor(lines), priceCtx(mode));
+  // A line sold with a manufacturing sale option keeps the option's price (the server sets the same).
+  const reprice = (lines: CartItem[], mode: "retail" | "wholesale" = channel) =>
+    priceLines(lines, sourcesFor(lines), priceCtx(mode)).map((line, index) => (lines[index].sale_option_id ? lines[index] : line));
 
   // ── sales channel ────────────────────────────────────────────────────────
   const switchChannel = async (next: "retail" | "wholesale") => {
@@ -424,7 +427,7 @@ export default function POSPage() {
     const item = cart.find(line => line.id === id);
     const product = products.find(product => product.id === item?.product_id);
     const unitCost = item?.variant_id ? product?.variants?.find(variant => variant.id === item.variant_id)?.cost : product?.cost;
-    const cost = unitCost != null && item?.units_per_package ? unitCost * item.units_per_package : unitCost;
+    const cost = item?.sale_option_id ? item.cost : unitCost != null && item?.units_per_package ? unitCost * item.units_per_package : unitCost;
     if (price < (cost ?? item?.cost ?? 0)) {
       setSaleError("The price can't be lower than the product's cost.");
       return;
@@ -469,6 +472,35 @@ export default function POSPage() {
     return found ? apiToProduct(found) : null;
   }, [refillChoice, refillQ.data]);
   const rw = useRefillWords();
+  // Manufacturing sale options: one product sold as a Refill or with a New container, each at its own price (Manufacturing module only).
+  const hasManufacturing = useMyEntitlements().data?.features?.manufacturing === true;
+  const tillOptions = useTillSaleOptions(hasManufacturing);
+  const optionsFor = useMemo(() => new Map((tillOptions.data ?? []).map((t) => [t.product_id, t.options])), [tillOptions.data]);
+  const [optionChoice, setOptionChoice] = useState<{ product: Product; options: TillSaleOption[] } | null>(null);
+  /** A tile's options with what is left (the product's stock, or fewer when a material such as the jerrycan runs out first). */
+  const tileOptions = (p: Product) => optionsFor.get(p.id)?.map((o) => {
+    const left = Math.max(0, Math.min(p.stock, o.materials_available ?? Infinity));
+    return { id: o.id, name: o.name, kind: o.kind, price: o.price, available: left,
+      short: p.stock <= 0 ? "Out of stock" : left <= 0 ? `No ${o.limiting_material ?? "packaging"} left` : null };
+  });
+  const addOptionToCart = (p: Product, o: TillSaleOption) => {
+    setOptionChoice(null);
+    if (saleInFlight.current) return;
+    const id = `${p.id}::opt::${o.id}`;
+    const most = Math.min(p.stock, o.materials_available ?? Infinity);
+    if (most <= 0) {
+      setTileNotice(p.stock <= 0 ? rw("cantAddOut", { p: p.name }) : `${p.name} (${o.name}): not enough ${o.limiting_material ?? "packaging"} in stock.`);
+      return;
+    }
+    setCart((prev) => prev.some((i) => i.id === id)
+      ? prev.map((i) => i.id === id ? { ...i, qty: Math.min(most, i.qty + 1) } : i)
+      : [...prev, { id, product_id: p.id, variant_id: null, name: `${p.name} · ${o.kind_label}`, price: o.price, cost: o.cost, qty: 1, emoji: p.emoji, discount: 0, image_url: p.image_url,
+        sku: p.sku, variant_attributes: null, details: [o.kind === "refill" ? "Customer's own container" : "New container included", p.brand].filter(Boolean).join(" · "), source: priceSource(p, places), price_source: null,
+        sale_option_id: o.id, sale_option_name: o.name }]);
+    setCashGiven("");
+    setBumpId(id);
+    window.setTimeout(() => setBumpId((c) => (c === id ? null : c)), 220);
+  };
   // A tile that can't be added says why, next to the catalogue (a sold-out tile used to do nothing when tapped).
   const [tileNotice, setTileNotice] = useState<string | null>(null);
   useEffect(() => {
@@ -479,6 +511,9 @@ export default function POSPage() {
   const whyNot = (p: Product) => p.unavailable_reason ? rw("cantAddWhy", { p: p.name, r: p.unavailable_reason })
     : p.made_at_sale && p.limiting_material ? rw("cantAddShort", { p: p.name, m: p.limiting_material }) : rw("cantAddOut", { p: p.name });
   const pickProduct = (p: Product) => {
+    // Sale options (Refill / New container of one product) come first where the business set them up.
+    const opts = optionsFor.get(p.id);
+    if (opts?.length && !saleInFlight.current && !p.has_variants) { setOptionChoice({ product: p, options: opts }); return; }
     const profile = refillFor.get(p.id);
     if (profile?.refill_product_id && !saleInFlight.current) {  // asks even when the new container is sold out: the refill may not be
       setRefillChoice({ full: p, refillId: profile.refill_product_id, refillName: profile.refill_product_name ?? "", container: profile.container_asset_type?.trim() || "container" });
@@ -555,7 +590,8 @@ export default function POSPage() {
    *  The server prices discounts the same way and turns packages into base units for stock. */
   const asSold = (i: CartItem) => ({ unit_price: i.price, quantity: i.qty, ...(i.units_per_package ? { units_per_package: i.units_per_package } : {}) });
   const pricingInput = {
-    items: cart.map(i => ({ product_id: i.product_id ?? null, variant_id: i.variant_id ?? null, ...asSold(i), discount: manualAvailable ? i.discount : 0 })),
+    items: cart.map(i => ({ product_id: i.product_id ?? null, variant_id: i.variant_id ?? null, ...asSold(i), discount: manualAvailable ? i.discount : 0,
+      ...(i.sale_option_id ? { sale_option_id: i.sale_option_id } : {}) })),
     customer_id: customerId, channel: "pos" as const, sale_mode: channel, manual_reason: discountReason || undefined, discount_approval_id: approvalId,
     coupon_codes: discountSettings.data?.enabled && discountSettings.data.coupons && couponCode.trim() ? [couponCode.trim()] : [],
     ...(manualAvailable && Number(manualValue) > 0 ? { manual_discount: { kind: manualKind, value: Number(manualValue), reason: discountReason } } : {}),
@@ -740,6 +776,7 @@ export default function POSPage() {
           variant_attributes: i.variant_attributes ?? null,
           ...asSold(i),
           ...(i.packaging_id ? { packaging_id: i.packaging_id, package_quantity: i.qty } : {}),
+          ...(i.sale_option_id ? { sale_option_id: i.sale_option_id } : {}),
           manual_price: i.manual_price != null,
           discount: pricingInput.items[index].discount,
           line_total: i.price * i.qty - pricingInput.items[index].discount,
@@ -847,6 +884,7 @@ export default function POSPage() {
             <div className="flex h-full min-h-0 flex-col">{channelBar}{containerBar}<div className="min-h-0 flex-1">
             <CartPanel
               cart={cart.map(item => {
+                if (item.sale_option_id) return item;  // a sale option: its own cost (product + its packaging), sold by the unit
                 const product = products.find(product => product.id === item.product_id);
                 const unitCost = item.variant_id ? product?.variants?.find(variant => variant.id === item.variant_id)?.cost : product?.cost;
                 const cost = unitCost != null && item.units_per_package ? unitCost * item.units_per_package : unitCost;
@@ -970,6 +1008,25 @@ export default function POSPage() {
               {o.limit && <span className="text-[11px] font-normal opacity-70">{o.limit}</span>}
             </Button>
           ))}
+        </div>}
+      </Drawer>
+
+      <Drawer open={!!optionChoice} onClose={() => setOptionChoice(null)} side="center" size="sm" title={optionChoice?.product.name}
+        description="How is it sold this time?">
+        {optionChoice && <div className="grid gap-3 p-5 sm:grid-cols-2">
+          {optionChoice.options.map((o, index) => {
+            const most = Math.min(optionChoice.product.stock, o.materials_available ?? Infinity);
+            return (
+              <Button key={o.id} type="button" variant={index === 0 ? "primary" : "secondary"} disabled={most <= 0} autoFocus={index === 0}
+                className="h-auto min-h-28 w-full flex-col items-start justify-start gap-1 whitespace-normal px-4 py-3 text-left sm:h-auto sm:px-4"
+                onClick={() => addOptionToCart(optionChoice.product, o)}>
+                <span className="text-base font-bold">{o.name}</span>
+                <span className="text-xs font-normal opacity-80">{o.kind === "refill" ? "The customer brings the container" : "Comes with a new container"}</span>
+                <span className="text-lg sm:text-xl font-extrabold tracking-tight tabular-nums">{fmt(o.price)}</span>
+                <span className="text-xs font-normal opacity-80">{most <= 0 ? (optionChoice.product.stock <= 0 ? "Out of stock" : `No ${o.limiting_material ?? "packaging"} left`)
+                  : `${Number.isFinite(most) ? most.toLocaleString() : optionChoice.product.stock.toLocaleString()} can be sold`}</span>
+              </Button>);
+          })}
         </div>}
       </Drawer>
 
@@ -1101,6 +1158,8 @@ export default function POSPage() {
                       onAdd={pickProduct}
                       onAddVariant={addVariantToCart}
                       onToggle={toggleExpanded}
+                      saleOptions={tileOptions(p)}
+                      onAddOption={(product, id) => { const o = optionsFor.get(product.id)?.find((x) => x.id === id); if (o) addOptionToCart(product, o); }}
                     />
                   );
                 })}

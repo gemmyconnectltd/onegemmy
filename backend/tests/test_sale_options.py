@@ -1,0 +1,297 @@
+"""Manufacturing sale options: one product (20 L drinking water) sold as a Refill or with a New container, each with its own price and the
+packaging taken at the sale. The product leaves Inventory (1200), the option's materials leave Raw Materials (1210); voids, returns and
+corrections reverse both; past sales keep their snapshot; a business without Manufacturing can't use any of it (real database, rolled back)."""
+import uuid
+from datetime import UTC, datetime
+from decimal import Decimal
+
+import pytest
+from sqlalchemy import select
+
+from app.core.exceptions import ForbiddenError, ValidationError
+from app.modules.accounting.models import Account, Transaction, TransactionLine
+from app.modules.accounting.service.account import seed_default_accounts
+from app.modules.inventory.models.product import Product
+from app.modules.manufacturing.service import sale_options
+from app.modules.sales.schemas import OrderCreate, OrderItemCreate, ReturnCreate, ReturnUpdate
+from app.modules.sales.schemas.return_item import ReturnItemCreate
+from app.modules.sales.service import order as order_service
+from app.modules.sales.service import return_ as returns
+from app.modules.tenants.models import Branch, Tenant, User
+from tests.test_request_lifecycle import fresh
+
+pytestmark = pytest.mark.db
+
+
+class Shop:
+    pass
+
+
+async def shop(db, *, manufacturing=True, water=100, jerrycans=10, caps=100, seals=100) -> Shop:
+    """Water made ahead (200 a unit); a new jerrycan 3,000, a cap 50, a seal 20. Refill 1,000 (cap + seal); New container 4,500
+    (jerrycan + cap + seal)."""
+    s = Shop()
+    s.t = Tenant(name=f"QA-Opt-{uuid.uuid4().hex[:6]}", slug=f"qa-{uuid.uuid4().hex[:10]}", currency="RWF", is_active=True,
+                 subscription_status="active", features={"manufacturing": manufacturing}, debt_limit_per_client=10**11)
+    db.add(s.t)
+    await db.flush()
+    s.main = Branch(tenant_id=s.t.id, name="QA-Plant", status="active", is_main=True)
+    s.other = Branch(tenant_id=s.t.id, name="QA-Depot", status="active")
+    db.add_all([s.main, s.other])
+    await db.flush()
+    owner = User(email=f"qa-{uuid.uuid4().hex[:8]}@test.local", hashed_password="x", full_name="QA-Owner", tenant_id=s.t.id, is_active=True,
+                 role="owner", is_superuser=True)
+    db.add(owner)
+    await db.flush()
+    s.owner = await fresh(db, owner)
+    await seed_default_accounts(db, s.t.id)
+
+    def item(name, cost, stock, kind, price=0):
+        return Product(tenant_id=s.t.id, name=name, sku=f"{name[:3]}{uuid.uuid4().hex[:5]}", price=price, cost=cost, stock=stock, item_type=kind)
+    s.water = item("QA Drinking water 20L", 200, water, "finished_good", price=1000)
+    s.jerrycan = item("QA Jerrycan 20L", 3000, jerrycans, "packaging")
+    s.cap = item("QA Cap", 50, caps, "packaging")
+    s.seal = item("QA Seal", 20, seals, "packaging")
+    db.add_all([s.water, s.jerrycan, s.cap, s.seal])
+    await db.flush()
+    if manufacturing:
+        listing = await sale_options.create_option(db, s.owner, s.water.id, {
+            "name": "20L Refill", "kind": "refill", "price": 1000,
+            "materials": [{"material_id": s.cap.id, "quantity": 1}, {"material_id": s.seal.id, "quantity": 1}]})
+        listing = await sale_options.create_option(db, s.owner, s.water.id, {
+            "name": "20L New container", "kind": "new_container", "price": 4500,
+            "materials": [{"material_id": s.jerrycan.id, "quantity": 1}, {"material_id": s.cap.id, "quantity": 1},
+                          {"material_id": s.seal.id, "quantity": 1}]})
+        by_kind = {o["kind"]: o for o in listing["items"]}
+        s.refill, s.new = by_kind["refill"]["id"], by_kind["new_container"]["id"]
+    return s
+
+
+def sale(s, *lines, discount=0):
+    """lines: (option id, quantity, unit price sent)."""
+    items = [OrderItemCreate(product_id=s.water.id, product_name=s.water.name, unit_price=price, quantity=qty, sale_option_id=option, discount=discount)
+             for option, qty, price in lines]
+    paid = sum(i.line_total for i in items)
+    return OrderCreate(status="Completed", amount_paid=paid, payment_method="cash", items=items)
+
+
+async def stock(db, *products):
+    out = []
+    for p in products:
+        await db.refresh(p)
+        out.append(Decimal(str(p.stock)))
+    return out
+
+
+async def journal(db, s, **where) -> dict[str, Decimal]:
+    stmt = (select(Account.code, TransactionLine.type, TransactionLine.amount).join(Account, Account.id == TransactionLine.account_id)
+            .join(Transaction, Transaction.id == TransactionLine.transaction_id).where(Transaction.tenant_id == s.t.id))
+    for key, value in where.items():
+        stmt = stmt.where(getattr(Transaction, key) == value)
+    out: dict[str, Decimal] = {}
+    for code, kind, amount in (await db.execute(stmt)).all():
+        out[f"{code}:{kind}"] = out.get(f"{code}:{kind}", Decimal(0)) + Decimal(str(amount))
+    return out
+
+
+def net(lines: dict, code: str) -> Decimal:
+    return lines.get(f"{code}:debit", Decimal(0)) - lines.get(f"{code}:credit", Decimal(0))
+
+
+# ── Selling ──────────────────────────────────────────────────────────────────
+
+async def test_a_refill_takes_the_water_cap_and_seal_but_no_jerrycan(db):
+    s = await shop(db)
+    order = await order_service.create_order(db, s.t.id, s.owner.id, sale(s, (s.refill, 3, 1000)), active_branch_id=s.main.id)
+    assert await stock(db, s.water, s.jerrycan, s.cap, s.seal) == [97, 10, 97, 97]
+    line = order.items[0]
+    assert (float(line.unit_price), line.price_source, line.sale_option_name, line.sale_option_kind) == (1000, "option", "20L Refill", "refill")
+    assert (float(line.cost_at_sale), float(line.materials_cost_at_sale)) == (270, 70)  # 200 water + 50 cap + 20 seal
+    j = await journal(db, s, order_id=order.id, type="sale")
+    assert j["5000:debit"] == Decimal("810.00")  # 3 × 270, once
+    assert (j["1200:credit"], j["1210:credit"]) == (Decimal("600.00"), Decimal("210.00"))  # water from Inventory, cap + seal from Raw
+
+
+async def test_a_new_container_takes_the_jerrycan_too_at_its_own_price(db):
+    s = await shop(db)
+    order = await order_service.create_order(db, s.t.id, s.owner.id, sale(s, (s.new, 2, 4500)), active_branch_id=s.main.id)
+    assert await stock(db, s.water, s.jerrycan, s.cap, s.seal) == [98, 8, 98, 98]
+    line = order.items[0]
+    assert (float(line.unit_price), float(line.line_total), float(line.cost_at_sale)) == (4500, 9000, 3270)
+    j = await journal(db, s, order_id=order.id, type="sale")
+    assert (j["5000:debit"], j["1200:credit"], j["1210:credit"]) == (Decimal("6540.00"), Decimal("400.00"), Decimal("6140.00"))
+    assert [m["name"] for m in line.sale_option_materials["materials"]] == ["QA Jerrycan 20L", "QA Cap", "QA Seal"]
+
+
+async def test_refill_and_new_container_in_one_sale_share_one_stock_of_water(db):
+    s = await shop(db)
+    order = await order_service.create_order(db, s.t.id, s.owner.id, sale(s, (s.refill, 2, 1000), (s.new, 1, 4500)), active_branch_id=s.main.id)
+    assert await stock(db, s.water, s.jerrycan, s.cap) == [97, 9, 97]
+    assert float(order.total) == 6500
+    j = await journal(db, s, order_id=order.id, type="sale")
+    assert j["5000:debit"] == j["1200:credit"] + j["1210:credit"] == Decimal("3810.00")  # 2 × 270 + 3270: debited once, credited once
+
+
+async def test_the_server_sets_the_option_price_whatever_is_sent(db):
+    s = await shop(db)
+    order = await order_service.create_order(db, s.t.id, s.owner.id, sale(s, (s.new, 1, 4500)), active_branch_id=s.main.id)
+    assert float(order.items[0].unit_price) == 4500
+    data = sale(s, (s.refill, 1, 1000))
+    data.items[0].unit_price = 9999  # sent without "typed by hand": the option's price stands
+    data.items[0].line_total = 9999
+    data.amount_paid = 9999
+    order = await order_service.create_order(db, s.t.id, s.owner.id, data, active_branch_id=s.main.id)
+    assert (float(order.items[0].unit_price), order.items[0].price_source) == (1000, "option")
+
+
+async def test_a_line_discount_applies_to_the_option_price(db):
+    s = await shop(db)
+    order = await order_service.create_order(db, s.t.id, s.owner.id, sale(s, (s.refill, 2, 1000), discount=100), active_branch_id=s.main.id)
+    assert (float(order.items[0].line_total), float(order.total)) == (1900, 1900)
+
+
+async def test_not_enough_jerrycans_refuses_the_new_container_but_not_the_refill(db):
+    s = await shop(db, jerrycans=1)
+    with pytest.raises(ValidationError, match="Not enough QA Jerrycan 20L for 2 × QA Drinking water 20L \\(20L New container\\): 1 can be sold"):
+        await order_service.create_order(db, s.t.id, s.owner.id, sale(s, (s.new, 2, 4500)), active_branch_id=s.main.id)
+    await order_service.create_order(db, s.t.id, s.owner.id, sale(s, (s.refill, 2, 1000)), active_branch_id=s.main.id)
+
+
+async def test_not_enough_water_refuses_any_option(db):
+    s = await shop(db, water=2)
+    with pytest.raises(ValidationError, match="Insufficient stock for 'QA Drinking water 20L'"):
+        await order_service.create_order(db, s.t.id, s.owner.id, sale(s, (s.refill, 3, 1000)), active_branch_id=s.main.id)
+
+
+async def test_retail_never_sells_an_option_below_its_own_cost(db):
+    s = await shop(db)
+    await sale_options.update_option(db, s.owner, s.new, {"price": 3000})  # below 3,270 (water + jerrycan + cap + seal)
+    with pytest.raises(ValidationError, match="below unit cost"):
+        await order_service.create_order(db, s.t.id, s.owner.id, sale(s, (s.new, 1, 3000)), active_branch_id=s.main.id)
+
+
+async def test_an_option_of_another_product_or_switched_off_is_refused(db):
+    s = await shop(db)
+    other = Product(tenant_id=s.t.id, name="QA Juice", sku=f"J{uuid.uuid4().hex[:5]}", price=900, cost=100, stock=10, item_type="finished_good")
+    db.add(other)
+    await db.flush()
+    data = OrderCreate(status="Completed", amount_paid=900, payment_method="cash",
+                       items=[OrderItemCreate(product_id=other.id, product_name=other.name, unit_price=900, quantity=1, sale_option_id=s.refill)])
+    with pytest.raises(ValidationError, match="sale option of another product"):
+        await order_service.create_order(db, s.t.id, s.owner.id, data, active_branch_id=s.main.id)
+    await sale_options.update_option(db, s.owner, s.refill, {"is_active": False})
+    with pytest.raises(ValidationError, match="switched off"):
+        await order_service.create_order(db, s.t.id, s.owner.id, sale(s, (s.refill, 1, 1000)), active_branch_id=s.main.id)
+
+
+async def test_a_branch_sells_only_the_packaging_in_its_own_warehouse(db):
+    from app.modules.inventory.models.warehouse import Warehouse
+    s = await shop(db)
+    await order_service.create_order(db, s.t.id, s.owner.id, sale(s, (s.refill, 1, 1000)), active_branch_id=s.main.id)  # opens the ledger
+    depot = Warehouse(tenant_id=s.t.id, code="DEP", name="Depot", branch_id=s.other.id, is_active=True)
+    db.add(depot)
+    await db.flush()
+    with pytest.raises(ValidationError, match="QA Depot|this branch's stock|Not enough"):
+        await order_service.create_order(db, s.t.id, s.owner.id, sale(s, (s.new, 1, 4500)), active_branch_id=s.other.id)
+
+
+# ── Reversals ────────────────────────────────────────────────────────────────
+
+async def test_a_void_puts_back_the_water_and_the_packaging_and_nets_both_accounts_to_zero(db):
+    s = await shop(db)
+    order = await order_service.create_order(db, s.t.id, s.owner.id, sale(s, (s.refill, 2, 1000), (s.new, 1, 4500)), active_branch_id=s.main.id)
+    await order_service.void_order(db, s.t.id, order.id, s.owner.id, "QA", "Wrong customer")
+    assert await stock(db, s.water, s.jerrycan, s.cap, s.seal) == [100, 10, 100, 100]
+    j = await journal(db, s, order_id=order.id)
+    assert (net(j, "1200"), net(j, "1210"), net(j, "5000")) == (0, 0, 0)
+
+
+async def test_returning_one_new_container_puts_back_water_and_packaging_at_their_sale_cost(db):
+    s = await shop(db)
+    order = await order_service.create_order(db, s.t.id, s.owner.id, sale(s, (s.new, 2, 4500)), active_branch_id=s.main.id)
+    line = ReturnItemCreate(order_item_id=order.items[0].id, product_id=s.water.id, product_name=s.water.name, quantity=1, refund_per_unit=4500)
+    ret = await returns.create_return(db, s.t.id, s.owner.id, ReturnCreate(order_id=order.id, return_date=datetime.now(UTC).date(), items=[line]))
+    await returns.update_return(db, s.t.id, ret.id, s.owner.id, ReturnUpdate(status="Approved"), actor=s.owner)
+    assert await stock(db, s.water, s.jerrycan, s.cap, s.seal) == [99, 9, 99, 99]
+    j = await journal(db, s, type="return")
+    assert (j["1200:debit"], j["1210:debit"], j["5000:credit"]) == (Decimal("200.00"), Decimal("3070.00"), Decimal("3270.00"))
+
+
+async def test_correcting_a_sale_from_new_container_to_refill_swaps_the_packaging(db):
+    from app.modules.sales.schemas.order import OrderCorrection
+    s = await shop(db)
+    order = await order_service.create_order(db, s.t.id, s.owner.id, sale(s, (s.new, 1, 4500)), active_branch_id=s.main.id)
+    fixed = OrderCorrection(reason="Customer brought a jerrycan", items=[OrderItemCreate(
+        product_id=s.water.id, product_name=s.water.name, unit_price=4500, quantity=1, sale_option_id=s.refill)])
+    await order_service.correct_order(db, s.t.id, order.id, fixed, s.owner.id, "QA")
+    assert await stock(db, s.water, s.jerrycan, s.cap, s.seal) == [99, 10, 99, 99]
+    j = await journal(db, s, order_id=order.id)
+    assert (net(j, "1200"), net(j, "1210")) == (Decimal("-200.00"), Decimal("-70.00"))  # only the refill's cost stays out
+
+
+# ── History and access ───────────────────────────────────────────────────────
+
+async def test_changing_an_option_never_rewrites_a_past_sale(db):
+    s = await shop(db)
+    order = await order_service.create_order(db, s.t.id, s.owner.id, sale(s, (s.new, 1, 4500)), active_branch_id=s.main.id)
+    await sale_options.update_option(db, s.owner, s.new, {"name": "Jerrycan + water", "price": 5000, "materials": [{"material_id": s.jerrycan.id, "quantity": 1}]})
+    from app.modules.sales.models.order_item import OrderItem
+    row = await db.get(OrderItem, order.items[0].id)
+    await db.refresh(row)
+    assert (row.sale_option_name, float(row.unit_price), float(row.cost_at_sale)) == ("20L New container", 4500, 3270)
+    assert len(row.sale_option_materials["materials"]) == 3
+    result = await sale_options.delete_option(db, s.owner, s.new)
+    assert result["outcome"] == "archived"  # sold before: kept, switched off
+
+
+async def test_option_cost_and_margin_and_a_blended_average_is_flagged(db):
+    from app.modules.manufacturing.models.bom import BillOfMaterial, BillOfMaterialItem
+    s = await shop(db)
+    listing = await sale_options.list_for_product(db, s.t.id, s.water.id)
+    refill = next(o for o in listing["items"] if o["kind"] == "refill")
+    assert (refill["cost"], refill["margin"], refill["cost_estimated"]) == (270, 730, False)
+    # A water-only recipe now makes it for 10 a unit, while the stock on hand still averages 200: shown as blended, never rewritten.
+    raw = Product(tenant_id=s.t.id, name="QA Treated water", sku=f"TW{uuid.uuid4().hex[:4]}", price=0, cost=Decimal("0.5"), stock=10**6,
+                  item_type="raw_material")
+    db.add(raw)
+    await db.flush()
+    bom = BillOfMaterial(tenant_id=s.t.id, name="Water only", version=2, status="Approved", product_id=s.water.id, product_name=s.water.name)
+    db.add(bom)
+    await db.flush()
+    db.add(BillOfMaterialItem(bom_id=bom.id, component_product_id=raw.id, component_product_name=raw.name, quantity_required=20))
+    await db.flush()
+    listing = await sale_options.list_for_product(db, s.t.id, s.water.id)
+    refill = next(o for o in listing["items"] if o["kind"] == "refill")
+    assert (refill["product_cost"], refill["recipe_unit_cost"], refill["cost_estimated"]) == (200, 10, True)
+    assert "Blended" in refill["cost_note"]
+    await db.refresh(s.water)
+    assert Decimal(str(s.water.cost)) == 200
+
+
+async def test_a_business_without_manufacturing_cannot_use_sale_options(db):
+    s = await shop(db, manufacturing=False)
+    with pytest.raises(ForbiddenError, match="Manufacturing"):
+        await sale_options.create_option(db, s.owner, s.water.id, {"name": "Refill", "kind": "refill", "price": 1000, "materials": []})
+    with pytest.raises(ForbiddenError, match="Manufacturing"):
+        await order_service.create_order(db, s.t.id, s.owner.id, sale(s, (uuid.uuid4(), 1, 1000)), active_branch_id=s.main.id)
+    assert await sale_options.for_till(db, s.t.id, None) == []
+    order = await order_service.create_order(db, s.t.id, s.owner.id, OrderCreate(status="Completed", amount_paid=1000, payment_method="cash", items=[
+        OrderItemCreate(product_id=s.water.id, product_name=s.water.name, unit_price=1000, quantity=1)]), active_branch_id=s.main.id)
+    assert order.items[0].sale_option_id is None and float(order.items[0].cost_at_sale) == 200  # sold exactly as before
+
+
+async def test_the_till_checkout_with_discounts_on_agrees_with_its_preview(db):
+    """The till previews the cart (with the sale option) and sends the preview's fingerprint; the server prices it the same way."""
+    from app.modules.discounts import settings as discount_settings
+    from app.modules.discounts.schemas import PriceIn, PriceItem
+    from app.modules.discounts.service import pricing_hash, quote
+    s = await shop(db)
+    await discount_settings.save(db, s.t.id, {"enabled": True})
+    preview = PriceIn(items=[PriceItem(product_id=s.water.id, unit_price=Decimal(1000), quantity=Decimal(1), sale_option_id=s.refill),
+                             PriceItem(product_id=s.water.id, unit_price=Decimal(4500), quantity=Decimal(1), sale_option_id=s.new)],
+                      channel="pos", branch_id=s.main.id)
+    priced = (await quote(db, s.owner, preview, s.main.id))[0]
+    data = sale(s, (s.refill, 1, 1000), (s.new, 1, 4500))
+    data = data.model_copy(update={"pricing_channel": "pos", "expected_pricing_hash": pricing_hash(priced), "expected_lines_total": 5500})
+    order = await order_service.create_order(db, s.t.id, s.owner.id, data, active_branch_id=s.main.id)
+    assert float(order.total) == 5500

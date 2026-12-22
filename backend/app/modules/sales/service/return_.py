@@ -168,7 +168,10 @@ async def _approve_lines(db: AsyncSession, tenant_id: uuid.UUID, ret: Return, us
         product_id = item.product_id or (order_item.product_id if order_item is not None else None)
         if order_item is not None and Decimal(str(order_item.quantity or 0)) > 0:
             from app.modules.manufacturing.service.at_sale import put_back
+            from app.modules.manufacturing.service.sale_options import put_back as option_back
             share = min(Decimal(str(item.quantity)) / Decimal(str(order_item.quantity)), Decimal(1))
+            await option_back(db, tenant_id, order_item, item.quantity, "Returned: packaging back", back_to,
+                              order.order_number if order is not None else None)  # then the product itself, as for any line
             if await put_back(db, tenant_id, order_item.id, share, "Returned: materials back", back_to,
                               order.order_number if order is not None else None):
                 continue  # made when sold: the materials it used go back, the product itself has no stock

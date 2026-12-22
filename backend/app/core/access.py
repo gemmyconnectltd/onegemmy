@@ -135,6 +135,8 @@ READ_ALSO: list[tuple[re.Pattern[str], tuple[str, ...]]] = [
     (re.compile(r"^/accounting/cash-control"), ("cash_deposits",)),
     # The till and the sales screens read discount settings and prices to show a cart; only managing rules needs discounts permissions.
     (re.compile(r"^/sales/discounts"), ("pos", "orders", "pricing")),
+    # The till reads the sale options of manufactured products (Refill / New container) to sell them.
+    (re.compile(r"^/manufacturing/sale-options/till$"), ("pos", "orders")),
     # Tax Management is read with its own tax_* permissions (each route checks which one).
     (re.compile(r"^/tax/"), ("tax_rules", "tax_returns", "tax_payments", "tax_reconciliation", "tax_adjustments", "tax_settings", "tax_ledger")),
 ]

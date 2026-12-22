@@ -1,6 +1,6 @@
 "use client";
 import { useState } from "react";
-import { AlertTriangle, ChevronDown, Plus } from "lucide-react";
+import { AlertTriangle, ChevronDown, Droplets, PackagePlus, Plus } from "lucide-react";
 import { resolveUploadUrl } from "@/lib/api/client";
 
 import type { CatalogProductPrice } from "@/lib/api/discounts";
@@ -24,6 +24,40 @@ interface ProductCardProps {
   onAddVariant: (p: Product, v: Variant) => void;
   onToggle: (id: string) => void;
   layout?: "vertical" | "horizontal";
+  /** Manufacturers only: the ways this product is sold (Refill / New container), each added with one tap at its own price. */
+  saleOptions?: TileOption[];
+  onAddOption?: (p: Product, optionId: string) => void;
+}
+
+export type TileOption = { id: string; name: string; kind: "refill" | "new_container"; price: number; available: number; short: string | null };
+
+/** One tap per way of selling: Refill (the customer's container) or New container, with its price and what is left. */
+function OptionButtons({ product, options, onAdd, currencySymbol, fmt, compact }: { product: Product; options: TileOption[]; onAdd: (p: Product, id: string) => void;
+  currencySymbol: string; fmt: (v: number) => string; compact?: boolean }) {
+  return (
+    <div className={`grid min-w-0 gap-1.5 ${compact ? "grid-cols-2" : "grid-cols-1"}`} role="group" aria-label={`How ${product.name} is sold`}>
+      {options.map((o) => {
+        const Icon = o.kind === "refill" ? Droplets : PackagePlus;
+        const out = o.available <= 0;
+        return (
+          <button key={o.id} type="button" disabled={out} onClick={() => onAdd(product, o.id)}
+            aria-label={`${o.name}, ${currencySymbol} ${fmt(o.price)}${out ? `, ${o.short ?? "none left"}` : ""}`}
+            className={`flex w-full min-w-0 flex-col gap-0.5 rounded-lg border px-2 py-1.5 text-left transition-colors focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent ${
+              out ? "cursor-not-allowed border-border opacity-50" : o.kind === "refill"
+                ? "border-accent/40 bg-accent/5 hover:bg-accent/10 active:scale-[0.98]" : "border-border bg-card hover:border-accent/60 active:scale-[0.98]"}`}>
+            <span className="flex min-w-0 items-center gap-1.5">
+              <Icon size={14} aria-hidden className={o.kind === "refill" ? "shrink-0 text-accent" : "shrink-0 text-muted"} />
+              <span className="min-w-0 truncate text-[12px] font-semibold text-foreground" title={o.name}>{o.name}</span>
+            </span>
+            <span className="flex min-w-0 items-baseline justify-between gap-1">
+              <span className="truncate font-mono text-[13px] font-bold tabular-nums text-foreground">{fmt(o.price)}</span>
+              <span className="shrink-0 text-[10px] text-muted">{out ? (o.short ?? "None left") : `${o.available.toLocaleString()} left`}</span>
+            </span>
+          </button>
+        );
+      })}
+    </div>
+  );
 }
 
 /** Brand, kind and unit, e.g. "Inyange · Dairy · 500ml": what tells two similar names apart. */
@@ -42,7 +76,8 @@ function attrLabel(attrs: Record<string, string>) {
   return entries.length ? entries.map(([k, v]) => `${k}: ${v}`).join(" · ") : "";
 }
 
-export function ProductCard({ product, pricing, variantPricing, inCartQty, bumping, expanded, currencySymbol, fmt, onAdd, onAddVariant, onToggle, layout = "vertical" }: ProductCardProps) {
+export function ProductCard({ product, pricing, variantPricing, inCartQty, bumping, expanded, currencySymbol, fmt, onAdd, onAddVariant, onToggle, layout = "vertical", saleOptions, onAddOption }: ProductCardProps) {
+  const options = saleOptions?.length && onAddOption && !product.has_variants ? saleOptions : null;
   const isVariantGroup = product.has_variants && (product.variants?.length ?? 0) > 0;
   const availableStock = isVariantGroup ? (product.variants ?? []).reduce((sum, variant) => sum + variant.stock, 0) : product.stock;
   const outOfStock = availableStock <= 0;
@@ -125,6 +160,7 @@ export function ProductCard({ product, pricing, variantPricing, inCartQty, bumpi
             </span>
           )}
         </button>
+        {options && <div className="px-3 pb-2.5"><OptionButtons product={product} options={options} onAdd={onAddOption!} currencySymbol={currencySymbol} fmt={fmt} compact /></div>}
 
         {/* Variant sub-list */}
         {isVariantGroup && expanded && (
@@ -160,7 +196,7 @@ export function ProductCard({ product, pricing, variantPricing, inCartQty, bumpi
 
   return (
     <div
-      className={`bg-card border rounded-lg text-left transition-colors relative overflow-hidden flex flex-col self-start ${
+      className={`bg-card border rounded-lg text-left transition-colors relative min-w-0 overflow-hidden flex flex-col self-start ${
         disabled
           ? "opacity-40 border-border"
           : inCartQty > 0
@@ -230,7 +266,7 @@ export function ProductCard({ product, pricing, variantPricing, inCartQty, bumpi
           <p className="line-clamp-3 min-h-[2.2em] text-[12px] font-semibold leading-tight text-foreground" title={fullTitle}>{product.name}</p>
           {details && <p className="truncate text-[10px] font-medium text-muted" title={details}>{details}</p>}
           {shortText && <p className="truncate text-[10px] font-semibold text-amber-700 dark:text-amber-400" title={shortText}>{shortText}</p>}
-          <div className="flex items-center justify-between gap-1">
+          {!options && <><div className="flex items-center justify-between gap-1">
             {isVariantGroup ? <p className="min-h-8 text-xs text-muted">Choose a variant</p> : <CardPrice regular={product.price} pricing={pricing} currencySymbol={currencySymbol} fmt={fmt} />}
             {lowStock && !isVariantGroup && !made && (
               <span className="flex flex-shrink-0 items-center gap-0.5 rounded-md bg-amber-500/10 px-1.5 py-0.5 text-[10px] font-bold text-amber-700 dark:text-amber-400"><AlertTriangle size={9} /> {product.stock}</span>
@@ -241,9 +277,10 @@ export function ProductCard({ product, pricing, variantPricing, inCartQty, bumpi
               {isVariantGroup ? <span className="inline-flex items-center gap-0.5 font-semibold text-accent">{product.variants?.length} variants <ChevronDown size={10} className={`transition-transform ${expanded ? "rotate-180" : ""}`} /></span> : <>{code ? <span className="font-mono">{code} · </span> : ""}{stockText}</>}
             </span>
             <span className="inline-flex shrink-0 items-center gap-0.5 font-semibold text-accent">{isVariantGroup ? "Choose" : inCartQty > 0 ? "Add more" : "Add"}<Plus size={11} /></span>
-          </div>
+          </div></>}
         </div>
       </button>
+      {options && <div className="px-2 pb-2"><OptionButtons product={product} options={options} onAdd={onAddOption!} currencySymbol={currencySymbol} fmt={fmt} /></div>}
 
       {/* Variant sub-grid */}
       {isVariantGroup && expanded && (

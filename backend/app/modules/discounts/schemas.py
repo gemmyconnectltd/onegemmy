@@ -113,6 +113,8 @@ class PriceItem(BaseModel):
     # A line sold by the package is priced as sold (unit_price = one package, quantity = packages); its cost floor is then the
     # package's base units × the unit cost.
     units_per_package: Decimal | None = Field(default=None, gt=0)
+    # Manufacturers: sold with a sale option (Refill / New container); its materials are part of the line's cost floor.
+    sale_option_id: uuid.UUID | None = None
 
 
 class ManualDiscount(BaseModel):

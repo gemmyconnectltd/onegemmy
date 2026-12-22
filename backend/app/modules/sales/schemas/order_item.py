@@ -32,6 +32,13 @@ class OrderItemCreate(BaseModel):
     price_id: uuid.UUID | None = None
     price_source: str | None = None
     list_price: float | None = None
+    # Manufacturers: the sale option this unit is sold with (Refill / New container). The server sets its price, name and type.
+    sale_option_id: uuid.UUID | None = None
+    # Set by the server only (any value sent is replaced).
+    sale_option_name: str | None = None
+    sale_option_kind: str | None = None
+    sale_option_price: float | None = None
+    sale_option_cost: float | None = None
 
     @model_validator(mode="after")
     def compute_line_total(self):
@@ -75,6 +82,12 @@ class OrderItemRead(BaseModel):
     # Where the price came from: branch, default, derived (a package priced from its base units) or manual.
     price_id: uuid.UUID | None = None
     price_source: str | None = None
+    # Sold with a manufacturing sale option: which one, as it was at the sale.
+    sale_option_id: uuid.UUID | None = None
+    sale_option_name: str | None = None
+    sale_option_kind: str | None = None
+    sale_option_materials: dict | None = None
+    materials_cost_at_sale: float | None = None
     created_at: datetime | None = None
 
     @computed_field

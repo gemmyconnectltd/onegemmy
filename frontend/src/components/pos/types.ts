@@ -91,6 +91,9 @@ export type CartItem = {
   units_per_package?: number | null;
   /** The units this line can be switched to ("" = loose base units), filled by the till for products with packages. */
   unitOptions?: { id: string; label: string }[];
+  /** Manufacturers: sold with a sale option (Refill / New container). Its price is the option's, set by the server too. */
+  sale_option_id?: string | null;
+  sale_option_name?: string | null;
 };
 
 export type HeldOrder = {

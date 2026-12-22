@@ -151,28 +151,35 @@ async def business_today(db: AsyncSession, tenant_id: uuid.UUID) -> date:
     return datetime.now(zone).date()
 
 
-async def issue(db: AsyncSession, tenant_id: uuid.UUID, item, quantity: float, order, stock, user_id: uuid.UUID | None) -> Decimal:
-    """Take the recipe's materials for `quantity` units of a made-when-sold line out of stock; returns their cost (moving average).
-    The product itself never moves: it has no stock. `stock` is the sale's _SaleStock (the branch warehouse), or None."""
-    await check_gate(db, tenant_id, getattr(order, "branch_id", None))
-    qty = _d(quantity)
+async def take(db: AsyncSession, needs: list[Need], qty: Decimal, item, order, stock, label: str, reference_type: str = "order_item") -> Decimal:
+    """Take each need × `qty` out of the sale's warehouse (or the business's stock without warehouses) as "used_at_sale" movements linked to
+    the sale line; refused, naming the material, when one is short. Returns their cost at each material's moving-average cost."""
     warehouse_id = getattr(stock, "warehouse_id", None)
     cost = ZERO
-    for n in await recipe(db, tenant_id, item.product_id, item.product_name):
+    for n in needs:
         need = n.per_unit * qty
         in_warehouse = stock is not None and warehouse_id is not None
         have = (stock.on_hand.get((n.product.id, None), ZERO) - stock.used.get((n.product.id, None), ZERO)) if in_warehouse else _d(n.product.stock)
         if have < need:
             left = int(_how_many(have, n.per_unit))
-            raise ValidationError(f"Not enough {n.product.name} for {float(qty):g} × {item.product_name}: {left:g} can be sold "
+            raise ValidationError(f"Not enough {n.product.name} for {float(qty):g} × {label}: {left:g} can be sold "
                                   f"({float(max(have, ZERO)):g} {n.product.name} on hand, {float(n.per_unit):g} per unit).")
         if in_warehouse:
             stock.take(n.product, None, float(need), n.product.name)
-        set_reason(USED, reference_type="order_item", reference_id=item.id, reference_number=getattr(order, "order_number", None),
-                   note=f"Used at sale: {item.product_name}", warehouse_id=warehouse_id)
+        set_reason(USED, reference_type=reference_type, reference_id=item.id, reference_number=getattr(order, "order_number", None),
+                   note=f"Used at sale: {label}", warehouse_id=warehouse_id)
         n.product.stock = _d(n.product.stock) - need
         await db.flush()
         cost += need * _d(n.product.cost)
+    return cost
+
+
+async def issue(db: AsyncSession, tenant_id: uuid.UUID, item, quantity: float, order, stock, user_id: uuid.UUID | None) -> Decimal:
+    """Take the recipe's materials for `quantity` units of a made-when-sold line out of stock; returns their cost (moving average).
+    The product itself never moves: it has no stock. `stock` is the sale's _SaleStock (the branch warehouse), or None."""
+    await check_gate(db, tenant_id, getattr(order, "branch_id", None))
+    qty = _d(quantity)
+    cost = await take(db, await recipe(db, tenant_id, item.product_id, item.product_name), qty, item, order, stock, item.product_name)
     item.cost_at_sale = float((cost / qty) if qty else ZERO)
     return cost
 

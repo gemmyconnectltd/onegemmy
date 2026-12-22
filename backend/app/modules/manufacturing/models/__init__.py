@@ -28,6 +28,10 @@ from app.modules.manufacturing.models.resources import (
     SupplySource,
     UsageEntry,
 )
+from app.modules.manufacturing.models.sale_option import (
+    ManufacturingSaleOption,
+    ManufacturingSaleOptionMaterial,
+)
 from app.modules.manufacturing.models.sku_profile import ManufacturingSkuProfile
 
 __all__ = [
@@ -41,6 +45,8 @@ __all__ = [
     "CostRate",
     "DailyCheck",
     "Downtime",
+    "ManufacturingSaleOption",
+    "ManufacturingSaleOptionMaterial",
     "ManufacturingSkuProfile",
     "MaterialIntake",
     "MaterialMove",

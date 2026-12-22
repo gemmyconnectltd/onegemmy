@@ -544,11 +544,16 @@ async def create_return_transaction(
     cost = Decimal(0)
     raw = Decimal(0)  # lines made when sold: their materials went back to Raw Materials (1210), not to finished goods
     from app.modules.manufacturing.service.at_sale import made_at_sale_line
-    rows = (await db.execute(select(ReturnItem.quantity, OrderItem.cost_at_sale, OrderItem.id).join(OrderItem, OrderItem.id == ReturnItem.order_item_id)
-                             .where(ReturnItem.return_id == return_id))).all()
-    for quantity, unit_cost, order_item_id in rows:
+    from app.modules.manufacturing.service.sale_options import cost_split
+    rows = (await db.execute(select(ReturnItem.quantity, OrderItem.cost_at_sale, OrderItem.id, OrderItem)
+                             .join(OrderItem, OrderItem.id == ReturnItem.order_item_id).where(ReturnItem.return_id == return_id))).all()
+    for quantity, unit_cost, order_item_id, order_item in rows:
         value = Decimal(str(quantity)) * Decimal(str(unit_cost or 0))
-        if await made_at_sale_line(db, tenant_id, order_item_id):
+        if order_item.sale_option_id is not None:  # sold with a sale option: the product back to Inventory, its option's materials to 1210
+            finished, materials = cost_split(order_item, quantity)
+            cost += finished
+            raw += materials
+        elif await made_at_sale_line(db, tenant_id, order_item_id):
             raw += value
         else:
             cost += value
@@ -560,13 +565,14 @@ async def create_return_transaction(
     held = Decimal(str(held)).quantize(Decimal("0.01"))
     if held > 0:
         cost = Decimal(0)
-        for quantity, unit_cost, item_id, order_item_id in (await db.execute(select(ReturnItem.quantity, OrderItem.cost_at_sale, ReturnItem.id, OrderItem.id)
-                                                              .join(OrderItem, OrderItem.id == ReturnItem.order_item_id)
-                                                              .where(ReturnItem.return_id == return_id))).all():
-            if await made_at_sale_line(db, tenant_id, order_item_id):
+        for quantity, unit_cost, item_id, order_item_id, order_item in (await db.execute(
+                select(ReturnItem.quantity, OrderItem.cost_at_sale, ReturnItem.id, OrderItem.id, OrderItem)
+                .join(OrderItem, OrderItem.id == ReturnItem.order_item_id).where(ReturnItem.return_id == return_id))).all():
+            if order_item.sale_option_id is None and await made_at_sale_line(db, tenant_id, order_item_id):
                 continue  # already in `raw`
             if not (await db.execute(select(BatchAllocation.id).where(BatchAllocation.return_item_id == item_id).limit(1))).first():
-                cost += Decimal(str(quantity)) * Decimal(str(unit_cost or 0))
+                cost += cost_split(order_item, quantity)[0] if order_item.sale_option_id is not None \
+                    else Decimal(str(quantity)) * Decimal(str(unit_cost or 0))
     if refund == 0 and cost == 0 and held == 0 and raw == 0:
         return  # a return recorded with no items and no refund moves no money and no stock: there is nothing to post
     from app.modules.tax.accounts import account_code as tax_code

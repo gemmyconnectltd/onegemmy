@@ -54,6 +54,14 @@ class OrderItem(UUIDPKMixin, Base):
     # (base units × package size) or manual (typed by someone allowed to). None on lines from before prices were recorded.
     price_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
     price_source: Mapped[str | None] = mapped_column(String(10), nullable=True)
+    # Sold with a manufacturing sale option (Refill / New container): which one, as it was at the sale. materials_cost_at_sale is the
+    # per-unit cost of the option's materials (part of cost_at_sale, credited to Raw Materials 1210); sale_option_materials keeps
+    # what each unit took ({"made_at_sale": bool, "materials": [{"product_id", "name", "quantity", "unit_cost"}]}).
+    sale_option_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
+    sale_option_name: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    sale_option_kind: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    sale_option_materials: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+    materials_cost_at_sale: Mapped[Decimal | None] = mapped_column(Numeric(12, 2), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
     order = relationship("Order", back_populates="items")

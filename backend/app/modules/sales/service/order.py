@@ -306,6 +306,22 @@ def _complete_sale_item(item: OrderItem, product_name: str, quantity: float, var
 async def _complete_line(db: AsyncSession, tenant_id: uuid.UUID, item: OrderItem, product_name: str, quantity: float, variant: ProductVariant | None,
                          product: Product | None, stock: _SaleStock | None, order, user_id: uuid.UUID | None, batch_id: uuid.UUID | None = None,
                          raw: list | None = None) -> float:
+    """_complete_base_line, then for a line sold with a manufacturing sale option (Refill / New container) the option's materials are taken
+    too: their cost is added to the line's cost and to `raw` (posted to Raw Materials 1210); the product's own cost stays with Inventory."""
+    made = product is not None and variant is None and getattr(item, "sale_option_id", None) is not None and await _made_at_sale(db, tenant_id, product.id)
+    cogs = await _complete_base_line(db, tenant_id, item, product_name, quantity, variant, product, stock, order, user_id, batch_id, raw)
+    if getattr(item, "sale_option_id", None) is None:
+        return cogs
+    from app.modules.manufacturing.service import sale_options
+    materials = float(await sale_options.issue(db, tenant_id, item, quantity, order, stock, made))
+    if raw is not None:
+        raw.append(materials)
+    return cogs + materials
+
+
+async def _complete_base_line(db: AsyncSession, tenant_id: uuid.UUID, item: OrderItem, product_name: str, quantity: float,
+                              variant: ProductVariant | None, product: Product | None, stock: _SaleStock | None, order, user_id: uuid.UUID | None,
+                              batch_id: uuid.UUID | None = None, raw: list | None = None) -> float:
     """_complete_sale_item, then for a batch-tracked product the quantity is taken from released batches (picked by hand or
     first-expiry-first-out) and the line's cost is those batches' cost. Unreleased stock is refused here whatever called it.
     A product made when sold has no stock: its recipe's materials are taken instead and their cost is added to `raw` (posted to 1210)."""
@@ -477,6 +493,7 @@ async def correct_order(db: AsyncSession, tenant_id: uuid.UUID, id: uuid.UUID, d
 
     # Work out the new figures first, before anything is touched. Package lines become base quantities at their package price.
     correction_ccy = await get_base_currency(db, tenant_id)
+    data = data.model_copy(update={"items": await _attach_options(db, tenant_id, data.items)})
     data = data.model_copy(update={"items": await _apply_packaging(db, tenant_id, data.items, getattr(obj, "sales_channel", None) or "retail",
                                                                    obj.currency_code or correction_ccy, correction_ccy, obj.exchange_rate or Decimal(1), obj.branch_id)})
     subtotal = round(sum(item.line_total for item in data.items), 2)
@@ -512,10 +529,12 @@ async def correct_order(db: AsyncSession, tenant_id: uuid.UUID, id: uuid.UUID, d
     sale_warehouse = await source_warehouse(db, tenant_id, obj.id, obj.branch_id)
     old_items = list(obj.items)
     from app.modules.manufacturing.service import at_sale
+    from app.modules.manufacturing.service.sale_options import put_back as option_back
     for old in old_items:
         product = await db.get(Product, old.product_id) if old.product_id else None
         if product is not None and product.tracks_serials:
             raise ValidationError(f"'{old.product_name}' is serial-tracked. Record a return for it instead of correcting the sale.")
+        await option_back(db, tenant_id, old, old.quantity, "Sale corrected: packaging back", sale_warehouse, obj.order_number)
         if await at_sale.put_back(db, tenant_id, old.id, Decimal(1), "Sale corrected: materials back", sale_warehouse, obj.order_number):
             continue
         target = await db.get(ProductVariant, old.variant_id) if old.variant_id else product
@@ -528,9 +547,12 @@ async def correct_order(db: AsyncSession, tenant_id: uuid.UUID, id: uuid.UUID, d
     await _refuse_hidden_products(db, tenant_id, obj.branch_id, data.items)
     await ProductRepository(db).lock_stock(tenant_id, {i.product_id for i in data.items if i.product_id}, {i.variant_id for i in data.items if i.variant_id})
     await at_sale.lock_materials(db, tenant_id, {i.product_id for i in data.items if i.product_id and not i.variant_id})
+    from app.modules.manufacturing.service import sale_options
+    await sale_options.lock_materials(db, tenant_id, {i.sale_option_id for i in data.items})
     new_rows: list[OrderItem] = []
     batch_lines: list = []
     made_lines: list = []
+    option_lines: list = []
     cogs_total = 0.0
     raw_cogs = 0.0
     sale_stock = await _SaleStock.for_branch(db, tenant_id, obj.branch_id)
@@ -556,10 +578,14 @@ async def correct_order(db: AsyncSession, tenant_id: uuid.UUID, id: uuid.UUID, d
         refuse_unsaleable(product)
         row = OrderItem(id=uuid.uuid4(), requested_batch_id=item_data.batch_id, order_id=obj.id, product_id=variant.product_id if variant else item_data.product_id, variant_id=variant.id if variant else None,
                         product_name=name, sku=sku, variant_attributes=attributes, unit_price=item_data.unit_price, quantity=item_data.quantity,
-                        discount=item_data.discount, line_total=item_data.line_total, **_package_snapshot(item_data), **_price_snapshot(item_data))
+                        discount=item_data.discount, line_total=item_data.line_total, **_package_snapshot(item_data), **_price_snapshot(item_data),
+                        **_option_snapshot(item_data))
         snapshot_tax(row, vat_lines.lines[len(new_rows)])
         new_rows.append(row)
-        if product is not None and variant is None and await _made_at_sale(db, tenant_id, product.id):
+        made = product is not None and variant is None and await _made_at_sale(db, tenant_id, product.id)
+        if row.sale_option_id is not None:
+            option_lines.append((row, item_data.quantity, made))  # its option's materials are taken once the line is saved
+        if made:
             made_lines.append((row, item_data.quantity))  # its materials are taken once the line is saved (their movements link to it)
             continue
         stock_before = Decimal(str(product.stock)) if product is not None else Decimal(0)
@@ -587,6 +613,11 @@ async def correct_order(db: AsyncSession, tenant_id: uuid.UUID, id: uuid.UUID, d
                                              user_id=user_id, batch_id=row.requested_batch_id)
             if batch_cost is not None:
                 cogs_total += float(batch_cost) - line_cogs
+    from app.modules.manufacturing.service import sale_options
+    for row, quantity, made in option_lines:
+        cost = float(await sale_options.issue(db, tenant_id, row, quantity, obj, sale_stock, made))
+        cogs_total += cost
+        raw_cogs += cost
     obj.subtotal, obj.discount, obj.tax, obj.total = subtotal, data.discount, tax, total
     obj.customer_id = customer_id
     if data.notes is not None:
@@ -664,7 +695,9 @@ async def void_order(db: AsyncSession, tenant_id: uuid.UUID, id: uuid.UUID, user
     from app.modules.inventory.service.branch_stock import sale_warehouse as source_warehouse
     sale_warehouse = await source_warehouse(db, tenant_id, obj.id, obj.branch_id)  # the stock goes back where the sale took it from
     from app.modules.manufacturing.service.at_sale import put_back
+    from app.modules.manufacturing.service.sale_options import put_back as option_back
     for item in items:
+        await option_back(db, tenant_id, item, item.quantity, "Sale voided: packaging back", sale_warehouse, obj.order_number)
         if await put_back(db, tenant_id, item.id, Decimal(1), "Sale voided: materials back", sale_warehouse, obj.order_number):
             continue  # made when sold: its materials go back, the product itself never had stock
         target = await db.get(ProductVariant, item.variant_id) if item.variant_id else (await db.get(Product, item.product_id) if item.product_id else None)
@@ -1020,6 +1053,31 @@ def _price_snapshot(item) -> dict:
     return {"price_id": getattr(item, "price_id", None), "price_source": getattr(item, "price_source", None)}
 
 
+def _option_snapshot(item) -> dict:
+    """The manufacturing sale option a line is sold with (Refill / New container), as it is now."""
+    if not getattr(item, "sale_option_id", None):
+        return {}
+    return {"sale_option_id": item.sale_option_id, "sale_option_name": item.sale_option_name, "sale_option_kind": item.sale_option_kind}
+
+
+async def _attach_options(db: AsyncSession, tenant_id: uuid.UUID, lines: list) -> list:
+    """Lines sold with a manufacturing sale option: the option is checked (Manufacturing on, this business's, active, for the line's product)
+    and its name, type, price and materials' cost are set by the server. Other lines carry no option fields, whatever was sent."""
+    blank = {"sale_option_name": None, "sale_option_kind": None, "sale_option_price": None, "sale_option_cost": None}
+    if not any(getattr(i, "sale_option_id", None) for i in lines):
+        return [i.model_copy(update=blank) if any(getattr(i, k, None) is not None for k in blank) else i for i in lines]
+    from app.modules.manufacturing.service.sale_options import for_lines, materials_unit_costs
+    options = await for_lines(db, tenant_id, lines)
+    costs = await materials_unit_costs(db, tenant_id, options)
+    out = []
+    for i in lines:
+        option = options.get(i.sale_option_id) if i.sale_option_id else None
+        out.append(i.model_copy(update=blank if option is None else {
+            "sale_option_name": option.name, "sale_option_kind": option.kind, "sale_option_price": float(option.price),
+            "sale_option_cost": float(costs.get(option.id, 0))}))
+    return out
+
+
 def _package_snapshot(item) -> dict:
     """What a line was sold in, frozen on the sale line (empty for a line in the base unit)."""
     if not getattr(item, "packaging_id", None):
@@ -1126,6 +1184,22 @@ async def _price_lines(db: AsyncSession, tenant_id: uuid.UUID, lines: list, mode
         if product_id is None or not loose:
             out.append(item.model_copy(update=clear | unpriced))
             continue
+        if getattr(item, "sale_option_id", None) and item.sale_option_price is not None:
+            # Sold with a manufacturing sale option: its own price (Refill, New container). A price typed by hand follows the usual rules.
+            listed = _round_money(Decimal(str(item.sale_option_price)) / rate, doc_ccy)
+            sent = Decimal(str(item.unit_price))
+            price, source, listed_price = listed, "option", None
+            if keep_sent or (item.manual_price and _round_money(sent, doc_ccy) != listed):
+                if not keep_sent and not can_override and sent < listed:
+                    raise ForbiddenError(f"{item.product_name}: you can't sell below its price ({sent.normalize():f} instead of {listed.normalize():f}). "
+                                         "Ask for the Override prices permission.")
+                if _round_money(sent, doc_ccy) != listed:
+                    price, source, listed_price = sent, "manual", float(listed)
+            if float(price) * item.quantity < item.discount:
+                raise ValidationError(f"The discount on '{item.product_name}' is more than its price")
+            out.append(item.model_copy(update=clear | {"unit_price": float(price), "line_total": round(float(price) * item.quantity - item.discount, 2),
+                                                       "price_id": None, "price_source": source, "list_price": listed_price}))
+            continue
         # With branch prices on, the server has always set every loose price too (a quotation or import excepted).
         price, source, price_id, listed = choose(product_id, item.product_name, Decimal(str(item.unit_price)), item.manual_price,
                                                  server=authoritative or by_branch, qty=Decimal(str(item.quantity)), variant_id=variant.id if variant is not None else None)
@@ -1231,6 +1305,7 @@ async def create_order(
     # price). The till and every wholesale sale are priced by the server; a price typed by hand is checked (permission, 100× cap, price-override rule).
     # A converted quotation and an imported past sale keep the prices sent.
     keep_sent = preserve_quotation_prices or imported
+    data = data.model_copy(update={"items": await _attach_options(db, tenant_id, data.items)})
     data = data.model_copy(update={"items": await _price_lines(
         db, tenant_id, data.items, data.sales_channel, currency_code, base_ccy, fx_rate, sale_branch, at=effective_at,
         authoritative=(data.pricing_channel == "pos" and data.expected_lines_total is not None) or data.sales_channel == "wholesale",
@@ -1266,7 +1341,7 @@ async def create_order(
             unit_price=Decimal(str(i.package_price if i.packaging_id and i.package_price is not None else i.unit_price)),
             quantity=Decimal(str(i.package_quantity if i.packaging_id and i.package_quantity is not None else i.quantity)),
             units_per_package=Decimal(str(i.units_per_package)) if i.packaging_id and i.units_per_package else None,
-            discount=Decimal(str(i.discount))) for i in data.items], customer_id=data.customer_id,
+            discount=Decimal(str(i.discount)), sale_option_id=i.sale_option_id) for i in data.items], customer_id=data.customer_id,
             branch_id=pricing_branch, channel=data.pricing_channel, sale_mode="wholesale" if data.sales_channel == "wholesale" else "retail",
             coupon_codes=data.coupon_codes,
             manual_discount=manual, manual_reason=data.manual_discount_reason, discount_approval_id=data.discount_approval_id)
@@ -1380,6 +1455,8 @@ async def create_order(
             {item.variant_id for item in data.items if item.variant_id})
         from app.modules.manufacturing.service.at_sale import lock_materials
         await lock_materials(db, tenant_id, {item.product_id for item in data.items if item.product_id and not item.variant_id})
+        from app.modules.manufacturing.service import sale_options
+        await sale_options.lock_materials(db, tenant_id, {item.sale_option_id for item in data.items})
     created_items = []
     cogs_total = 0.0
     raw_cogs: list[float] = []
@@ -1413,6 +1490,8 @@ async def create_order(
         refuse_unsaleable(product)
 
         unit_cost = Decimal(str(variant.cost if variant else product.cost))
+        if item_data.sale_option_id:  # the option's packaging is part of the unit's cost (a new jerrycan; nothing for a refill)
+            unit_cost += Decimal(str(item_data.sale_option_cost or 0))
         # Retail never sells below cost. A wholesale sale may: the business chose that (the till shows the loss as a warning).
         below_cost_allowed = data.sales_channel == "wholesale"
         if not below_cost_allowed and _base_value(item_data.unit_price, currency_code, base_ccy, fx_rate) < unit_cost:
@@ -1440,7 +1519,7 @@ async def create_order(
             quantity=item_data.quantity,
             discount=item_data.discount,
             line_total=item_data.line_total,
-            **_package_snapshot(item_data), **_price_snapshot(item_data),
+            **_package_snapshot(item_data), **_price_snapshot(item_data), **_option_snapshot(item_data),
         )
         snapshot_tax(item, vat_lines.lines[len(created_items)])
         db.add(item)
@@ -1588,6 +1667,8 @@ async def _finalize_completed_sale(
         {item.variant_id for item in obj.items if item.variant_id})
     from app.modules.manufacturing.service.at_sale import lock_materials
     await lock_materials(db, tenant_id, {item.product_id for item in obj.items if item.product_id and not item.variant_id})
+    from app.modules.manufacturing.service import sale_options
+    await sale_options.lock_materials(db, tenant_id, {item.sale_option_id for item in obj.items})
     cogs_total = 0.0
     raw_cogs: list[float] = []
     sale_stock = await _SaleStock.for_branch(db, tenant_id, obj.branch_id)
