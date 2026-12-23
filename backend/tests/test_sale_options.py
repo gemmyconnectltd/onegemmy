@@ -27,12 +27,13 @@ class Shop:
     pass
 
 
-async def shop(db, *, manufacturing=True, water=100, jerrycans=10, caps=100, seals=100) -> Shop:
+async def shop(db, *, manufacturing=True, switched_on=True, water=100, jerrycans=10, caps=100, seals=100) -> Shop:
     """Water made ahead (200 a unit); a new jerrycan 3,000, a cap 50, a seal 20. Refill 1,000 (cap + seal); New container 4,500
     (jerrycan + cap + seal)."""
     s = Shop()
     s.t = Tenant(name=f"QA-Opt-{uuid.uuid4().hex[:6]}", slug=f"qa-{uuid.uuid4().hex[:10]}", currency="RWF", is_active=True,
-                 subscription_status="active", features={"manufacturing": manufacturing}, debt_limit_per_client=10**11)
+                 subscription_status="active", features={"manufacturing": manufacturing}, debt_limit_per_client=10**11,
+                 sale_options=True)
     db.add(s.t)
     await db.flush()
     s.main = Branch(tenant_id=s.t.id, name="QA-Plant", status="active", is_main=True)
@@ -64,6 +65,8 @@ async def shop(db, *, manufacturing=True, water=100, jerrycans=10, caps=100, sea
                           {"material_id": s.seal.id, "quantity": 1}]})
         by_kind = {o["kind"]: o for o in listing["items"]}
         s.refill, s.new = by_kind["refill"]["id"], by_kind["new_container"]["id"]
+    s.t.sale_options = switched_on  # Pesaa's per-business switch (set up first, then switched as the test asks)
+    await db.flush()
     return s
 
 
@@ -270,14 +273,33 @@ async def test_option_cost_and_margin_and_a_blended_average_is_flagged(db):
 
 async def test_a_business_without_manufacturing_cannot_use_sale_options(db):
     s = await shop(db, manufacturing=False)
-    with pytest.raises(ForbiddenError, match="Manufacturing"):
+    with pytest.raises(ForbiddenError, match="switched on"):
         await sale_options.create_option(db, s.owner, s.water.id, {"name": "Refill", "kind": "refill", "price": 1000, "materials": []})
-    with pytest.raises(ForbiddenError, match="Manufacturing"):
+    with pytest.raises(ForbiddenError, match="switched on"):
         await order_service.create_order(db, s.t.id, s.owner.id, sale(s, (uuid.uuid4(), 1, 1000)), active_branch_id=s.main.id)
     assert await sale_options.for_till(db, s.t.id, None) == []
     order = await order_service.create_order(db, s.t.id, s.owner.id, OrderCreate(status="Completed", amount_paid=1000, payment_method="cash", items=[
         OrderItemCreate(product_id=s.water.id, product_name=s.water.name, unit_price=1000, quantity=1)]), active_branch_id=s.main.id)
     assert order.items[0].sale_option_id is None and float(order.items[0].cost_at_sale) == 200  # sold exactly as before
+
+
+async def test_a_manufacturer_pesaa_has_not_switched_on_cannot_use_sale_options(db):
+    """Sale options are a per-business switch: Manufacturing alone is not enough. Switching them off later keeps past option sales
+    reversible."""
+    s = await shop(db, switched_on=False)
+    with pytest.raises(ForbiddenError, match="switched on"):
+        await sale_options.create_option(db, s.owner, s.water.id, {"name": "Refill", "kind": "refill", "price": 1000, "materials": []})
+    assert await sale_options.for_till(db, s.t.id, None) == []
+    s.t.sale_options = True
+    await db.flush()
+    order = await order_service.create_order(db, s.t.id, s.owner.id, sale(s, (s.new, 1, 4500)), active_branch_id=s.main.id)
+    s.t.sale_options = False
+    await db.flush()
+    with pytest.raises(ForbiddenError, match="switched on"):
+        await order_service.create_order(db, s.t.id, s.owner.id, sale(s, (s.refill, 1, 1000)), active_branch_id=s.main.id)
+    assert await sale_options.for_till(db, s.t.id, None) == []
+    await order_service.void_order(db, s.t.id, order.id, s.owner.id, "QA", "Wrong item")  # the past sale still reverses
+    assert await stock(db, s.water, s.jerrycan, s.cap, s.seal) == [100, 10, 100, 100]
 
 
 async def test_the_till_checkout_with_discounts_on_agrees_with_its_preview(db):

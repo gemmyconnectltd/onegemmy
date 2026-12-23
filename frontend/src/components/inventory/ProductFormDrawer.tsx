@@ -200,7 +200,7 @@ function SingleForm({ initial, onClose, onSubmit, color, stockNote, minStockLabe
   const entitlements = useMyEntitlements().data?.features;
   const isMaker = entitlements?.manufacturer === true;
   // Manufacturing Sales Configurations (Refill / New container): businesses with the Manufacturing module only (the server checks it too).
-  const hasManufacturing = entitlements?.manufacturing === true;
+  const hasManufacturing = entitlements?.sale_options === true; // Manufacturing on and sale options switched on by Pesaa
   const canClassify = vatSummary.data?.can_classify ?? false;
   const [form, setForm] = useState(() => toForm(initial));
   const [submitting, setSubmitting] = useState(false);

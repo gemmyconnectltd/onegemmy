@@ -105,6 +105,7 @@ class TenantUpdate(TimezoneModel):
     branch_pricing: bool | None = None
     branch_pricing_self_service: bool | None = None  # platform administration only
     wholesale: bool | None = None  # platform administration only: selling at wholesale
+    sale_options: bool | None = None  # platform administration only: manufacturing sale options (Refill / New container)
     pos_salesperson_picker: bool | None = None  # platform administration only: choosing the salesperson at the POS
     pos_salesperson_rules: SalespersonRules | None = None  # platform administration only: how the picker works
     # Needs credit:approve (GM/CEO) — enforced in the route.
@@ -157,6 +158,7 @@ class TenantRead(BaseModel):
     branch_pricing: bool = False
     branch_pricing_self_service: bool = True
     wholesale: bool = False
+    sale_options: bool = False
     pos_salesperson_picker: bool = False
     pos_salesperson_rules: SalespersonRules = Field(default_factory=SalespersonRules)
     credit_daily_limit: Decimal | None = None

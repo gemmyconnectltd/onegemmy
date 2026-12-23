@@ -107,6 +107,10 @@ class Tenant(UUIDPKMixin, TimestampMixin, Base):
     # Pesaa switches this on for a business that also sells at wholesale (wholesale prices, the POS Retail/Wholesale switch,
     # wholesale customers and the sales split by channel). Off by default: everyone else never sees wholesale anywhere.
     wholesale: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, server_default=false())
+    # Pesaa switches this on for a manufacturing business that sells one product in several ways (a Refill in the customer's own
+    # container, or with a New container), each at its own price and taking its own packaging. Off by default: everyone else
+    # never sees sale options. Switching it off keeps the options and past sales; it only stops new option sales.
+    sale_options: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, server_default=false())
     # Pesaa switches this on, in the admin portal, for a business that asks for it: its POS may credit a sale to another salesperson
     # (the picker on the till). Off for every other business; who may use it is the permission pos:assign_salesperson (owners always).
     pos_salesperson_picker: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, server_default=false())

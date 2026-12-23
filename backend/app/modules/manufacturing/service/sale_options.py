@@ -38,13 +38,18 @@ def _d(value) -> Decimal:
 
 
 async def manufacturing_on(db: AsyncSession, tenant_id: uuid.UUID) -> bool:
+    """Sale options work only where Manufacturing is on and Pesaa switched sale options on (Tenant.sale_options)."""
+    from app.modules.tenants.models import Tenant
     from app.modules.tenants.service.feature import module_status
+    if not (await db.execute(select(Tenant.sale_options).where(Tenant.id == tenant_id))).scalar_one_or_none():
+        return False
     return await module_status(db, tenant_id, "manufacturing") == "enabled"
 
 
 async def require_manufacturing(db: AsyncSession, tenant_id: uuid.UUID) -> None:
     if not await manufacturing_on(db, tenant_id):
-        raise ForbiddenError("Sale options are part of Manufacturing, which isn't switched on for this business.")
+        raise ForbiddenError("Sale options (Refill / New container) aren't switched on for this business. "
+                             "They need Manufacturing and are switched on by Pesaa; contact support.")
 
 
 async def _product(db: AsyncSession, tenant_id: uuid.UUID, product_id: uuid.UUID) -> Product:

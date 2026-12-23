@@ -96,6 +96,11 @@ async def get_current_tenant_entitlements(db: DbSession, current_user: CurrentUs
         # Wholesale (prices, POS switch, wholesale customers, the channel split): only where Pesaa switched it on.
         from app.modules.sales.service.order import wholesale_enabled
         features["wholesale"] = await wholesale_enabled(db, current_user.tenant_id)
+        # Manufacturing sale options (Refill / New container): Manufacturing on and Pesaa switched them on for this business.
+        from app.modules.manufacturing.service.sale_options import (
+            manufacturing_on as sale_options_on,
+        )
+        features["sale_options"] = await sale_options_on(db, current_user.tenant_id)
         # Whether this person may choose the salesperson at the POS: the business switch and its rules (who may pick).
         from app.modules.sales.service.order import may_choose_salesperson
         features["pos_salesperson_picker"] = await may_choose_salesperson(db, current_user)
@@ -169,6 +174,8 @@ async def update_tenant(
         raise ForbiddenError("Choosing the salesperson at the POS is switched on by Pesaa. Contact support.")
     if "wholesale" in data.model_fields_set:
         raise ForbiddenError("Wholesale is switched on by Pesaa. Contact support to sell at wholesale.")
+    if "sale_options" in data.model_fields_set:
+        raise ForbiddenError("Sale options (Refill / New container) are switched on by Pesaa. Contact support.")
     # The daily credit limit is the General Manager/CEO's call: only someone holding credit:approve (or the
     # platform superuser) may set or clear it. Everything else in this PATCH keeps its existing rules.
     if "credit_daily_limit" in data.model_fields_set and not (

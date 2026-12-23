@@ -473,7 +473,8 @@ export default function POSPage() {
   }, [refillChoice, refillQ.data]);
   const rw = useRefillWords();
   // Manufacturing sale options: one product sold as a Refill or with a New container, each at its own price (Manufacturing module only).
-  const hasManufacturing = useMyEntitlements().data?.features?.manufacturing === true;
+  // Refill / New container options: Manufacturing on and switched on by Pesaa for this business.
+  const hasManufacturing = useMyEntitlements().data?.features?.sale_options === true;
   const tillOptions = useTillSaleOptions(hasManufacturing);
   const optionsFor = useMemo(() => new Map((tillOptions.data ?? []).map((t) => [t.product_id, t.options])), [tillOptions.data]);
   const [optionChoice, setOptionChoice] = useState<{ product: Product; options: TillSaleOption[] } | null>(null);
