@@ -495,7 +495,7 @@ export default function POSPage() {
     }
     setCart((prev) => prev.some((i) => i.id === id)
       ? prev.map((i) => i.id === id ? { ...i, qty: Math.min(most, i.qty + 1) } : i)
-      : [...prev, { id, product_id: p.id, variant_id: null, name: `${p.name} · ${o.kind_label}`, price: o.price, cost: o.cost, qty: 1, emoji: p.emoji, discount: 0, image_url: p.image_url,
+      : [...prev, { id, product_id: p.id, variant_id: null, name: `${p.name} · ${o.name}`, price: o.price, cost: o.cost, qty: 1, emoji: p.emoji, discount: 0, image_url: p.image_url,
         sku: p.sku, variant_attributes: null, details: [o.kind === "refill" ? "Customer's own container" : "New container included", p.brand].filter(Boolean).join(" · "), source: priceSource(p, places), price_source: null,
         sale_option_id: o.id, sale_option_name: o.name }]);
     setCashGiven("");
