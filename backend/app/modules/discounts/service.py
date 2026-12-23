@@ -69,9 +69,15 @@ async def _lines(db, tenant_id: uuid.UUID, data: PriceIn, check_cost: bool = Tru
     product_ids = {i.product_id for i in data.items if i.product_id} | {v.product_id for v in variants.values()}
     products = {p.id: p for p in (await db.execute(select(Product).where(Product.tenant_id == tenant_id, Product.id.in_(product_ids)))).scalars().all()} if product_ids else {}
     option_costs: dict = {}
+    contents_options: set = set()
     if any(i.sale_option_id for i in data.items):
-        from app.modules.manufacturing.service.sale_options import materials_unit_costs
-        option_costs = await materials_unit_costs(db, tenant_id, {i.sale_option_id for i in data.items if i.sale_option_id})
+        from app.modules.manufacturing.service.sale_options import (
+            contents_only_ids,
+            materials_unit_costs,
+        )
+        wanted = {i.sale_option_id for i in data.items if i.sale_option_id}
+        option_costs = await materials_unit_costs(db, tenant_id, wanted)
+        contents_options = await contents_only_ids(db, tenant_id, wanted)
     lines = []
     for index, item in enumerate(data.items):
         variant = variants.get(item.variant_id) if item.variant_id else None
@@ -83,10 +89,13 @@ async def _lines(db, tenant_id: uuid.UUID, data: PriceIn, check_cost: bool = Tru
         size = engine.D(item.units_per_package) if item.units_per_package else engine.D(1)
         cost = engine.D(variant.cost if variant is not None else product.cost) * size if product is not None else None
         unit_cost = engine.D(variant.cost if variant is not None else product.cost) * size if product is not None else engine.D(0)
-        if item.sale_option_id:  # the option's packaging is part of what the unit costs (a new jerrycan; nothing for a refill)
+        if item.sale_option_id:  # the option's materials are part of what the unit costs; a Refill or an Exchange costs only them
             extra = engine.D(option_costs.get(item.sale_option_id, 0))
-            unit_cost += extra
-            cost = cost + extra if cost is not None else extra
+            if item.sale_option_id in contents_options:
+                unit_cost = cost = extra
+            else:
+                unit_cost += extra
+                cost = cost + extra if cost is not None else extra
         # Retail never sells below cost; a wholesale sale may (the business's choice: the till shows the loss as a warning).
         if check_cost and data.channel == "pos" and data.sale_mode != "wholesale" and engine.D(item.unit_price) < unit_cost:
             name = product.name if product is not None else "This item"

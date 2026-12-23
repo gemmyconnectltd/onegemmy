@@ -16,6 +16,7 @@ export const GENERAL_WORDS: ApiMfgTerms["words"] = {
   components: { en: { one: "Material", other: "Materials" }, rw: { one: "Igikoresho", other: "Ibikoresho" }, sw: { one: "Kifaa", other: "Vifaa" } },
   finished_product: { en: { one: "Product", other: "Products" }, rw: { one: "Igicuruzwa", other: "Ibicuruzwa" }, sw: { one: "Bidhaa", other: "Bidhaa" } },
   good_units: { en: { one: "Good", other: "Good" }, rw: { one: "Bizima", other: "Bizima" }, sw: { one: "Nzuri", other: "Nzuri" } },
+  container: { en: { one: "Container", other: "Containers" }, rw: { one: "Icyombo", other: "Ibyombo" }, sw: { one: "Chombo", other: "Vyombo" } },
 };
 export const GENERAL_FIELDS: ApiMfgTerms["fields"] = { volume: "more", container: "more", expiry: "more", batch_tracking: "show", packaging: "show", water_source: "more" };
 export const GENERAL_CHECKS = ["Visual check", "Weight", "Label"];

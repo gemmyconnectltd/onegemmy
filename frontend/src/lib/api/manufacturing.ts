@@ -103,9 +103,9 @@ export interface ProductionCompletion {
 export interface OutputRun extends ProductionCompletion { notes?: string | null; finish?: boolean; cancel_reason?: string | null }
 
 export const MFG_SWITCHES = ["reservations_binding", "actual_consumption", "partial_production", "conversion_costing", "material_issuance",
-  "rework_orders", "mrp", "scheduling", "routing"] as const;
+  "rework_orders", "mrp", "scheduling", "routing", "refills_allow_short"] as const;
 export type MfgSwitch = typeof MFG_SWITCHES[number];
-export type MfgTerm = "bom" | "sku_profile" | "components" | "finished_product" | "good_units";
+export type MfgTerm = "bom" | "sku_profile" | "components" | "finished_product" | "good_units" | "container";
 export type MfgFieldGroup = "volume" | "container" | "expiry" | "batch_tracking" | "packaging" | "water_source";
 export interface ApiMfgTerms {
   industry: string;

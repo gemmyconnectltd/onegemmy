@@ -10,7 +10,7 @@ from app.core.models import TimestampMixin, UUIDPKMixin
 from app.modules.tenants.models.mixins import TenantScopedMixin
 
 # Refill: the customer brings the container. New container: the business supplies it (its materials list says which).
-SALE_OPTION_KINDS = ("refill", "new_container")
+SALE_OPTION_KINDS = ("refill", "exchange", "new_container")
 
 
 class ManufacturingSaleOption(UUIDPKMixin, TenantScopedMixin, TimestampMixin, Base):

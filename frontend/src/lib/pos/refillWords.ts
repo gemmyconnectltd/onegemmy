@@ -20,6 +20,14 @@ const WORDS = {
   cantAddOut: { en: "{p} is out of stock.", rw: "{p} byashize.", sw: "{p} imeisha." },
   cantAddShort: { en: "{p} can't be sold: not enough {m}.", rw: "{p} ntibishobora kugurishwa: {m} ntihagije.", sw: "{p} haiwezi kuuzwa: {m} haitoshi." },
   cantAddWhy: { en: "{p} can't be sold: {r}", rw: "{p} ntibishobora kugurishwa: {r}", sw: "{p} haiwezi kuuzwa: {r}" },
+  // Sale options (Refill / Exchange / New): {c} is the container word of the business's industry (Manufacturing Settings > Industry).
+  exchange: { en: "Exchange", rw: "Guhinduranya", sw: "Kubadilisha" },
+  newOption: { en: "New", rw: "Gishya", sw: "Mpya" },
+  emptyExchanged: { en: "Empty {c} exchanged", rw: "{c} irimo ubusa yahinduranyijwe", sw: "{c} tupu imebadilishwa" },
+  newIncluded: { en: "New {c} included", rw: "Hamwe na {c} nshya", sw: "Pamoja na {c} mpya" },
+  left: { en: "{n} left", rw: "Hasigaye {n}", sw: "Zimebaki {n}" },
+  canBeSold: { en: "{n} can be sold", rw: "{n} bishobora kugurishwa", sw: "{n} zinaweza kuuzwa" },
+  shortFlagged: { en: "Short: the sale will be flagged", rw: "Ntibihagije: igurisha rizagaragazwa", sw: "Haitoshi: mauzo yatawekwa alama" },
 } as const;
 
 export type RefillWord = keyof typeof WORDS;

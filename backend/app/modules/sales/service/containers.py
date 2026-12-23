@@ -59,10 +59,15 @@ async def record_sale(db: AsyncSession, tenant_id: uuid.UUID, order, user_id, *,
     from app.modules.sales.models.order_item import OrderItem
     items = (await db.execute(select(OrderItem).where(OrderItem.order_id == order.id))).scalars().all()
     # Containers go out once per sale: a sale handed over at the counter records them there, a delivered one when the delivery closes.
+    # An exchange sold with a sale option records its own swap (EXCHANGE_REASON); it doesn't count as this sale's containers going out.
+    from app.modules.manufacturing.service.sale_options import CONTENTS_KINDS, EXCHANGE_REASON
     already = (await db.execute(select(ContainerLedgerEntry.id).where(ContainerLedgerEntry.tenant_id == tenant_id, ContainerLedgerEntry.order_id == order.id,
-                                                                      ContainerLedgerEntry.kind == "supplied").limit(1))).first() is not None
+                                                                      ContainerLedgerEntry.kind == "supplied",
+                                                                      ContainerLedgerEntry.reason.is_distinct_from(EXCHANGE_REASON)).limit(1))).first() is not None
     rows, asset_types = [], []
     for item in items:
+        if item.sale_option_id is not None and item.sale_option_kind in CONTENTS_KINDS:
+            continue  # a Refill fills the customer's own container; an Exchange recorded its swap at the sale
         asset = await returnable_asset(db, tenant_id, item.product_id)
         qty = int((quantities or {}).get(item.id, item.quantity))
         if asset is None or qty <= 0:

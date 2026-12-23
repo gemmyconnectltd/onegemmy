@@ -9,6 +9,7 @@ import { useMfgSettings, useUpdateMfgSettings } from "@/lib/api/hooks";
 import type { MfgSwitch } from "@/lib/api/manufacturing";
 import { toast } from "@/lib/feedback";
 import { errorText } from "@/components/manufacturing/workflow";
+import { ShortStockReport } from "@/components/manufacturing/ShortStockReport";
 
 const INDUSTRY_LABEL: Record<string, string> = {
   general: "General manufacturing", water: "Water bottling", food: "Food processing", bakery: "Bakery", furniture: "Furniture",
@@ -78,6 +79,8 @@ export default function ManufacturingSettingsPage() {
           </div>
         ))}
       </section>
+
+      {data.settings.refills_allow_short && <ShortStockReport />}
     </div>
   );
 }

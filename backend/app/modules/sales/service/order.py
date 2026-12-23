@@ -308,11 +308,18 @@ async def _complete_line(db: AsyncSession, tenant_id: uuid.UUID, item: OrderItem
                          raw: list | None = None) -> float:
     """_complete_base_line, then for a line sold with a manufacturing sale option (Refill / New container) the option's materials are taken
     too: their cost is added to the line's cost and to `raw` (posted to Raw Materials 1210); the product's own cost stays with Inventory."""
+    from app.modules.manufacturing.service import sale_options
+    if getattr(item, "sale_option_id", None) is not None and getattr(item, "sale_option_kind", None) in sale_options.CONTENTS_KINDS:
+        # A Refill or an Exchange sells the contents only: the full product never leaves stock and its cost never counts.
+        item.cost_at_sale = 0.0
+        materials = float(await sale_options.issue(db, tenant_id, item, quantity, order, stock, True))
+        if raw is not None:
+            raw.append(materials)
+        return materials
     made = product is not None and variant is None and getattr(item, "sale_option_id", None) is not None and await _made_at_sale(db, tenant_id, product.id)
     cogs = await _complete_base_line(db, tenant_id, item, product_name, quantity, variant, product, stock, order, user_id, batch_id, raw)
     if getattr(item, "sale_option_id", None) is None:
         return cogs
-    from app.modules.manufacturing.service import sale_options
     materials = float(await sale_options.issue(db, tenant_id, item, quantity, order, stock, made))
     if raw is not None:
         raw.append(materials)
@@ -534,7 +541,8 @@ async def correct_order(db: AsyncSession, tenant_id: uuid.UUID, id: uuid.UUID, d
         product = await db.get(Product, old.product_id) if old.product_id else None
         if product is not None and product.tracks_serials:
             raise ValidationError(f"'{old.product_name}' is serial-tracked. Record a return for it instead of correcting the sale.")
-        await option_back(db, tenant_id, old, old.quantity, "Sale corrected: packaging back", sale_warehouse, obj.order_number)
+        if await option_back(db, tenant_id, old, old.quantity, "Sale corrected: packaging back", sale_warehouse, obj.order_number):
+            continue  # a Refill or an Exchange: only its contents left stock
         if await at_sale.put_back(db, tenant_id, old.id, Decimal(1), "Sale corrected: materials back", sale_warehouse, obj.order_number):
             continue
         target = await db.get(ProductVariant, old.variant_id) if old.variant_id else product
@@ -585,6 +593,9 @@ async def correct_order(db: AsyncSession, tenant_id: uuid.UUID, id: uuid.UUID, d
         made = product is not None and variant is None and await _made_at_sale(db, tenant_id, product.id)
         if row.sale_option_id is not None:
             option_lines.append((row, item_data.quantity, made))  # its option's materials are taken once the line is saved
+            if row.sale_option_kind in sale_options.CONTENTS_KINDS:
+                row.cost_at_sale = 0.0  # a Refill or an Exchange: contents only, the product itself never leaves stock
+                continue
         if made:
             made_lines.append((row, item_data.quantity))  # its materials are taken once the line is saved (their movements link to it)
             continue
@@ -697,7 +708,8 @@ async def void_order(db: AsyncSession, tenant_id: uuid.UUID, id: uuid.UUID, user
     from app.modules.manufacturing.service.at_sale import put_back
     from app.modules.manufacturing.service.sale_options import put_back as option_back
     for item in items:
-        await option_back(db, tenant_id, item, item.quantity, "Sale voided: packaging back", sale_warehouse, obj.order_number)
+        if await option_back(db, tenant_id, item, item.quantity, "Sale voided: packaging back", sale_warehouse, obj.order_number):
+            continue  # a Refill or an Exchange: only its contents left stock, and they are back
         if await put_back(db, tenant_id, item.id, Decimal(1), "Sale voided: materials back", sale_warehouse, obj.order_number):
             continue  # made when sold: its materials go back, the product itself never had stock
         target = await db.get(ProductVariant, item.variant_id) if item.variant_id else (await db.get(Product, item.product_id) if item.product_id else None)
@@ -1490,8 +1502,10 @@ async def create_order(
         refuse_unsaleable(product)
 
         unit_cost = Decimal(str(variant.cost if variant else product.cost))
-        if item_data.sale_option_id:  # the option's packaging is part of the unit's cost (a new jerrycan; nothing for a refill)
-            unit_cost += Decimal(str(item_data.sale_option_cost or 0))
+        if item_data.sale_option_id:  # the option's materials are part of the unit's cost; a Refill or an Exchange costs only them
+            from app.modules.manufacturing.service.sale_options import CONTENTS_KINDS
+            base = Decimal(0) if item_data.sale_option_kind in CONTENTS_KINDS else unit_cost
+            unit_cost = base + Decimal(str(item_data.sale_option_cost or 0))
         # Retail never sells below cost. A wholesale sale may: the business chose that (the till shows the loss as a warning).
         below_cost_allowed = data.sales_channel == "wholesale"
         if not below_cost_allowed and _base_value(item_data.unit_price, currency_code, base_ccy, fx_rate) < unit_cost:

@@ -36,6 +36,16 @@ async def till_options(db: DbSession, current_user: CurrentUser, active_branch: 
     return success_response(data=await service.for_till(db, current_user.tenant_id, warehouse), message="Sale options retrieved")
 
 
+@router.get("/manufacturing/sale-options/short-sales")
+async def short_sales(db: DbSession, current_user: CurrentUser):
+    """The short-stock report: refills and exchanges sold while a material showed short, and materials now below zero. Staff see their own
+    branch; the Owner, Admins and the Operations Manager see every branch."""
+    _allow(current_user, READ)
+    from app.core.branches import sees_every_branch
+    branches = None if sees_every_branch(current_user) else [b for b in [getattr(current_user, "branch_id", None)] if b]
+    return success_response(data=await service.short_sales(db, current_user.tenant_id, branches), message="Short-stock sales retrieved")
+
+
 @router.get("/manufacturing/products/{product_id}/sale-options")
 async def list_options(product_id: uuid.UUID, db: DbSession, current_user: CurrentUser):
     _allow(current_user, READ)

@@ -33,7 +33,8 @@ import type { ApiProduct } from "@/lib/api";
 import { usePageTitle } from "@/lib/pageTitles";
 import { askConfirm } from "@/lib/feedback";
 import { MADE_AT_SALE_LOW, useRefillWords } from "@/lib/pos/refillWords";
-import { type TillSaleOption, useTillSaleOptions } from "@/lib/api/saleOptions";
+import { CONTENTS_KINDS, type TillSaleOption, useTillSaleOptions } from "@/lib/api/saleOptions";
+import { useMfgTerms } from "@/lib/manufacturing/terms";
 import { Select } from "@/components/ui/Form";
 import { useWholesaleEnabled } from "@/lib/wholesale";
 import { currencyPlaces, legacyRows, linesTotal, priceLines, quote, rulePrice, type PriceContext, type PriceOrigin, type PriceSource } from "@/lib/pricing";
@@ -474,29 +475,49 @@ export default function POSPage() {
   const rw = useRefillWords();
   // Manufacturing sale options: one product sold as a Refill or with a New container, each at its own price (Manufacturing module only).
   // Refill / New container options: Manufacturing on and switched on by Pesaa for this business.
-  const hasManufacturing = useMyEntitlements().data?.features?.sale_options === true;
+  const entitlementFeatures = useMyEntitlements().data?.features;
+  const hasManufacturing = entitlementFeatures?.sale_options === true;
+  // The owner may let refills and exchanges sell when a material shows short (Manufacturing › Settings): such sales are flagged.
+  const allowShortRefills = entitlementFeatures?.mfg_refills_allow_short === true;
+  const containerWord = useMfgTerms(hasManufacturing).lower("container");
   const tillOptions = useTillSaleOptions(hasManufacturing);
   const optionsFor = useMemo(() => new Map((tillOptions.data ?? []).map((t) => [t.product_id, t.options])), [tillOptions.data]);
   const [optionChoice, setOptionChoice] = useState<{ product: Product; options: TillSaleOption[] } | null>(null);
-  /** A tile's options with what is left (the product's stock, or fewer when a material such as the jerrycan runs out first). */
+  /** How many of an option can be sold: its scarcest material ÷ what one unit takes. A Refill or an Exchange sells the contents only, so
+   *  the full product's stock never limits it; a New container also needs the product. Infinity when nothing limits it. */
+  const optionLimit = (p: Product, o: TillSaleOption) => {
+    const materials = o.materials_available ?? Infinity;
+    return Math.max(0, CONTENTS_KINDS.includes(o.kind) ? materials : Math.min(p.stock, materials));
+  };
+  /** Why an option can't be added (or, when short refills are allowed, the warning), in the till's language. */
+  const optionShort = (p: Product, o: TillSaleOption, left: number) => {
+    if (left > 0) return null;
+    if (!CONTENTS_KINDS.includes(o.kind) && p.stock <= 0) return rw("outOfStock");
+    if (CONTENTS_KINDS.includes(o.kind) && allowShortRefills) return rw("shortFlagged");
+    return rw("noneLeft", { m: o.limiting_material ?? containerWord });
+  };
+  const optionBlocked = (o: TillSaleOption, left: number) => left <= 0 && !(CONTENTS_KINDS.includes(o.kind) && allowShortRefills);
   const tileOptions = (p: Product) => optionsFor.get(p.id)?.map((o) => {
-    const left = Math.max(0, Math.min(p.stock, o.materials_available ?? Infinity));
-    return { id: o.id, name: o.name, kind: o.kind, price: o.price, available: left,
-      short: p.stock <= 0 ? "Out of stock" : left <= 0 ? `No ${o.limiting_material ?? "packaging"} left` : null };
+    const left = optionLimit(p, o);
+    return { id: o.id, name: o.name, kind: o.kind, price: o.price, available: Number.isFinite(left) ? left : null,
+      blocked: optionBlocked(o, left), short: optionShort(p, o, left) };
   });
   const addOptionToCart = (p: Product, o: TillSaleOption) => {
     setOptionChoice(null);
     if (saleInFlight.current) return;
     const id = `${p.id}::opt::${o.id}`;
-    const most = Math.min(p.stock, o.materials_available ?? Infinity);
-    if (most <= 0) {
-      setTileNotice(p.stock <= 0 ? rw("cantAddOut", { p: p.name }) : `${p.name} (${o.name}): not enough ${o.limiting_material ?? "packaging"} in stock.`);
+    const left = optionLimit(p, o);
+    if (optionBlocked(o, left)) {
+      setTileNotice(!CONTENTS_KINDS.includes(o.kind) && p.stock <= 0 ? rw("cantAddOut", { p: p.name })
+        : rw("cantAddShort", { p: `${p.name} (${o.name})`, m: o.limiting_material ?? containerWord }));
       return;
     }
+    const most = left > 0 ? left : Infinity;  // short but allowed: the server flags the sale
     setCart((prev) => prev.some((i) => i.id === id)
       ? prev.map((i) => i.id === id ? { ...i, qty: Math.min(most, i.qty + 1) } : i)
       : [...prev, { id, product_id: p.id, variant_id: null, name: `${p.name} · ${o.name}`, price: o.price, cost: o.cost, qty: 1, emoji: p.emoji, discount: 0, image_url: p.image_url,
-        sku: p.sku, variant_attributes: null, details: [o.kind === "refill" ? "Customer's own container" : "New container included", p.brand].filter(Boolean).join(" · "), source: priceSource(p, places), price_source: null,
+        sku: p.sku, variant_attributes: null, details: [o.kind === "refill" ? rw("ownContainer", { c: containerWord }) : o.kind === "exchange" ? rw("emptyExchanged", { c: containerWord })
+          : rw("newIncluded", { c: containerWord }), p.brand].filter(Boolean).join(" · "), source: priceSource(p, places), price_source: null,
         sale_option_id: o.id, sale_option_name: o.name }]);
     setCashGiven("");
     setBumpId(id);
@@ -1016,16 +1037,17 @@ export default function POSPage() {
         description="How is it sold this time?">
         {optionChoice && <div className="grid gap-3 p-5 sm:grid-cols-2">
           {optionChoice.options.map((o, index) => {
-            const most = Math.min(optionChoice.product.stock, o.materials_available ?? Infinity);
+            const most = optionLimit(optionChoice.product, o);
+            const why = optionShort(optionChoice.product, o, most);
             return (
-              <Button key={o.id} type="button" variant={index === 0 ? "primary" : "secondary"} disabled={most <= 0} autoFocus={index === 0}
+              <Button key={o.id} type="button" variant={index === 0 ? "primary" : "secondary"} disabled={optionBlocked(o, most)} autoFocus={index === 0}
                 className="h-auto min-h-28 w-full flex-col items-start justify-start gap-1 whitespace-normal px-4 py-3 text-left sm:h-auto sm:px-4"
                 onClick={() => addOptionToCart(optionChoice.product, o)}>
                 <span className="text-base font-bold">{o.name}</span>
-                <span className="text-xs font-normal opacity-80">{o.kind === "refill" ? "The customer brings the container" : "Comes with a new container"}</span>
+                <span className="text-xs font-normal opacity-80">{o.kind === "refill" ? rw("ownContainer", { c: containerWord })
+                  : o.kind === "exchange" ? rw("emptyExchanged", { c: containerWord }) : rw("newIncluded", { c: containerWord })}</span>
                 <span className="text-lg sm:text-xl font-extrabold tracking-tight tabular-nums">{fmt(o.price)}</span>
-                <span className="text-xs font-normal opacity-80">{most <= 0 ? (optionChoice.product.stock <= 0 ? "Out of stock" : `No ${o.limiting_material ?? "packaging"} left`)
-                  : `${Number.isFinite(most) ? most.toLocaleString() : optionChoice.product.stock.toLocaleString()} can be sold`}</span>
+                <span className="text-xs font-normal opacity-80">{why ?? (Number.isFinite(most) ? rw("canBeSold", { n: most.toLocaleString() }) : "")}</span>
               </Button>);
           })}
         </div>}

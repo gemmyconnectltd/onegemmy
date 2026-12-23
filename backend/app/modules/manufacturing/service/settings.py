@@ -34,6 +34,9 @@ SWITCHES: dict[str, tuple[str, str]] = {
     "daily_check_blocks_sales": ("Block refill sales without today's water check",
                                  ("Products made when sold (refills) can't be sold until today's daily check is recorded and passed for the branch "
                                   "(Manufacturing › Quality).")),
+    "refills_allow_short": ("Allow refills when stock shows short",
+                            ("Refills and exchanges still sell when a material shows short (for example water not counted yet). Stock may go "
+                             "below zero; each such sale is flagged and listed in the short-stock report below.")),
 }
 INDUSTRIES = ("general", "water", "food", "bakery", "furniture", "cosmetics", "chemicals", "packaging", "agro_processing", "assembly")
 DEFAULTS: dict[str, Any] = {**{key: False for key in SWITCHES}, "industry": "general"}

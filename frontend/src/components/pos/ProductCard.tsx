@@ -1,6 +1,6 @@
 "use client";
 import { useState } from "react";
-import { AlertTriangle, ChevronDown, Droplets, PackagePlus, Plus } from "lucide-react";
+import { AlertTriangle, ArrowLeftRight, ChevronDown, Droplets, PackagePlus, Plus } from "lucide-react";
 import { resolveUploadUrl } from "@/lib/api/client";
 
 import type { CatalogProductPrice } from "@/lib/api/discounts";
@@ -29,29 +29,35 @@ interface ProductCardProps {
   onAddOption?: (p: Product, optionId: string) => void;
 }
 
-export type TileOption = { id: string; name: string; kind: "refill" | "new_container"; price: number; available: number; short: string | null };
+/** `available`: how many can be sold (the scarcest material ÷ what one unit takes; a New container also its stock); null when nothing limits it.
+ *  `blocked`: it can't be added now, `short` says why (or, when the business allows short refills, warns). */
+export type TileOption = { id: string; name: string; kind: "refill" | "exchange" | "new_container"; price: number; available: number | null;
+  blocked: boolean; short: string | null };
 
-/** One tap per way of selling: Refill (the customer's container) or New container, with its price and what is left. */
+/** One tap per way of selling: Refill (the customer's container), Exchange (their empty for a full one) or New, with its price and what is left. */
 function OptionButtons({ product, options, onAdd, currencySymbol, fmt, compact }: { product: Product; options: TileOption[]; onAdd: (p: Product, id: string) => void;
   currencySymbol: string; fmt: (v: number) => string; compact?: boolean }) {
+  const rw = useRefillWords();
   return (
     <div className={`grid min-w-0 gap-1.5 ${compact ? "grid-cols-2" : "grid-cols-1"}`} role="group" aria-label={`How ${product.name} is sold`}>
       {options.map((o) => {
-        const Icon = o.kind === "refill" ? Droplets : PackagePlus;
-        const out = o.available <= 0;
+        const Icon = o.kind === "refill" ? Droplets : o.kind === "exchange" ? ArrowLeftRight : PackagePlus;
+        const contents = o.kind !== "new_container";
+        const out = o.blocked;
         return (
           <button key={o.id} type="button" disabled={out} onClick={() => onAdd(product, o.id)}
             aria-label={`${o.name}, ${currencySymbol} ${fmt(o.price)}${out ? `, ${o.short ?? "none left"}` : ""}`}
             className={`flex w-full min-w-0 flex-col gap-0.5 rounded-lg border px-2 py-1.5 text-left transition-colors focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent ${
-              out ? "cursor-not-allowed border-border opacity-50" : o.kind === "refill"
+              out ? "cursor-not-allowed border-border opacity-50" : contents
                 ? "border-accent/40 bg-accent/5 hover:bg-accent/10 active:scale-[0.98]" : "border-border bg-card hover:border-accent/60 active:scale-[0.98]"}`}>
             <span className="flex min-w-0 items-center gap-1.5">
-              <Icon size={14} aria-hidden className={o.kind === "refill" ? "shrink-0 text-accent" : "shrink-0 text-muted"} />
+              <Icon size={14} aria-hidden className={contents ? "shrink-0 text-accent" : "shrink-0 text-muted"} />
               <span className="min-w-0 truncate text-[12px] font-semibold text-foreground" title={o.name}>{o.name}</span>
             </span>
             <span className="flex min-w-0 items-baseline justify-between gap-1">
               <span className="truncate font-mono text-[13px] font-bold tabular-nums text-foreground">{fmt(o.price)}</span>
-              <span className="shrink-0 text-[10px] text-muted">{out ? (o.short ?? "None left") : `${o.available.toLocaleString()} left`}</span>
+              <span className={`shrink-0 text-[10px] ${o.short && !out ? "text-(--warning)" : "text-muted"}`}>
+                {out || o.short ? (o.short ?? rw("outOfStock")) : o.available != null ? rw("left", { n: o.available.toLocaleString() }) : ""}</span>
             </span>
           </button>
         );

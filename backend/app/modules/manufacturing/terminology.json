@@ -5,7 +5,8 @@
     "sku_profile": "Extra details of a product the business makes (stored as a SKU profile)",
     "components": "The things that go into a product",
     "finished_product": "What the business makes",
-    "good_units": "Units that came out right"
+    "good_units": "Units that came out right",
+    "container": "What the product is sold in and swapped in an exchange (a bottle, a jerrycan)"
   },
   "words": {
     "general": {
@@ -13,13 +14,15 @@
       "sku_profile": {"en": ["Product details", "Product details"], "rw": ["Ibisobanuro by'igicuruzwa", "Ibisobanuro by'ibicuruzwa"], "sw": ["Maelezo ya bidhaa", "Maelezo ya bidhaa"]},
       "components": {"en": ["Material", "Materials"], "rw": ["Igikoresho", "Ibikoresho"], "sw": ["Kifaa", "Vifaa"]},
       "finished_product": {"en": ["Product", "Products"], "rw": ["Igicuruzwa", "Ibicuruzwa"], "sw": ["Bidhaa", "Bidhaa"]},
-      "good_units": {"en": ["Good", "Good"], "rw": ["Bizima", "Bizima"], "sw": ["Nzuri", "Nzuri"]}
+      "good_units": {"en": ["Good", "Good"], "rw": ["Bizima", "Bizima"], "sw": ["Nzuri", "Nzuri"]},
+      "container": {"en": ["Container", "Containers"], "rw": ["Icyombo", "Ibyombo"], "sw": ["Chombo", "Vyombo"]}
     },
     "water": {
       "sku_profile": {"en": ["Bottle details", "Bottle details"], "rw": ["Ibisobanuro by'icupa", "Ibisobanuro by'amacupa"], "sw": ["Maelezo ya chupa", "Maelezo ya chupa"]},
       "components": {"en": ["Item that goes in", "What goes in"], "rw": ["Ikijyamo", "Ibijyamo"], "sw": ["Kinachowekwa", "Vinavyowekwa"]},
       "finished_product": {"en": ["Bottle", "Bottles"], "rw": ["Icupa", "Amacupa"], "sw": ["Chupa", "Chupa"]},
-      "good_units": {"en": ["Good bottles", "Good bottles"], "rw": ["Amacupa mazima", "Amacupa mazima"], "sw": ["Chupa nzuri", "Chupa nzuri"]}
+      "good_units": {"en": ["Good bottles", "Good bottles"], "rw": ["Amacupa mazima", "Amacupa mazima"], "sw": ["Chupa nzuri", "Chupa nzuri"]},
+      "container": {"en": ["Bottle", "Bottles"], "rw": ["Icupa", "Amacupa"], "sw": ["Chupa", "Chupa"]}
     },
     "food": {
       "components": {"en": ["Ingredient", "Ingredients"], "rw": ["Ikigize", "Ibigize"], "sw": ["Kiungo", "Viungo"]}
