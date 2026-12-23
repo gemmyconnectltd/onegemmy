@@ -1,10 +1,10 @@
 name: Pesaa UI quality
 on:
   pull_request:
-    paths: ['frontend/**', 'website/**', 'super-admin/**', 'design-system/**', 'scripts/*design*', '.github/workflows/design-system.yml']
+    paths: ['frontend/**', 'website/**', 'super-admin/**', 'ecommerce/**', 'design-system/**', 'scripts/*design*', '.github/workflows/design-system.yml']
   push:
     branches: [main]
-    paths: ['frontend/**', 'website/**', 'super-admin/**', 'design-system/**', 'scripts/*design*', '.github/workflows/design-system.yml']
+    paths: ['frontend/**', 'website/**', 'super-admin/**', 'ecommerce/**', 'design-system/**', 'scripts/*design*', '.github/workflows/design-system.yml']
 permissions:
   contents: read
 jobs:
@@ -13,7 +13,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        app: [frontend, website, super-admin]
+        app: [frontend, website, super-admin, ecommerce]
     defaults:
       run:
         working-directory: ${{ matrix.app }}

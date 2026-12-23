@@ -60,6 +60,7 @@ from app.modules.manufacturing.models import (  # noqa: F401
     SupplySource,
 )
 from app.modules.procurement.models import PurchaseItem, PurchaseOrder  # noqa: F401
+from app.modules.shop import models as _shop_models  # noqa: F401
 from app.modules.repairs.models import RepairJob, RepairJobPart  # noqa: F401
 from app.modules.sales.models import (  # noqa: F401
     Customer,

@@ -71,6 +71,8 @@ export interface Tenant {
   multi_branch: boolean;
   /** Pesaa-only switch (branch prices and hiding products per branch). */
   branch_pricing?: boolean;
+  /** Pesaa Shop, the online store: switched on by Pesaa, set up in Business Settings › Online shop. */
+  online_shop?: boolean;
   /** Most NEW credit one customer can be granted per day, in the base currency. null = no limit. */
   credit_daily_limit?: number | string | null;
   /** The most one client may owe before a new debt needs approval (base currency). null = no limit. */

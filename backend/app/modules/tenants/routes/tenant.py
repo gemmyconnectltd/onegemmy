@@ -176,6 +176,8 @@ async def update_tenant(
         raise ForbiddenError("Wholesale is switched on by Pesaa. Contact support to sell at wholesale.")
     if "sale_options" in data.model_fields_set:
         raise ForbiddenError("Sale options (Refill / New container) are switched on by Pesaa. Contact support.")
+    if "online_shop" in data.model_fields_set:
+        raise ForbiddenError("The online shop (Pesaa Shop) is switched on by Pesaa. Contact support.")
     # The daily credit limit is the General Manager/CEO's call: only someone holding credit:approve (or the
     # platform superuser) may set or clear it. Everything else in this PATCH keeps its existing rules.
     if "credit_daily_limit" in data.model_fields_set and not (

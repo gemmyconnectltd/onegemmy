@@ -81,6 +81,8 @@ async def update_tenant(db: AsyncSession, tenant_id: uuid.UUID, data: TenantUpda
         raise ValidationError("Wholesale must be switched on or off")
     if "sale_options" in updates and updates["sale_options"] is None:
         raise ValidationError("Sale options must be switched on or off")
+    if "online_shop" in updates and updates["online_shop"] is None:
+        raise ValidationError("The online shop must be switched on or off")
     if "branch_pricing" in updates and updates["branch_pricing"] is None:
         raise ValidationError("Branch prices must be switched on or off")
     if any(key in updates and not updates[key] for key in ("name", "slug")):

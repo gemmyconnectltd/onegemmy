@@ -4,7 +4,7 @@ import { designArtifacts } from './sync-design-system.mjs';
 import { fileURLToPath } from 'node:url';
 import { execFileSync } from 'node:child_process';
 export const root = fileURLToPath(new URL('../', import.meta.url));
-const apps = ['frontend', 'website', 'super-admin'];
+const apps = ['frontend', 'website', 'super-admin', 'ecommerce'];
 export function violations(source, file) {
   const rules = {
     'literal-color': /(?:bg|text|border|ring|from|via|to)-\[#[\da-fA-F]{3,8}\]/g,
@@ -18,7 +18,7 @@ export function violations(source, file) {
     'inline-font-family': /fontFamily\s*[:=]/g,
   };
   if (!file.endsWith('.css')) delete rules['table-style'];
-  if (file.endsWith('/Button.tsx') && !/^(frontend|super-admin)\/src\/components\/ui\/Button.tsx$/.test(file)) return { 'duplicate-button': 1 };
+  if (file.endsWith('/Button.tsx') && !/^(frontend|super-admin|ecommerce)\/src\/components\/ui\/Button.tsx$/.test(file)) return { 'duplicate-button': 1 };
   // Charts may own categorical colors; status utilities are intentionally not prohibited.
   if (/\/charts\/|Chart\.tsx$/.test(file)) delete rules['literal-color'];
   return Object.fromEntries(Object.entries(rules).map(([name, pattern]) => [name, [...source.matchAll(pattern)].length]).filter(([, count]) => count));
@@ -60,6 +60,6 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
       for (const name of ['tokens', 'components']) if (!css.includes(`../design-system/${name}.css`)) errors.push(`${app} must import shared ${name}`);
     }
     if (errors.length) { console.error(errors.join('\n')); process.exitCode = 1; }
-    else console.log('Design system passed: generated tokens, all three consumers, and no new legacy styling violations.');
+    else console.log('Design system passed: generated tokens, all four consumers, and no new legacy styling violations.');
   }
 }

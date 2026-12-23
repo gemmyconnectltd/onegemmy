@@ -130,6 +130,15 @@ class Tenant(UUIDPKMixin, TimestampMixin, Base):
     # Usage quotas, e.g. {"max_users": 10, "max_branches": 3}. None/absent = unlimited.
     limits: Mapped[dict] = mapped_column(JSONB, default=dict)
 
+    @property
+    def online_shop(self) -> bool:
+        """Pesaa Shop (the public online shop) is open. Switched on by Pesaa only; kept in features, so no column of its own."""
+        return bool((self.features or {}).get("online_shop"))
+
+    @online_shop.setter
+    def online_shop(self, value: bool) -> None:
+        self.features = {**(self.features or {}), "online_shop": bool(value)}
+
     # passive_deletes=True: let the DB's ON DELETE CASCADE (see the tenant_id
     # FK on each child model) actually delete these rows when a tenant is
     # deleted. Without it, SQLAlchemy manages the relationship itself and

@@ -46,6 +46,8 @@ export interface AdminTenant {
   wholesale?: boolean;
   /** Pesaa-only switch: manufacturing sale options (one product sold as a Refill or with a New container). Off by default. */
   sale_options?: boolean;
+  /** Pesaa-only switch: Pesaa Shop, the business's public online shop (<slug>.shop.pesaa.io). Off by default. */
+  online_shop?: boolean;
   /** Pesaa-only switch: choosing the salesperson at the POS (owners and pos:assign_salesperson). Off unless a business asks. */
   pos_salesperson_picker?: boolean;
   /** Pesaa-only: how the POS salesperson picker works for this business (see backend SalespersonRules). */

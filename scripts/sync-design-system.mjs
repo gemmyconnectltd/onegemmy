@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-export const designApps = ['frontend', 'website', 'super-admin'];
+export const designApps = ['frontend', 'website', 'super-admin', 'ecommerce'];
 export const designArtifacts = ['tokens.json', 'tokens.css', 'components.css', 'button.ts'];
 
 /** Checked-in build artifacts allow each app's Docker context to stand alone.

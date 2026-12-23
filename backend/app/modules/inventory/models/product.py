@@ -1,7 +1,7 @@
 import uuid
 from datetime import datetime
 
-from sqlalchemy import Boolean, DateTime, ForeignKey, Index, Numeric, String, Text
+from sqlalchemy import Boolean, DateTime, ForeignKey, Index, Numeric, String, Text, text
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -27,6 +27,9 @@ class Product(UUIDPKMixin, TenantScopedMixin, TimestampMixin, Base):
     stock: Mapped[float] = mapped_column(Numeric(14, 3), default=0)
     min_stock: Mapped[float] = mapped_column(Numeric(14, 3), default=0)
     is_active: Mapped[bool] = mapped_column(default=True)
+    # Pesaa Shop: offered in the business's online shop (default yes), and shown among its featured products.
+    sell_online: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True, server_default=text("true"))
+    featured_online: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, server_default=text("false"))
     # What the item is for. Only finished goods and services are sold; raw materials, packaging and returnable assets are not.
     item_type: Mapped[str] = mapped_column(String(20), nullable=False, default="finished_good", server_default="finished_good")
     has_variants: Mapped[bool] = mapped_column(Boolean, default=False)

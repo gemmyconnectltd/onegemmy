@@ -229,6 +229,16 @@ function TenantDetailPageInner() {
     });
   };
 
+  const toggleOnlineShop = () => {
+    if (!tenant) return;
+    const next = !tenant.online_shop;
+    setNotice(null);
+    updateTenant.mutate({ id, data: { online_shop: next } }, {
+      onSuccess: () => setNotice({ kind: "success", text: `Online shop ${next ? "opened" : "closed"} for ${tenant.name}. ${next ? `Customers can now browse its products and place orders at ${tenant.slug}.shop.pesaa.io; orders arrive in Sales as pending sales orders.` : "The shop shows as closed; orders already placed stay in Sales."}` }),
+      onError: () => setNotice({ kind: "error", text: "The online shop could not be changed. Try again." }),
+    });
+  };
+
   const [salespersonOpen, setSalespersonOpen] = useState(false);
   const saveSalesperson = (data: { pos_salesperson_picker: boolean; pos_salesperson_rules: NonNullable<typeof tenant>["pos_salesperson_rules"] }) => {
     if (!tenant) return;
@@ -377,6 +387,10 @@ function TenantDetailPageInner() {
       <div className="flex items-center gap-2 rounded-xl border border-border bg-surface px-3 py-2" title="Manufacturing businesses: sell one product as a Refill (customer's own container) or with a New container, each at its own price and taking its own packaging">
         <Toggle checked={tenant.sale_options ?? false} onChange={toggleSaleOptions} disabled={updateTenant.isPending} size="sm" label={tenant.sale_options ? `Switch off sale options for ${tenant.name}` : `Switch on sale options for ${tenant.name}`} />
         <span className="text-sm font-medium text-foreground">Refill / New container {tenant.sale_options ? "on" : "off"}</span>
+      </div>
+      <div className="flex items-center gap-2 rounded-xl border border-border bg-surface px-3 py-2" title="Pesaa Shop: a public online shop where customers browse this business's products and place orders (pending sales orders)">
+        <Toggle checked={tenant.online_shop ?? false} onChange={toggleOnlineShop} disabled={updateTenant.isPending} size="sm" label={tenant.online_shop ? `Close the online shop for ${tenant.name}` : `Open the online shop for ${tenant.name}`} />
+        <span className="text-sm font-medium text-foreground">Online shop {tenant.online_shop ? "on" : "off"}</span>
       </div>
       <div className="flex items-center gap-2 rounded-xl border border-border bg-surface px-3 py-2" title="At the POS, the owner and people with the &quot;Choose the salesperson&quot; permission can credit a sale to another salesperson">
         <Toggle checked={tenant.pos_salesperson_picker ?? false} onChange={toggleSalespersonPicker} disabled={updateTenant.isPending} size="sm" label={tenant.pos_salesperson_picker ? `Switch off choosing the salesperson for ${tenant.name}` : `Switch on choosing the salesperson for ${tenant.name}`} />
