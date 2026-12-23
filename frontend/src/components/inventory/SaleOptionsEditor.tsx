@@ -14,24 +14,31 @@ import { fmtMoney } from "@/lib/config";
 import { useProducts } from "@/lib/api/hooks";
 import { type SaleOption, type SaleOptionKind, useProductSaleOptions, useSaleOptionMutation } from "@/lib/api/saleOptions";
 
-type Line = { material_id: string; name: string; quantity: string };
+type Line = { material_id: string; name: string; quantity: string; comes_back: boolean };
 type Draft = { name: string; kind: SaleOptionKind; price: string; materials: Line[] };
 const EMPTY: Draft = { name: "", kind: "refill", price: "", materials: [] };
 const errorText = (e: unknown) => (e as { detail?: string })?.detail ?? (e as Error)?.message ?? "Something went wrong";
 
-/** One material line: a searchable stock item and how many go with each unit sold. */
+/** One material line: a searchable stock item, how many go with each unit sold, and whether it is taken from stock or comes back from the
+ *  customer (the empty bottle handed in for a full one in an exchange: received into stock at its own cost). */
 function MaterialPicker({ line, index, onChange, onRemove }: { line: Line; index: number; onChange: (l: Line) => void; onRemove: () => void }) {
   const [query, setQuery] = useState("");
   const products = useProducts(1, 20, query.trim() || undefined, true);
   const items = (products.data?.items ?? []).filter((p) => !p.has_variants && p.item_type !== "service" && p.item_type !== "returnable_asset");
   return (
-    <div className="grid items-end gap-2 sm:grid-cols-[1fr_8rem_auto]">
+    <div className="grid items-end gap-2 sm:grid-cols-[1fr_7rem_10rem_auto]">
       <SearchSelect label={`Material ${index + 1}`} required value={line.material_id} selectedLabel={line.name} query={query} onQueryChange={setQuery}
         loading={products.isLoading} error={products.error} onRetry={() => void products.refetch()} placeholder="Cap, seal, new jerrycan…"
         items={items.map((p) => ({ id: p.id, label: p.name, hint: [p.sku, p.item_type?.replace("_", " "), `${p.stock.toLocaleString()} in stock`].filter(Boolean).join(" · ") }))}
         onSelect={(id) => { const p = items.find((x) => x.id === id); if (p) onChange({ ...line, material_id: p.id, name: p.name }); }} />
       <Field label="Per unit sold" required>
         <Input type="number" inputMode="decimal" min={0} step="any" value={line.quantity} onChange={(e) => onChange({ ...line, quantity: e.target.value })} />
+      </Field>
+      <Field label="Direction">
+        <Select value={line.comes_back ? "back" : "taken"} onChange={(e) => onChange({ ...line, comes_back: e.target.value === "back" })}>
+          <option value="taken">Taken from stock</option>
+          <option value="back">Comes back (exchange)</option>
+        </Select>
       </Field>
       <Button variant="ghost" size="sm" className="mb-1" aria-label={`Remove material ${index + 1}`} onClick={onRemove}><X size={14} aria-hidden /></Button>
     </div>
@@ -62,7 +69,7 @@ export function SaleOptionsEditor({ productId }: { productId: string }) {
   const open = (o?: SaleOption) => {
     setProblem(null);
     setEditing(o ? o.id : "new");
-    setDraft(o ? { name: o.name, kind: o.kind, price: String(o.price), materials: o.materials.map((m) => ({ material_id: m.material_id, name: m.name, quantity: String(m.quantity) })) } : EMPTY);
+    setDraft(o ? { name: o.name, kind: o.kind, price: String(o.price), materials: o.materials.map((m) => ({ material_id: m.material_id, name: m.name, quantity: String(m.quantity), comes_back: !!m.comes_back })) } : EMPTY);
   };
   const setLine = (i: number, l: Line) => setDraft((d) => ({ ...d, materials: d.materials.map((x, j) => (j === i ? l : x)) }));
   const submit = async () => {
@@ -72,7 +79,7 @@ export function SaleOptionsEditor({ productId }: { productId: string }) {
     if (draft.materials.some((m) => !m.material_id || !(Number(m.quantity) > 0))) return setProblem("Choose each material and how many go with each unit sold.");
     try {
       await save.mutateAsync({ productId, id: editing === "new" ? undefined : editing ?? undefined, data: {
-        name: draft.name.trim(), kind: draft.kind, price: Number(draft.price), materials: draft.materials.map((m) => ({ material_id: m.material_id, quantity: Number(m.quantity) })) } });
+        name: draft.name.trim(), kind: draft.kind, price: Number(draft.price), materials: draft.materials.map((m) => ({ material_id: m.material_id, quantity: Number(m.quantity), comes_back: m.comes_back })) } });
       setEditing(null);
     } catch (e) { setProblem(errorText(e)); }
   };
@@ -105,7 +112,8 @@ export function SaleOptionsEditor({ productId }: { productId: string }) {
         </div>
         <div className="rounded-lg border border-border bg-surface px-3 py-2 text-xs text-muted">
           <p className="font-medium text-foreground">How it sells</p>
-          <p>Every option takes one unit of {data.product_name} from stock, plus the materials listed for it. A refill takes no new container.</p>
+          <p>Every option takes one unit of {data.product_name} from stock, plus the materials listed for it. A refill takes no new container.
+            In an exchange, add the customer&apos;s empty container as &quot;Comes back&quot;: it goes into stock and its value is taken off the cost.</p>
         </div>
       </div>
       {problem && <p role="alert" className="rounded-lg border border-red-500/30 bg-red-500/5 px-3 py-2 text-sm text-red-700">{problem}</p>}
@@ -129,7 +137,7 @@ export function SaleOptionsEditor({ productId }: { productId: string }) {
                   <td className="px-3 py-2"><p className="font-medium">{o.name}</p>
                     <span className={`pesaa-badge ${o.kind === "refill" ? "pesaa-badge-success" : "pesaa-badge-neutral"}`}>{o.kind_label}</span>
                     {!o.is_active && <span className="pesaa-badge pesaa-badge-neutral ml-1">Archived</span>}</td>
-                  <td className="px-3 py-2 text-xs">{o.materials.length ? o.materials.map((m) => <span key={m.id} className="block">{m.quantity.toLocaleString()} × {m.name} <span className="text-muted">({money(m.cost)})</span></span>)
+                  <td className="px-3 py-2 text-xs">{o.materials.length ? o.materials.map((m) => <span key={m.id} className="block">{m.comes_back && <span className="pesaa-badge pesaa-badge-neutral mr-1">Comes back</span>}{m.quantity.toLocaleString()} × {m.name} <span className="text-muted">({money(m.cost)})</span></span>)
                     : <span className="text-muted">Nothing besides the product</span>}</td>
                   <td className="px-3 py-2 text-right font-semibold tabular-nums">{money(o.price)}</td>
                   <td className="px-3 py-2 text-right tabular-nums">{money(o.cost)}
@@ -168,12 +176,12 @@ export function SaleOptionsEditor({ productId }: { productId: string }) {
             </Field>
           </div>
           <div className="space-y-2">
-            <p className="text-sm font-medium">Packaging and consumables taken with each unit</p>
-            {draft.materials.length === 0 && <p className="text-xs text-muted">{draft.kind === "refill" ? "None: only the product. Add a cap or seal if each refill uses one." : "None: only the product (use this when the product's stock already includes its container). Otherwise add the new container, and any cap or seal."}</p>}
+            <p className="text-sm font-medium">Packaging and consumables with each unit</p>
+            {draft.materials.length === 0 && <p className="text-xs text-muted">{draft.kind === "refill" ? "None: only the product. Add a cap or seal if each refill uses one, and the customer's empty container as \"Comes back\" if it is an exchange." : "None: only the product (use this when the product's stock already includes its container). Otherwise add the new container, and any cap or seal."}</p>}
             {draft.materials.map((m, i) => (
               <MaterialPicker key={i} line={m} index={i} onChange={(l) => setLine(i, l)} onRemove={() => setDraft((d) => ({ ...d, materials: d.materials.filter((_, j) => j !== i) }))} />
             ))}
-            <Button size="sm" variant="outline" onClick={() => setDraft((d) => ({ ...d, materials: [...d.materials, { material_id: "", name: "", quantity: "1" }] }))}><Plus size={14} aria-hidden /> Add a material</Button>
+            <Button size="sm" variant="outline" onClick={() => setDraft((d) => ({ ...d, materials: [...d.materials, { material_id: "", name: "", quantity: "1", comes_back: false }] }))}><Plus size={14} aria-hidden /> Add a material</Button>
           </div>
           <div className="flex justify-end gap-2">
             <Button variant="outline" onClick={() => setEditing(null)} disabled={save.isPending}>Cancel</Button>

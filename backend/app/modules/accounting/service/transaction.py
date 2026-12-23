@@ -381,16 +381,22 @@ async def create_sale_transaction(
         vat_id = await tax_account(db, tenant_id, "output_vat")  # 2100 VAT Payable unless the business mapped another account
         db.add(TransactionLine(transaction_id=txn.id, account_id=vat_id, type="credit", amount=round(tax, 2), description="VAT Payable"))
 
-    if cogs > 0:
+    # raw_cogs below 0: an exchange, where the customer's empty container came into Packaging (1210) worth more than the materials taken.
+    if cogs > 0 or raw_cogs < 0:
         cogs_id = await _posting_account(db, tenant_id, "5000", "Cost of Goods Sold")
         inv_id = await _posting_account(db, tenant_id, "1200", "Inventory")
-        raw = round(min(max(raw_cogs, 0.0), cogs), 2)
-        db.add(TransactionLine(transaction_id=txn.id, account_id=cogs_id, type="debit",  amount=round(cogs, 2), description="Cost of Goods Sold"))
+        raw = round(min(raw_cogs, max(cogs, 0.0)), 2)
+        if round(cogs, 2) != 0:
+            db.add(TransactionLine(transaction_id=txn.id, account_id=cogs_id, type="debit" if cogs > 0 else "credit", amount=abs(round(cogs, 2)),
+                                   description="Cost of Goods Sold"))
         if round(cogs - raw, 2) > 0:
             db.add(TransactionLine(transaction_id=txn.id, account_id=inv_id,  type="credit", amount=round(cogs - raw, 2), description="Inventory"))
         if raw > 0:
             raw_id = await _posting_account(db, tenant_id, "1210", "Raw Materials & Packaging Inventory")
             db.add(TransactionLine(transaction_id=txn.id, account_id=raw_id, type="credit", amount=raw, description="Materials used at sale"))
+        elif raw < 0:
+            raw_id = await _posting_account(db, tenant_id, "1210", "Raw Materials & Packaging Inventory")
+            db.add(TransactionLine(transaction_id=txn.id, account_id=raw_id, type="debit", amount=-raw, description="Containers received in exchange"))
 
     return txn.id
 
@@ -450,6 +456,13 @@ async def create_expense_transaction(
         from app.modules.tax.accounts import account_id as tax_account
         db.add(TransactionLine(transaction_id=txn.id, account_id=await tax_account(db, tenant_id, "withholding_payable"), type="credit",
                                amount=withholding, description="Withholding Tax Payable"))
+
+
+def _signed(code: str, purpose: str, kind: str, amount: Decimal, text: str, text_if_negative: str | None = None) -> list[tuple]:
+    """One journal line, on the other side when the amount is below 0 (an exchanged container makes a sale's materials part negative)."""
+    if amount < 0:
+        return [(code, purpose, "credit" if kind == "debit" else "debit", -amount, text_if_negative or text)]
+    return [(code, purpose, kind, amount, text)]
 
 
 async def post_journal(
@@ -586,8 +599,9 @@ async def create_return_transaction(
                ("1100", "Accounts Receivable", "credit", refund, "Accounts Receivable"),
                ("1200", "Inventory", "debit", cost, "Inventory returned to stock"),
                ("1230", "Finished Goods on Hold (QC)", "debit", held, "Returned goods in quarantine"),
-               ("1210", "Raw Materials & Packaging Inventory", "debit", raw.quantize(Decimal("0.01")), "Materials used at sale returned"),
-               ("5000", "Cost of Goods Sold", "credit", cost + held + raw.quantize(Decimal("0.01")), "Cost of Goods Sold reversed")],
+               *_signed("1210", "Raw Materials & Packaging Inventory", "debit", raw.quantize(Decimal("0.01")),
+                        "Materials used at sale returned", "Exchanged containers given back"),
+               *_signed("5000", "Cost of Goods Sold", "credit", cost + held + raw.quantize(Decimal("0.01")), "Cost of Goods Sold reversed")],
     )
     method = getattr(ret, "refund_method", "credit_note")
     if method in {"cash", "bank", "mobile"} and refund > 0:

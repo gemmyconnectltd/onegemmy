@@ -327,3 +327,59 @@ async def test_a_new_container_option_may_take_nothing_when_the_product_already_
     order = await order_service.create_order(db, s.t.id, s.owner.id, sale(s, (full["id"], 1, 1500)), active_branch_id=s.main.id)
     assert float(order.items[0].cost_at_sale) == 200
     assert await stock(db, s.water, s.jerrycan, s.cap, s.seal) == [99, 10, 100, 100]
+
+
+async def exchange_shop(db):
+    """Fly-style: a full bottle costs 19,500 (bottle and water); the customer hands in an empty bottle (19,200) for a full one at 2,500."""
+    s = await shop(db)
+    s.water.cost = 19500
+    s.empty = Product(tenant_id=s.t.id, name="QA Empty bottle 18.9L", sku=f"EMP{uuid.uuid4().hex[:5]}", price=0, cost=19200, stock=5,
+                      item_type="packaging")
+    db.add(s.empty)
+    await db.flush()
+    listing = await sale_options.create_option(db, s.owner, s.water.id, {"name": "Exchange", "kind": "refill", "price": 2500, "materials": [
+        {"material_id": s.cap.id, "quantity": 1}, {"material_id": s.empty.id, "quantity": 1, "comes_back": True}]})
+    s.exchange = next(o for o in listing["items"] if o["name"] == "Exchange")
+    return s
+
+
+async def test_an_exchange_takes_a_full_bottle_and_receives_the_empty_one_so_it_costs_only_the_water(db):
+    s = await exchange_shop(db)
+    assert (s.exchange["cost"], s.exchange["margin"]) == (350, 2150)  # 19,500 + 50 cap − 19,200 empty bottle back
+    assert s.exchange["materials_available"] == 100  # the bottle coming back never limits the sale (caps do)
+    order = await order_service.create_order(db, s.t.id, s.owner.id, sale(s, (s.exchange["id"], 2, 2500)), active_branch_id=s.main.id)
+    assert await stock(db, s.water, s.cap, s.empty) == [98, 98, 7]
+    line = order.items[0]
+    assert (float(line.cost_at_sale), float(line.materials_cost_at_sale)) == (350, -19150)
+    j = await journal(db, s, order_id=order.id, type="sale")
+    assert j["5000:debit"] == Decimal("700.00")
+    assert j["1200:credit"] == Decimal("39000.00")  # two full bottles out
+    assert net(j, "1210") == Decimal("38300.00")  # two empties in (38,400) less two caps (100)
+    assert sum(v for k, v in j.items() if k.endswith(":debit")) == sum(v for k, v in j.items() if k.endswith(":credit"))
+
+
+async def test_voiding_or_returning_an_exchange_gives_the_empty_bottle_back(db):
+    s = await exchange_shop(db)
+    order = await order_service.create_order(db, s.t.id, s.owner.id, sale(s, (s.exchange["id"], 2, 2500)), active_branch_id=s.main.id)
+    line = ReturnItemCreate(order_item_id=order.items[0].id, product_id=s.water.id, product_name=s.water.name, quantity=1, refund_per_unit=2500)
+    ret = await returns.create_return(db, s.t.id, s.owner.id, ReturnCreate(order_id=order.id, return_date=datetime.now(UTC).date(), items=[line]))
+    await returns.update_return(db, s.t.id, ret.id, s.owner.id, ReturnUpdate(status="Approved"), actor=s.owner)
+    assert await stock(db, s.water, s.cap, s.empty) == [99, 99, 6]
+    j = await journal(db, s, type="return")
+    assert (j["1200:debit"], j["1210:credit"], j["5000:credit"]) == (Decimal("19500.00"), Decimal("19150.00"), Decimal("350.00"))
+    second = await order_service.create_order(db, s.t.id, s.owner.id, sale(s, (s.exchange["id"], 1, 2500)), active_branch_id=s.main.id)
+    assert await stock(db, s.water, s.cap, s.empty) == [98, 98, 7]
+    await order_service.void_order(db, s.t.id, second.id, s.owner.id, "QA", "Wrong customer")
+    assert await stock(db, s.water, s.cap, s.empty) == [99, 99, 6]
+    j = await journal(db, s, order_id=second.id)
+    assert (net(j, "1200"), net(j, "1210"), net(j, "5000")) == (0, 0, 0)
+
+
+async def test_only_packaging_can_come_back(db):
+    s = await shop(db)
+    other = Product(tenant_id=s.t.id, name="QA Other water", sku=f"OTH{uuid.uuid4().hex[:5]}", price=0, cost=10, stock=5, item_type="finished_good")
+    db.add(other)
+    await db.flush()
+    with pytest.raises(ValidationError, match="packaging"):
+        await sale_options.create_option(db, s.owner, s.water.id, {"name": "Swap", "kind": "refill", "price": 500,
+                                                                   "materials": [{"material_id": other.id, "quantity": 1, "comes_back": True}]})

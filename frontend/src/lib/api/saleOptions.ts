@@ -9,7 +9,9 @@ const BASE = "/tenants/manufacturing";
 const enc = encodeURIComponent;
 
 export type SaleOptionKind = "refill" | "new_container";
-export interface SaleOptionMaterial { id: string; material_id: string; name: string; sku: string | null; item_type: string | null; quantity: number; unit_cost: number; cost: number; on_hand: number }
+export interface SaleOptionMaterial { id: string; material_id: string; name: string; sku: string | null; item_type: string | null; quantity: number; unit_cost: number; cost: number; on_hand: number;
+  /** Received from the customer (an exchanged empty container): its cost is negative, taken off the option's cost. */
+  comes_back?: boolean }
 export interface SaleOption {
   id: string; product_id: string; name: string; kind: SaleOptionKind; kind_label: string; price: number; sort_order: number; is_active: boolean;
   materials: SaleOptionMaterial[]; materials_cost: number; product_cost: number; cost: number; margin: number; margin_pct: number | null;
@@ -21,7 +23,7 @@ export interface ProductSaleOptions {
   product_id: string; product_name: string; items: SaleOption[]; outcome?: "deleted" | "archived";
   cost: { unit_cost: number; basis: string; estimated: boolean; note: string; recipe_unit_cost: number | null };
 }
-export interface SaleOptionInput { name: string; kind: SaleOptionKind; price: number; is_active?: boolean; materials: { material_id: string; quantity: number }[] }
+export interface SaleOptionInput { name: string; kind: SaleOptionKind; price: number; is_active?: boolean; materials: { material_id: string; quantity: number; comes_back?: boolean }[] }
 export interface TillSaleOption { id: string; name: string; kind: SaleOptionKind; kind_label: string; price: number; cost: number; materials_available: number | null; limiting_material: string | null }
 export interface TillSaleOptions { product_id: string; product_name: string; options: TillSaleOption[] }
 

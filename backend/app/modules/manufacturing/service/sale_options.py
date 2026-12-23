@@ -70,9 +70,11 @@ async def _option(db: AsyncSession, tenant_id: uuid.UUID, option_id: uuid.UUID) 
     return option
 
 
-async def _check_materials(db: AsyncSession, tenant_id: uuid.UUID, product: Product, rows: list[dict]) -> list[tuple[Product, Decimal]]:
+async def _check_materials(db: AsyncSession, tenant_id: uuid.UUID, product: Product, rows: list[dict]) -> list[tuple[Product, Decimal, bool]]:
+    """(material, quantity per unit, comes_back). A material that comes back (the customer's empty container in an exchange) is received
+    into stock at its own cost, so it must be packaging or a raw material."""
     from app.modules.manufacturing.service.batches import is_tracked
-    out: list[tuple[Product, Decimal]] = []
+    out: list[tuple[Product, Decimal, bool]] = []
     seen: set[uuid.UUID] = set()
     for row in rows:
         material_id = row.get("material_id")
@@ -96,7 +98,10 @@ async def _check_materials(db: AsyncSession, tenant_id: uuid.UUID, product: Prod
             raise ValidationError(f"'{material.name}' has variants. Choose a material without variants.")
         if await is_tracked(db, tenant_id, material.id):
             raise ValidationError(f"'{material.name}' is tracked in batches, so it can't be taken at the sale")
-        out.append((material, quantity))
+        comes_back = bool(row.get("comes_back"))
+        if comes_back and (material.item_type or "finished_good") not in ("packaging", "raw_material"):
+            raise ValidationError(f"'{material.name}' comes back from the customer, so it must be a packaging item (for example an empty bottle)")
+        out.append((material, quantity, comes_back))
     return out
 
 
@@ -166,16 +171,18 @@ async def product_cost(db: AsyncSession, tenant_id: uuid.UUID, product: Product)
 
 
 async def materials_unit_costs(db: AsyncSession, tenant_id: uuid.UUID, option_ids) -> dict[uuid.UUID, Decimal]:
-    """Per option: its materials' cost per unit sold, at each material's current (moving-average) cost."""
+    """Per option: its materials' cost per unit sold, at each material's current (moving-average) cost; what comes back (an exchanged
+    empty container) counts against it, so this can be negative."""
     ids = [o for o in option_ids if o]
     if not ids:
         return {}
-    rows = (await db.execute(select(ManufacturingSaleOptionMaterial.option_id, ManufacturingSaleOptionMaterial.quantity, Product.cost)
+    rows = (await db.execute(select(ManufacturingSaleOptionMaterial.option_id, ManufacturingSaleOptionMaterial.quantity, Product.cost,
+                                    ManufacturingSaleOptionMaterial.comes_back)
                              .join(Product, Product.id == ManufacturingSaleOptionMaterial.material_id)
                              .where(ManufacturingSaleOptionMaterial.tenant_id == tenant_id, ManufacturingSaleOptionMaterial.option_id.in_(ids)))).all()
     out = dict.fromkeys(ids, ZERO)
-    for option_id, quantity, cost in rows:
-        out[option_id] = out.get(option_id, ZERO) + _d(quantity) * _d(cost)
+    for option_id, quantity, cost, comes_back in rows:
+        out[option_id] = out.get(option_id, ZERO) + (-1 if comes_back else 1) * _d(quantity) * _d(cost)
     return out
 
 
@@ -195,14 +202,15 @@ async def _describe(db: AsyncSession, tenant_id: uuid.UUID, product: Product, op
             p = materials.get(m.material_id)
             unit = _d(p.cost) if p is not None else ZERO
             qty = _d(m.quantity)
-            materials_cost += unit * qty
+            sign = -1 if m.comes_back else 1
+            materials_cost += sign * unit * qty
             have = (on_hand.get((m.material_id, None), ZERO) if on_hand is not None else _d(p.stock if p is not None else 0))
-            can = int(max(have, ZERO) / qty) if qty > 0 else None
+            can = int(max(have, ZERO) / qty) if qty > 0 and not m.comes_back else None  # what comes back never limits a sale
             if can is not None and (available is None or can < available):
                 available, limiting = can, p.name if p is not None else None
             rows.append({"id": m.id, "material_id": m.material_id, "name": p.name if p is not None else "", "sku": p.sku if p is not None else None,
                          "item_type": p.item_type if p is not None else None, "quantity": float(qty), "unit_cost": float(unit),
-                         "cost": float((unit * qty).quantize(Decimal("0.01"))), "on_hand": float(have)})
+                         "cost": float((sign * unit * qty).quantize(Decimal("0.01"))), "on_hand": float(have), "comes_back": m.comes_back})
         cost = base["unit_cost"] + materials_cost
         price = _d(o.price)
         margin = price - cost
@@ -244,7 +252,7 @@ async def _audit(db: AsyncSession, user, action: str, option: ManufacturingSaleO
 
 def _snapshot(option: ManufacturingSaleOption) -> dict:
     return {"name": option.name, "kind": option.kind, "price": str(option.price), "is_active": option.is_active,
-            "materials": [{"material_id": str(m.material_id), "quantity": str(m.quantity)} for m in option.materials]}
+            "materials": [{"material_id": str(m.material_id), "quantity": str(m.quantity), "comes_back": m.comes_back} for m in option.materials]}
 
 
 async def create_option(db: AsyncSession, user, product_id: uuid.UUID, data: dict) -> dict:
@@ -259,7 +267,7 @@ async def create_option(db: AsyncSession, user, product_id: uuid.UUID, data: dic
         fields["sort_order"] = int((await db.execute(select(func.count(ManufacturingSaleOption.id)).where(
             ManufacturingSaleOption.tenant_id == tenant_id, ManufacturingSaleOption.product_id == product.id))).scalar_one())
     option = ManufacturingSaleOption(id=uuid.uuid4(), tenant_id=tenant_id, product_id=product.id, **fields)
-    option.materials = [ManufacturingSaleOptionMaterial(id=uuid.uuid4(), tenant_id=tenant_id, material_id=m.id, quantity=q) for m, q in materials]
+    option.materials = [ManufacturingSaleOptionMaterial(id=uuid.uuid4(), tenant_id=tenant_id, material_id=m.id, quantity=q, comes_back=back) for m, q, back in materials]
     db.add(option)
     await db.flush()
     await _audit(db, user, "manufacturing.sale_option.create", option, f"Added sale option '{option.name}' to {product.name}",
@@ -285,7 +293,7 @@ async def update_option(db: AsyncSession, user, option_id: uuid.UUID, data: dict
         materials = await _check_materials(db, tenant_id, product, list(data.get("materials") or []))
         option.materials.clear()
         await db.flush()
-        option.materials.extend(ManufacturingSaleOptionMaterial(id=uuid.uuid4(), tenant_id=tenant_id, material_id=m.id, quantity=q) for m, q in materials)
+        option.materials.extend(ManufacturingSaleOptionMaterial(id=uuid.uuid4(), tenant_id=tenant_id, material_id=m.id, quantity=q, comes_back=back) for m, q, back in materials)
     await db.flush()
     await _audit(db, user, "manufacturing.sale_option.update", option, f"Changed sale option '{option.name}' of {product.name}",
                  {"before": before, "after": _snapshot(option)})
@@ -376,7 +384,7 @@ async def lock_materials(db: AsyncSession, tenant_id: uuid.UUID, option_ids) -> 
     ids = [o for o in option_ids if o]
     if not ids:
         return
-    materials = set((await db.execute(select(ManufacturingSaleOptionMaterial.material_id).where(
+    materials = set((await db.execute(select(ManufacturingSaleOptionMaterial.material_id).where(  # taken and received alike
         ManufacturingSaleOptionMaterial.tenant_id == tenant_id, ManufacturingSaleOptionMaterial.option_id.in_(ids)))).scalars().all())
     if materials:
         await ProductRepository(db).lock_stock(tenant_id, materials, set())
@@ -384,22 +392,33 @@ async def lock_materials(db: AsyncSession, tenant_id: uuid.UUID, option_ids) -> 
 
 async def issue(db: AsyncSession, tenant_id: uuid.UUID, item, quantity: float, order, stock, made_at_sale: bool) -> Decimal:
     """Take the option's materials for `quantity` units of this sale line (after the product itself was taken), snapshot them on the line and
-    add their cost to its cost_at_sale. Returns the materials' cost (credited to Raw Materials 1210). The option as it is now applies."""
-    from app.modules.manufacturing.service.at_sale import Need, take
+    add their cost to its cost_at_sale. What comes back (the customer's empty container in an exchange) is received into the same warehouse
+    at its own cost and counts against the cost. Returns the net (credited to Raw Materials 1210 when above 0, debited to it when below).
+    The option as it is now applies."""
+    from app.core.stock_context import set_reason
+    from app.modules.manufacturing.service.at_sale import RETURNED, Need, take
     option = await _option(db, tenant_id, item.sale_option_id)
     qty = _d(quantity)
-    needs = []
+    needs, back = [], []
     for m in option.materials:
         product = await db.get(Product, m.material_id)
         if product is None or product.tenant_id != tenant_id:
             raise ValidationError(f"A material of the sale option '{option.name}' is no longer in this business. Update the option.")
-        needs.append(Need(product, _d(m.quantity)))
+        (back if m.comes_back else needs).append(Need(product, _d(m.quantity)))
     label = f"{item.product_name} ({option.name})"
+    snap = [{"product_id": str(n.product.id), "name": n.product.name, "quantity": str(n.per_unit), "unit_cost": str(_d(n.product.cost))} for n in needs]
     cost = await take(db, needs, qty, item, order, stock, label, reference_type=OPTION_REF) if needs else ZERO
+    for n in back:
+        unit = _d(n.product.cost)
+        set_reason(RETURNED, reference_type=OPTION_REF, reference_id=item.id, reference_number=getattr(order, "order_number", None),
+                   note=f"Received in exchange: {label}", warehouse_id=getattr(stock, "warehouse_id", None))
+        n.product.stock = _d(n.product.stock) + n.per_unit * qty
+        await db.flush()
+        cost -= n.per_unit * qty * unit
+        snap.append({"product_id": str(n.product.id), "name": n.product.name, "quantity": str(n.per_unit), "unit_cost": str(unit), "comes_back": True})
     per_unit = (cost / qty) if qty else ZERO
     item.sale_option_name, item.sale_option_kind = option.name, option.kind
-    item.sale_option_materials = {"made_at_sale": made_at_sale, "price": str(option.price), "returned": "0", "materials": [
-        {"product_id": str(n.product.id), "name": n.product.name, "quantity": str(n.per_unit), "unit_cost": str(_d(n.product.cost))} for n in needs]}
+    item.sale_option_materials = {"made_at_sale": made_at_sale, "price": str(option.price), "returned": "0", "materials": snap}
     item.materials_cost_at_sale = per_unit.quantize(Decimal("0.01"))
     item.cost_at_sale = float(_d(item.cost_at_sale) + per_unit)
     return cost
@@ -416,7 +435,7 @@ async def put_back(db: AsyncSession, tenant_id: uuid.UUID, item, units, note: st
     """Put back the option's materials for `units` of this sale line (a void or correction: all of it; a return: what came back), from the
     line's own snapshot, never more than the line took. The product itself is put back by the caller as for any line."""
     from app.core.stock_context import set_reason
-    from app.modules.manufacturing.service.at_sale import RETURNED
+    from app.modules.manufacturing.service.at_sale import RETURNED, USED
     snap = dict(getattr(item, "sale_option_materials", None) or {})
     if not snap.get("materials"):
         return
@@ -428,8 +447,13 @@ async def put_back(db: AsyncSession, tenant_id: uuid.UUID, item, units, note: st
         product = await db.get(Product, uuid.UUID(m["product_id"]))
         if product is None or product.tenant_id != tenant_id:
             continue
-        set_reason(RETURNED, reference_type=OPTION_REF, reference_id=item.id, reference_number=reference_number, note=note, warehouse_id=warehouse_id)
-        product.stock = _d(product.stock) + _d(m["quantity"]) * units
+        if m.get("comes_back"):  # the exchanged empty container goes back to the customer with the full one
+            set_reason(USED, reference_type=OPTION_REF, reference_id=item.id, reference_number=reference_number,
+                       note=f"{note} (exchanged container given back)", warehouse_id=warehouse_id)
+            product.stock = _d(product.stock) - _d(m["quantity"]) * units
+        else:
+            set_reason(RETURNED, reference_type=OPTION_REF, reference_id=item.id, reference_number=reference_number, note=note, warehouse_id=warehouse_id)
+            product.stock = _d(product.stock) + _d(m["quantity"]) * units
         await db.flush()
     snap["returned"] = str(returned + units)
     item.sale_option_materials = snap  # a new dict, so the change is saved
@@ -437,7 +461,8 @@ async def put_back(db: AsyncSession, tenant_id: uuid.UUID, item, units, note: st
 
 
 def cost_split(item, quantity) -> tuple[Decimal, Decimal]:
-    """(finished goods, raw materials) parts of `quantity` units of a line sold with an option, at the cost recorded when it was sold."""
+    """(finished goods, raw materials) parts of `quantity` units of a line sold with an option, at the cost recorded when it was sold. The
+    materials part is below 0 when an exchanged container came back worth more than what the option took."""
     qty = _d(quantity)
     total = qty * _d(item.cost_at_sale)
     materials = qty * _d(item.materials_cost_at_sale)

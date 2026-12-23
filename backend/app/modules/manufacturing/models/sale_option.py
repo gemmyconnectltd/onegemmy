@@ -33,7 +33,8 @@ class ManufacturingSaleOption(UUIDPKMixin, TenantScopedMixin, TimestampMixin, Ba
 
 
 class ManufacturingSaleOptionMaterial(UUIDPKMixin, TenantScopedMixin, TimestampMixin, Base):
-    """A material (a cap, a seal, a new jerrycan) taken from the sale's warehouse for each unit sold with this option."""
+    """A material (a cap, a seal, a new jerrycan) taken from the sale's warehouse for each unit sold with this option, or, when
+    ``comes_back``, received into it (the customer's empty bottle handed in for a full one in an exchange)."""
 
     __tablename__ = "manufacturing_sale_option_materials"
 
@@ -41,3 +42,4 @@ class ManufacturingSaleOptionMaterial(UUIDPKMixin, TenantScopedMixin, TimestampM
                                                  index=True)
     material_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("inventory_products.id", ondelete="RESTRICT"), nullable=False)
     quantity: Mapped[Decimal] = mapped_column(Numeric(14, 4), nullable=False, default=1)
+    comes_back: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, server_default="false")
