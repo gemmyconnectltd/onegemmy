@@ -317,3 +317,13 @@ async def test_the_till_checkout_with_discounts_on_agrees_with_its_preview(db):
     data = data.model_copy(update={"pricing_channel": "pos", "expected_pricing_hash": pricing_hash(priced), "expected_lines_total": 5500})
     order = await order_service.create_order(db, s.t.id, s.owner.id, data, active_branch_id=s.main.id)
     assert float(order.total) == 5500
+
+
+async def test_a_new_container_option_may_take_nothing_when_the_product_already_includes_its_container(db):
+    """A product stocked as a full bottle (its cost includes the bottle) sells New with no extra material."""
+    s = await shop(db)
+    listing = await sale_options.create_option(db, s.owner, s.water.id, {"name": "Full bottle", "kind": "new_container", "price": 1500, "materials": []})
+    full = next(o for o in listing["items"] if o["name"] == "Full bottle")
+    order = await order_service.create_order(db, s.t.id, s.owner.id, sale(s, (full["id"], 1, 1500)), active_branch_id=s.main.id)
+    assert float(order.items[0].cost_at_sale) == 200
+    assert await stock(db, s.water, s.jerrycan, s.cap, s.seal) == [99, 10, 100, 100]

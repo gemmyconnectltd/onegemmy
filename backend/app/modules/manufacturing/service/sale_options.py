@@ -255,8 +255,6 @@ async def create_option(db: AsyncSession, user, product_id: uuid.UUID, data: dic
     if await _name_taken(db, tenant_id, product.id, fields["name"], None):
         raise ValidationError(f"'{product.name}' already has a sale option named '{fields['name']}'")
     materials = await _check_materials(db, tenant_id, product, list(data.get("materials") or []))
-    if fields["kind"] == "new_container" and not materials:
-        raise ValidationError("A New container option takes the container: add it (and any cap or seal) as a material")
     if "sort_order" not in fields:
         fields["sort_order"] = int((await db.execute(select(func.count(ManufacturingSaleOption.id)).where(
             ManufacturingSaleOption.tenant_id == tenant_id, ManufacturingSaleOption.product_id == product.id))).scalar_one())
@@ -288,8 +286,6 @@ async def update_option(db: AsyncSession, user, option_id: uuid.UUID, data: dict
         option.materials.clear()
         await db.flush()
         option.materials.extend(ManufacturingSaleOptionMaterial(id=uuid.uuid4(), tenant_id=tenant_id, material_id=m.id, quantity=q) for m, q in materials)
-    if option.kind == "new_container" and not option.materials:
-        raise ValidationError("A New container option takes the container: add it (and any cap or seal) as a material")
     await db.flush()
     await _audit(db, user, "manufacturing.sale_option.update", option, f"Changed sale option '{option.name}' of {product.name}",
                  {"before": before, "after": _snapshot(option)})

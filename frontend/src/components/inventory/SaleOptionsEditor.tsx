@@ -70,7 +70,6 @@ export function SaleOptionsEditor({ productId }: { productId: string }) {
     if (!draft.name.trim()) return setProblem("Name the option, for example 20 L Refill.");
     if (draft.price.trim() === "" || !(Number(draft.price) >= 0)) return setProblem("Give the option its selling price.");
     if (draft.materials.some((m) => !m.material_id || !(Number(m.quantity) > 0))) return setProblem("Choose each material and how many go with each unit sold.");
-    if (draft.kind === "new_container" && draft.materials.length === 0) return setProblem("A New container option takes the container: add it (and any cap or seal) as a material.");
     try {
       await save.mutateAsync({ productId, id: editing === "new" ? undefined : editing ?? undefined, data: {
         name: draft.name.trim(), kind: draft.kind, price: Number(draft.price), materials: draft.materials.map((m) => ({ material_id: m.material_id, quantity: Number(m.quantity) })) } });
@@ -170,7 +169,7 @@ export function SaleOptionsEditor({ productId }: { productId: string }) {
           </div>
           <div className="space-y-2">
             <p className="text-sm font-medium">Packaging and consumables taken with each unit</p>
-            {draft.materials.length === 0 && <p className="text-xs text-muted">{draft.kind === "refill" ? "None: only the product. Add a cap or seal if each refill uses one." : "Add the new container, and any cap or seal."}</p>}
+            {draft.materials.length === 0 && <p className="text-xs text-muted">{draft.kind === "refill" ? "None: only the product. Add a cap or seal if each refill uses one." : "None: only the product (use this when the product's stock already includes its container). Otherwise add the new container, and any cap or seal."}</p>}
             {draft.materials.map((m, i) => (
               <MaterialPicker key={i} line={m} index={i} onChange={(l) => setLine(i, l)} onRemove={() => setDraft((d) => ({ ...d, materials: d.materials.filter((_, j) => j !== i) }))} />
             ))}
