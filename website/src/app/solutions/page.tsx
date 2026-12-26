@@ -112,7 +112,7 @@ const modules: {
 
 function BuiltInPage() {
   return (
-    <div className="pesaa-landing marketing-page min-h-screen bg-white text-slate-900">
+    <div className="pesaa-landing marketing-page min-h-screen bg-card text-foreground">
       <Navbar />
       <main>
 
@@ -132,7 +132,7 @@ function BuiltInPage() {
                 <ul className="space-y-3">
                   {m.points.map((p) => (
                     <li key={p} className="flex items-center gap-2.5 text-foreground/80">
-                      <Check size={18} className="text-emerald-500 flex-shrink-0" />
+                      <Check size={18} className="text-primary flex-shrink-0" />
                       {p}
                     </li>
                   ))}

@@ -123,7 +123,7 @@ export function FeatureShowcaseTabs() {
           <ul className="space-y-3">
             {item.points.map((p) => (
               <li key={p} className="flex items-center gap-2.5 text-foreground/80">
-                <Check size={18} className="text-emerald-500 flex-shrink-0" />
+                <Check size={18} className="text-primary flex-shrink-0" />
                 {p}
               </li>
             ))}

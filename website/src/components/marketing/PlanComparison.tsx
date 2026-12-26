@@ -8,7 +8,7 @@ const storage = (mb: number | null) => (mb === null ? "—" : mb >= 1024 ? `${+(
 
 function CellValue({ value }: { value: Cell }) {
   if (typeof value === "string") return <span className="text-sm font-semibold text-foreground">{value}</span>;
-  return value ? <Check size={18} className="mx-auto text-accent" aria-label="Included" /> : <Minus size={16} className="mx-auto text-slate-300" aria-label="Not included" />;
+  return value ? <Check size={18} className="mx-auto text-accent" aria-label="Included" /> : <Minus size={16} className="mx-auto text-muted/50" aria-label="Not included" />;
 }
 
 /** Feature table built from each plan's real entitlements (limits and modules) in the chosen currency. */
@@ -27,12 +27,12 @@ export function PlanComparison({ pricing, currency }: { pricing: PublicPricing; 
   ];
   const modules = [...new Map(plans.flatMap((p) => p.modules).map((m) => [m.key, m.name])).entries()].map(([key, name]) => ({ key, name }));
   return (
-    <div className="overflow-x-auto rounded-xl border border-border bg-white">
+    <div className="overflow-x-auto rounded-xl border border-border bg-card">
       <table className="w-full min-w-[640px] border-collapse text-left">
         <caption className="sr-only">Feature comparison across plans, prices in {regionLabel(currency)}</caption>
         <thead>
-          <tr className="border-b border-border"><th scope="col" className="w-[30%] bg-white p-4 text-xs font-semibold text-muted">Features</th>
-            {plans.map((p) => <th key={p.id} scope="col" className="bg-white p-4 text-center text-sm font-bold text-foreground">{p.name}</th>)}</tr>
+          <tr className="border-b border-border"><th scope="col" className="w-[30%] bg-card p-4 text-xs font-semibold text-muted">Features</th>
+            {plans.map((p) => <th key={p.id} scope="col" className="bg-card p-4 text-center text-sm font-bold text-foreground">{p.name}</th>)}</tr>
         </thead>
         <tbody>
           <tr><th scope="colgroup" colSpan={plans.length + 1} className="bg-surface px-4 py-2.5 text-xs font-bold uppercase tracking-wide text-foreground">Allowances</th></tr>

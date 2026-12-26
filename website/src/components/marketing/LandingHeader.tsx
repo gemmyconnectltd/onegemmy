@@ -5,6 +5,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { ArrowRight, Check, ChevronDown, Globe, Menu, X } from "lucide-react";
 import { BrandLogo } from "@/components/ui/BrandLogo";
+import { ThemeSwitcher, ThemeToggle } from "@/components/ui/ThemeToggle";
 import { MegaMenuContent, MegaMenuSection, ProductMenuFooter } from "./MegaMenu";
 import type { MarketingMenu } from "@/lib/navigation";
 import { useMarketingMenus } from "@/components/cms/SiteContent";
@@ -12,7 +13,7 @@ import { appUrl, siteConfig } from "@/lib/site";
 
 type Disclosure = MarketingMenu;
 function Brand({ onNavigate }: { onNavigate: () => void }) {
-  return <Link href="/" onClick={onNavigate} aria-label={`${siteConfig.name} home`} className="inline-flex shrink-0 items-center rounded-lg"><BrandLogo height={32} priority className="h-7 w-auto sm:h-8" /></Link>;
+  return <Link href="/" onClick={onNavigate} aria-label={`${siteConfig.name} home`} className="inline-flex shrink-0 items-center rounded-lg"><BrandLogo variant="auto" height={32} priority className="h-7 w-auto sm:h-8" /></Link>;
 }
 export function LandingHeader() {
   const menus = useMarketingMenus();
@@ -98,7 +99,7 @@ export function LandingHeader() {
   const activeMenu = menus.find(menu => menu.key === dropdown);
   function closeMobile() { setMobileOpen(false); setExpanded(null); mobileTrigger.current?.focus(); }
 
-  return <header ref={header} className="marketing-header relative z-40 border-b border-border bg-white" onBlur={event => {
+  return <header ref={header} className="marketing-header relative z-40 border-b border-border bg-card" onBlur={event => {
     if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget as Node)) setDropdown(null);
   }}>
     <div className="landing-container flex h-[72px] items-center justify-between gap-2 lg:gap-4">
@@ -110,11 +111,12 @@ export function LandingHeader() {
       </nav>
       <div className="hidden items-center gap-3 lg:flex">
         <span lang="en" aria-label="Website language: English" title="Website language: English" className="inline-flex items-center gap-2 px-2 text-sm font-medium text-muted"><Globe size={16} aria-hidden="true" />English</span>
+        <ThemeToggle />
         <a href={appUrl("/login")} className="landing-secondary text-sm">Sign in</a><a href={appUrl("/register")} className="landing-button text-sm">Get started<ArrowRight size={16} aria-hidden="true" /></a>
       </div>
-      <div className="flex shrink-0 items-center gap-2 lg:hidden"><a href={appUrl("/register")} className="landing-button whitespace-nowrap text-sm">Get started<ArrowRight size={15} aria-hidden="true" className="hidden sm:block" /></a><button ref={mobileTrigger} type="button" aria-label="Open menu" aria-expanded={mobileOpen} aria-controls="mobile-navigation" onClick={() => { setDropdown(null); setMobileOpen(true); }} className="flex h-11 w-11 items-center justify-center rounded-lg border border-border"><Menu size={21} aria-hidden="true" /></button></div>
+      <div className="flex shrink-0 items-center gap-2 lg:hidden"><a href={appUrl("/register")} className="landing-button whitespace-nowrap text-sm">Get started<ArrowRight size={15} aria-hidden="true" className="hidden sm:block" /></a><ThemeToggle className="hidden h-11 w-11 sm:flex" /><button ref={mobileTrigger} type="button" aria-label="Open menu" aria-expanded={mobileOpen} aria-controls="mobile-navigation" onClick={() => { setDropdown(null); setMobileOpen(true); }} className="flex h-11 w-11 items-center justify-center rounded-lg border border-border"><Menu size={21} aria-hidden="true" /></button></div>
     </div>
-    {dropdown && <div className={`absolute top-full hidden lg:block ${dropdown === "resources" ? "" : "inset-x-0"}`} style={dropdown === "resources" ? { left: resourceLeft, width: 360, maxWidth: "calc(100vw - 32px)" } : undefined}><div className={dropdown === "resources" ? "" : "landing-container flex"}><div ref={panel} id={`mega-${dropdown}`} className={`marketing-mega-panel mt-2 w-full overflow-hidden border border-border bg-white ${dropdown === "resources" ? "rounded-lg shadow-lg" : "rounded-2xl shadow-xl"}`} onKeyDown={event => {
+    {dropdown && <div className={`absolute top-full hidden lg:block ${dropdown === "resources" ? "" : "inset-x-0"}`} style={dropdown === "resources" ? { left: resourceLeft, width: 360, maxWidth: "calc(100vw - 32px)" } : undefined}><div className={dropdown === "resources" ? "" : "landing-container flex"}><div ref={panel} id={`mega-${dropdown}`} className={`marketing-mega-panel mt-2 w-full overflow-hidden border border-border bg-card ${dropdown === "resources" ? "rounded-lg shadow-lg" : "rounded-2xl shadow-xl"}`} onKeyDown={event => {
       if (!["ArrowDown", "ArrowUp", "ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
       const links = Array.from(event.currentTarget.querySelectorAll<HTMLAnchorElement>("a"));
       const index = links.indexOf(document.activeElement as HTMLAnchorElement);
@@ -127,10 +129,10 @@ export function LandingHeader() {
     }}>
       {activeMenu && <MegaMenuContent key={activeMenu.key} sections={activeMenu.sections} onNavigate={close} preview={dropdown !== "resources"} />}{dropdown === "product" && <ProductMenuFooter onNavigate={close} />}
     </div></div></div>}
-    <dialog ref={dialog} id="mobile-navigation" aria-label="Main navigation" onCancel={event => { event.preventDefault(); closeMobile(); }} onClick={event => { if (event.target === event.currentTarget) { const bounds = event.currentTarget.getBoundingClientRect(); if (event.clientX < bounds.left || event.clientX > bounds.right) closeMobile(); } }} className="marketing-mobile-drawer m-0 ml-auto h-dvh max-h-dvh w-full max-w-md border-l border-border bg-white p-0 text-foreground">
+    <dialog ref={dialog} id="mobile-navigation" aria-label="Main navigation" onCancel={event => { event.preventDefault(); closeMobile(); }} onClick={event => { if (event.target === event.currentTarget) { const bounds = event.currentTarget.getBoundingClientRect(); if (event.clientX < bounds.left || event.clientX > bounds.right) closeMobile(); } }} className="marketing-mobile-drawer m-0 ml-auto h-dvh max-h-dvh w-full max-w-md border-l border-border bg-card p-0 text-foreground">
       <div className="flex h-full flex-col"><div className="flex shrink-0 items-center justify-between border-b border-border p-5"><Brand onNavigate={closeMobile} /><button ref={closeButton} type="button" aria-label="Close menu" onClick={closeMobile} className="flex h-11 w-11 items-center justify-center rounded-lg border border-border"><X size={21} aria-hidden="true" /></button></div>
-        <nav aria-label="Mobile main navigation" className="min-h-0 flex-1 overflow-y-auto p-4">{menus.map(menu => <div key={menu.key} className="border-b border-border"><button type="button" aria-expanded={expanded === menu.key} aria-controls={`mobile-${menu.key}`} onClick={() => setExpanded(current => current === menu.key ? null : menu.key)} className="flex min-h-14 w-full items-center justify-between rounded-lg px-3 text-left text-base font-semibold hover:bg-primary/5">{menu.label}<ChevronDown size={16} aria-hidden="true" className={`transition-transform ${expanded === menu.key ? "rotate-180" : ""}`} /></button>{expanded === menu.key && <div id={`mobile-${menu.key}`} className="space-y-5 pb-4 pt-3">{menu.sections.map(section => <MegaMenuSection key={section.title} section={section} onNavigate={closeMobile} compact />)}{menu.key === "product" && <ProductMenuFooter onNavigate={closeMobile} />}</div>}</div>)}<Link href="/pricing" onClick={closeMobile} className="flex min-h-14 items-center rounded-lg px-3 font-semibold hover:bg-primary/5">Pricing</Link><Link href="/company" onClick={closeMobile} className="flex min-h-14 items-center rounded-lg px-3 font-semibold hover:bg-primary/5">About</Link><p lang="en" className="flex min-h-11 items-center gap-2 px-3 text-sm text-muted"><Globe size={16} aria-hidden="true" />English<Check size={14} aria-label="Current language" /></p></nav>
-        <div className="flex shrink-0 gap-3 border-t border-border bg-white p-5"><a href={appUrl("/login")} className="landing-secondary flex-1 text-sm">Sign in</a><a href={appUrl("/register")} className="landing-button flex-1 text-sm">Get started<ArrowRight size={16} aria-hidden="true" /></a></div>
+        <nav aria-label="Mobile main navigation" className="min-h-0 flex-1 overflow-y-auto p-4">{menus.map(menu => <div key={menu.key} className="border-b border-border"><button type="button" aria-expanded={expanded === menu.key} aria-controls={`mobile-${menu.key}`} onClick={() => setExpanded(current => current === menu.key ? null : menu.key)} className="flex min-h-14 w-full items-center justify-between rounded-lg px-3 text-left text-base font-semibold hover:bg-primary/5">{menu.label}<ChevronDown size={16} aria-hidden="true" className={`transition-transform ${expanded === menu.key ? "rotate-180" : ""}`} /></button>{expanded === menu.key && <div id={`mobile-${menu.key}`} className="space-y-5 pb-4 pt-3">{menu.sections.map(section => <MegaMenuSection key={section.title} section={section} onNavigate={closeMobile} compact />)}{menu.key === "product" && <ProductMenuFooter onNavigate={closeMobile} />}</div>}</div>)}<Link href="/pricing" onClick={closeMobile} className="flex min-h-14 items-center rounded-lg px-3 font-semibold hover:bg-primary/5">Pricing</Link><Link href="/company" onClick={closeMobile} className="flex min-h-14 items-center rounded-lg px-3 font-semibold hover:bg-primary/5">About</Link><p lang="en" className="flex min-h-11 items-center gap-2 px-3 text-sm text-muted"><Globe size={16} aria-hidden="true" />English<Check size={14} aria-label="Current language" /></p><div className="flex items-center justify-between gap-3 px-3 py-3"><span className="text-sm font-medium text-muted">Appearance</span><ThemeSwitcher /></div></nav>
+        <div className="flex shrink-0 gap-3 border-t border-border bg-card p-5"><a href={appUrl("/login")} className="landing-secondary flex-1 text-sm">Sign in</a><a href={appUrl("/register")} className="landing-button flex-1 text-sm">Get started<ArrowRight size={16} aria-hidden="true" /></a></div>
       </div>
     </dialog>
   </header>;

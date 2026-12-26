@@ -42,7 +42,7 @@ async function BuiltInPage() {
   const pricing = await fetchPricing();
   const hasPlans = !!pricing && pricing.plans.length > 0;
   return (
-    <div className="pesaa-landing marketing-page min-h-screen bg-white text-slate-900">
+    <div className="pesaa-landing marketing-page min-h-screen bg-card text-foreground">
       <Navbar />
       <main>
 
@@ -52,7 +52,7 @@ async function BuiltInPage() {
       <section className="landing-section px-5 sm:px-8">
         <div className="max-w-[1176px] mx-auto">
           {hasPlans ? <PricingPlans pricing={pricing} /> : (
-            <div className="mx-auto max-w-xl rounded-xl border border-border bg-white p-8 text-center">
+            <div className="mx-auto max-w-xl rounded-xl border border-border bg-card p-8 text-center">
               <h2 className="text-lg font-bold text-foreground">Pricing is being updated</h2>
               <p className="mt-2 text-sm text-muted">We couldn&apos;t load our current plans right now. Contact our team and we&apos;ll send you up-to-date pricing.</p>
               <a href="/contact" className="landing-button mt-5 inline-flex">Contact sales</a>

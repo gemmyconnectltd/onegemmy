@@ -5,7 +5,7 @@ import { PageHero } from "@/components/marketing/PageHero";
 
 export default function NotFound() {
   return (
-    <div className="pesaa-landing min-h-screen bg-white text-slate-900">
+    <div className="pesaa-landing min-h-screen bg-card text-foreground">
       <Navbar />
       <main>
         <PageHero eyebrow="Page not found" title="Let’s get you back on track" description="We couldn’t find the page you’re looking for." />

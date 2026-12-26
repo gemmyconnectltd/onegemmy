@@ -14,7 +14,7 @@ const builtInMetadata: Metadata = {
 
 function BuiltInPage() {
   return (
-    <div className="pesaa-landing marketing-page min-h-screen bg-white text-slate-900">
+    <div className="pesaa-landing marketing-page min-h-screen bg-card text-foreground">
       <Navbar />
       <main>
       <PageHero eyebrow="Let’s talk" title="Contact our team" description={`Have questions about ${siteConfig.name}, need help selecting a plan, or want to discuss your business’s requirements? We’re here to help.`} />

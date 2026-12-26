@@ -22,7 +22,7 @@ export async function generateMetadata(): Promise<Metadata> {
 export default async function ResourcesPage() {
   const [posts, page] = await Promise.all([getPostCards(), getCmsPage("/resources")]);
   return (
-    <div className="pesaa-landing marketing-page min-h-screen bg-white text-slate-900">
+    <div className="pesaa-landing marketing-page min-h-screen bg-card text-foreground">
       <Navbar />
       <main>
 

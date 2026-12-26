@@ -39,13 +39,13 @@ export default async function BlogPostPage({ params }: { params: Promise<{ slug:
   const related = (cms ? await getPostCards() : blogPosts).filter((p) => p.slug !== post.slug).slice(0, 2);
 
   return (
-    <div className="pesaa-landing marketing-page min-h-screen bg-white text-slate-900">
+    <div className="pesaa-landing marketing-page min-h-screen bg-card text-foreground">
       <Navbar />
       <main>
 
       <PageHero eyebrow={post.category} title={post.title} description={<span className="inline-flex items-center gap-2"><Clock size={14} />{post.readTime}</span>} />
 
-      <div className="mx-auto max-w-3xl px-5 py-6 sm:px-0"><Link href="/resources" className="inline-flex items-center gap-2 text-sm font-semibold text-emerald-700 hover:underline"><ArrowLeft size={14} />Back to resources</Link></div>
+      <div className="mx-auto max-w-3xl px-5 py-6 sm:px-0"><Link href="/resources" className="inline-flex items-center gap-2 text-sm font-semibold text-primary hover:underline"><ArrowLeft size={14} />Back to resources</Link></div>
 
       {/* Cover image */}
       <section className="px-5 sm:px-8 relative">

@@ -56,14 +56,14 @@ async function BuiltInPage() {
     { icon: ShieldCheck, value: "100%", label: "Of every business's data kept isolated to their own account" },
   ];
   return (
-    <div className="pesaa-landing marketing-page min-h-screen bg-white text-slate-900">
+    <div className="pesaa-landing marketing-page min-h-screen bg-card text-foreground">
       <Navbar />
       <main>
 
       <PageHero eyebrow="Built for growing businesses" title={<>Small and Mid-Sized Businesses Drive the East African Economy</>} description={<>{`${siteConfig.name} is an early-stage company — we don't report figures or partnerships we haven't earned yet. Here's what we're prepared to commit to today.`}</>} image="/marketing/wholesale-owner.webp" imageAlt="Illustrative wholesale merchant managing his business" />
 
       {/* By the numbers — real product facts, not fabricated business claims */}
-      <section className="landing-section px-5 sm:px-8 border-y border-emerald-100 bg-[var(--brand-mint)]">
+      <section className="landing-section px-5 sm:px-8 border-y border-primary/10 bg-[var(--brand-mint)]">
         <div className="max-w-[1176px] mx-auto">
           <p className="text-center text-sm font-semibold text-[var(--primary)] uppercase tracking-wide mb-12">
             By the numbers
@@ -71,13 +71,13 @@ async function BuiltInPage() {
           <div className={`grid ${NUMBERS_GRID_COLS[numbers.length] ?? "grid-cols-2 md:grid-cols-4"} gap-8 text-center`}>
             {numbers.map((item) => (
               <div key={item.label}>
-                <div className="w-11 h-11 rounded-xl bg-emerald-100/70 flex items-center justify-center mx-auto mb-3">
+                <div className="w-11 h-11 rounded-xl bg-primary/10 flex items-center justify-center mx-auto mb-3">
                   <item.icon size={20} className="text-[var(--primary)]" />
                 </div>
-                <div className="text-3xl md:text-4xl font-extrabold text-slate-900 mb-2">
+                <div className="text-3xl md:text-4xl font-extrabold text-foreground mb-2">
                   {item.value}
                 </div>
-                <div className="text-slate-500 text-sm">{item.label}</div>
+                <div className="text-muted text-sm">{item.label}</div>
               </div>
             ))}
           </div>

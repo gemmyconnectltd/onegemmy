@@ -1,6 +1,8 @@
 import type { Metadata, Viewport } from "next";
 import { Comfortaa, Geist, Geist_Mono } from "next/font/google";
+import Script from "next/script";
 import "./globals.css";
+import { THEME_INIT_SCRIPT } from "@/lib/theme-script";
 import { siteConfig } from "@/lib/site";
 import { VisitTracker } from "@/components/marketing/VisitTracker";
 import { SiteContentProvider } from "@/components/cms/SiteContent";
@@ -16,7 +18,7 @@ const comfortaa = Comfortaa({ variable: "--font-comfortaa", subsets: ["latin"], 
 export const viewport: Viewport = {
   width: "device-width",
   initialScale: 1,
-  themeColor: "#16A34A",
+  themeColor: [{ media: "(prefers-color-scheme: light)", color: "#16A34A" }, { media: "(prefers-color-scheme: dark)", color: "#0F172A" }],
 };
 
 export const metadata: Metadata = {
@@ -55,7 +57,11 @@ export default async function RootLayout({ children }: Readonly<{ children: Reac
   const [menus, settings] = await Promise.all([getCmsMenus(), getCmsSettings()]);
   const announcement = settings?.announcement?.enabled && settings.announcement.text ? settings.announcement : null;
   return (
-    <html lang="en" className={`${geistSans.variable} ${geistMono.variable} ${comfortaa.variable} h-full antialiased`}>
+    <html lang="en" className={`${geistSans.variable} ${geistMono.variable} ${comfortaa.variable} h-full antialiased`} suppressHydrationWarning>
+      <head>
+        {/* Light or dark before first paint: the visitor's saved choice, else their device setting. */}
+        <Script id="theme-init" strategy="beforeInteractive">{THEME_INIT_SCRIPT}</Script>
+      </head>
       <body className="min-h-full flex flex-col">
         {announcement && <p role="note" className={`px-4 py-2 text-center text-xs font-semibold ${TONES[announcement.tone ?? "info"]}`}>{announcement.text}{announcement.link && <> <CmsAnchor href={announcement.link.href} className="underline underline-offset-2">{announcement.link.label}</CmsAnchor></>}</p>}
         <SiteContentProvider menus={menus} settings={settings}>{children}</SiteContentProvider><VisitTracker />

@@ -7,7 +7,7 @@ import { CmsSections } from "@/components/cms/CmsSections";
 import { type CmsPage, getCmsSettings, mediaUrl } from "@/lib/cms";
 
 export function CmsPageView({ page, home = false }: { page: CmsPage; home?: boolean }) {
-  return <div className={`pesaa-landing ${home ? "" : "marketing-page "}min-h-screen bg-white text-foreground`}>
+  return <div className={`pesaa-landing ${home ? "" : "marketing-page "}min-h-screen bg-card text-foreground`}>
     {home ? <LandingHeader /> : <Navbar />}
     <main><CmsSections page={page} /></main>
     {home ? <Footer appearance="light" compact /> : <Footer />}
