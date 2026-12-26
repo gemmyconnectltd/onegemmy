@@ -1,4 +1,5 @@
 "use client";
+import { apiErrorMessage } from "@/lib/api/errors";
 
 import { useState } from "react";
 import Link from "next/link";
@@ -41,7 +42,7 @@ function BranchRow({ row, productId, fmt }: { row: ProductBranchStock; productId
   const commit = async (data: { reorder_level?: number; use_product_reorder_level?: boolean }) => {
     setError("");
     try { await save.mutateAsync({ id: productId, branchId: row.branch_id!, data }); setDraft(null); }
-    catch (e) { setError((e as { detail?: string })?.detail ?? (e instanceof Error ? e.message : "Couldn't save the level.")); }
+    catch (e) { setError(apiErrorMessage(e, "Couldn't save the level.")); }
   };
   const submit = () => {
     if (draft === null || Number(draft) === row.reorder_level) return setDraft(null);

@@ -1,4 +1,5 @@
 "use client";
+import { apiErrorMessage } from "@/lib/api/errors";
 
 import { useState } from "react";
 import Link from "next/link";
@@ -49,7 +50,7 @@ export function DiscountsWorkspace() {
   async function run(fn: () => Promise<unknown>, ok = "Saved.") {
     setNotice(null);
     try { await fn(); setNotice({ tone: "ok", text: ok }); }
-    catch (e) { setNotice({ tone: "error", text: (e as { detail?: string })?.detail ?? (e instanceof Error ? e.message : "Couldn't save the change.") }); }
+    catch (e) { setNotice({ tone: "error", text: apiErrorMessage(e, "Couldn't save the change.") }); }
   }
   if (config.isLoading) return <PageLoader variant="page" />;
   if (config.error) return <LoadError title="Could not load discounts" error={config.error} onRetry={() => void config.refetch()} />;
@@ -351,7 +352,7 @@ function PromotionDrawer({ onClose, onDone }: { onClose: () => void; onDone: () 
     const f = new FormData(e.currentTarget);
     const iso = (k: string) => (f.get(k) ? new Date(String(f.get(k))).toISOString() : null);
     try { await save.mutateAsync({ name: f.get("name"), code: f.get("code") || undefined, description: f.get("description") || undefined, starts_at: iso("start"), ends_at: iso("end") }); onDone(); }
-    catch (err) { setError((err as { detail?: string })?.detail ?? (err instanceof Error ? err.message : "Couldn't save the promotion")); }
+    catch (err) { setError(apiErrorMessage(err, "Couldn't save the promotion")); }
   };
   return <Drawer open onClose={onClose} title="New promotion" description="Saved as a draft. Link discount rules to it, then activate it." size="md"
     footer={<form id="promotion-form" onSubmit={submit}><FormFooter submitLabel={"Save draft"} busy={save.isPending} busyLabel="Saving…" onCancel={onClose} disabled={save.isPending} /></form>}>
@@ -378,7 +379,7 @@ function CouponDrawer({ onClose, onDone }: { onClose: () => void; onDone: () => 
       await generate.mutateAsync({ rule_id: f.get("rule"), code: f.get("code") || undefined, count: f.get("code") ? 1 : num("count") ?? 1, prefix: f.get("prefix") || undefined,
         max_redemptions: num("max"), per_customer_limit: num("per_customer"), expires_at: f.get("expires") ? new Date(String(f.get("expires"))).toISOString() : undefined });
       onDone();
-    } catch (err) { setError((err as { detail?: string })?.detail ?? (err instanceof Error ? err.message : "Couldn't create the coupon")); }
+    } catch (err) { setError(apiErrorMessage(err, "Couldn't create the coupon")); }
   };
   const options = rules.data?.items.filter((r) => r.status !== "Archived") ?? [];
   return <Drawer open onClose={onClose} title="New coupon" description="Issue a code (or a batch of codes) for a coupon discount rule." size="md"

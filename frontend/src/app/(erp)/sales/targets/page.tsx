@@ -1,4 +1,5 @@
 "use client";
+import { apiErrorMessage } from "@/lib/api/errors";
 import { fmtMoney } from "@/lib/config";
 import {
   Target, Plus, TrendingUp, CheckCircle2, AlertTriangle, XCircle,
@@ -87,7 +88,7 @@ function QuickUpdateDrawer({
   const save = () => {
     updateTarget.mutate({ id: target.id, data: { achieved_value: Number(value) } }, {
       onSuccess: () => onClose(),
-      onError: (e: Error) => setError((e as { detail?: string })?.detail ?? "Failed to update"),
+      onError: (e: Error) => setError(apiErrorMessage(e, "Failed to update")),
     });
   };
 
@@ -239,7 +240,7 @@ export default function SalesTargetsPage() {
       unit: form.unit,
       assigned_to: form.assigned_to || null,
     };
-    const onError = (err: Error) => setError((err as { detail?: string })?.detail ?? "Failed to save target");
+    const onError = (err: Error) => setError(apiErrorMessage(err, "Failed to save target"));
     const onSuccess = () => { setError(null); closeDrawer(); };
     if (editing) {
       updateTarget.mutate({ id: editing.id, data: payload }, { onSuccess, onError });
@@ -254,7 +255,7 @@ export default function SalesTargetsPage() {
       message: "Delete this target? This cannot be undone.",
       confirmLabel: "Delete",
       danger: true,
-      onConfirm: () => deleteTarget.mutateAsync(id, { onError: (err: Error) => setError((err as { detail?: string })?.detail ?? "Failed to delete target") }),
+      onConfirm: () => deleteTarget.mutateAsync(id, { onError: (err: Error) => setError(apiErrorMessage(err, "Failed to delete target")) }),
     });
   };
 

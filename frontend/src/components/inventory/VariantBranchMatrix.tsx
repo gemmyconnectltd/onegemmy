@@ -1,4 +1,5 @@
 "use client";
+import { apiErrorMessage } from "@/lib/api/errors";
 
 import { useMemo, useState } from "react";
 import { Info } from "lucide-react";
@@ -82,7 +83,7 @@ export function VariantBranchMatrix({ productId, fmt }: { productId: string; fmt
       setEdits({});
       toast(`Saved for ${affected.join(", ")}`);
     } catch (e) {
-      setProblem((e as { detail?: string })?.detail ?? "The changes could not be saved.");
+      setProblem(apiErrorMessage(e, "The changes could not be saved."));
     }
   };
 

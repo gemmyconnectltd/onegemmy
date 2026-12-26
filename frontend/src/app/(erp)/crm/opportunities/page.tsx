@@ -1,4 +1,5 @@
 "use client";
+import { apiErrorMessage } from "@/lib/api/errors";
 
 import { useState, type FormEvent } from "react";
 import { Plus, Search } from "lucide-react";
@@ -20,7 +21,7 @@ import { useDebouncedValue } from "@/lib/useDebouncedValue";
 
 const STAGES = ["Leads", "Qualified", "Proposal", "Negotiation", "Closed Won", "Closed Lost"];
 const EMPTY = { name: "", customer_id: "", value: "0", stage: "Leads", probability: "50", expected_close_date: "", notes: "" };
-const errorText = (error: unknown) => (error as { detail?: string })?.detail ?? "Could not save this opportunity.";
+const errorText = (error: unknown) => apiErrorMessage(error, "Could not save this opportunity.");
 
 export default function OpportunitiesPage() {
   const { hasPermission } = useAuth();

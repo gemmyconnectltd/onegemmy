@@ -1,4 +1,5 @@
 "use client";
+import { apiErrorMessage } from "@/lib/api/errors";
 
 import { useState, useEffect, useMemo, useRef } from "react";
 import { Plus } from "lucide-react";
@@ -80,7 +81,7 @@ function DebtList({ kind }: { kind: DebtKind }) {
   }, []);
   function select(record: DebtRecord) { opener.current = document.activeElement as HTMLElement; setPaying(null); setSelected(record.id); setHistoryPage(1); setNotice(""); }
   function close() { setSelected(null); setAction(null); setPaying(null); opener.current?.focus(); }
-  const fail = (cause: unknown) => setNotice(cause instanceof Error ? cause.message : "That did not work. Try again.");
+  const fail = (cause: unknown) => setNotice(apiErrorMessage(cause, "That did not work. Try again."));
   async function exportRows(format: "xlsx" | "pdf", ids: string[]) {
     setExporting(true);
     try { await debtApi.downloadList(kind, filters, format, ids); } catch (cause) { fail(cause); } finally { setExporting(false); }

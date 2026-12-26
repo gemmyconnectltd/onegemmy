@@ -1,4 +1,5 @@
 "use client";
+import { apiErrorMessage } from "@/lib/api/errors";
 import { useState } from "react";
 import type { ApiOrder } from "@/lib/api";
 import { useChangeSalesperson, useSalesTeam } from "@/lib/api/hooks";
@@ -18,7 +19,7 @@ export function ChangeSalespersonDialog({ order, onClose }: { order: ApiOrder; o
   const save = async () => {
     setError("");
     try { await change.mutateAsync({ id: order.id, salespersonId: person, reason: reason.trim() }); onClose(); }
-    catch (cause) { setError((cause as { detail?: string })?.detail ?? "That didn't work. Please try again."); }
+    catch (cause) { setError(apiErrorMessage(cause, "That didn't work. Please try again.")); }
   };
   return (
     <Drawer open onClose={() => !change.isPending && onClose()} side="center" size="sm" title={`Change salesperson · ${order.order_number}`}>

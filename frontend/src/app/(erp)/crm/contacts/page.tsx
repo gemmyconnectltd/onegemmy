@@ -1,4 +1,5 @@
 "use client";
+import { apiErrorMessage } from "@/lib/api/errors";
 
 import { useState, type FormEvent } from "react";
 import Link from "next/link";
@@ -29,7 +30,7 @@ const EMPTY = {
 };
 
 function messageOf(error: unknown) {
-  return (error as { detail?: string })?.detail ?? "Could not save this contact. Please try again.";
+  return apiErrorMessage(error, "Could not save this contact. Please try again.");
 }
 
 export default function ContactsPage() {

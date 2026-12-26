@@ -1,4 +1,5 @@
 "use client";
+import { apiErrorMessage } from "@/lib/api/errors";
 
 import { Fragment, useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
@@ -142,7 +143,7 @@ export default function BranchPricesPage() {
       setEdits({});
       toast(`Saved for ${affected.join(", ")}`);
     } catch (e) {
-      setProblem((e as { detail?: string })?.detail ?? "The prices could not be saved.");
+      setProblem(apiErrorMessage(e, "The prices could not be saved."));
     }
   };
   const resetRow = async (row: ApiBranchPriceRow) => {
@@ -153,7 +154,7 @@ export default function BranchPricesPage() {
     try {
       const r = (await bulkReset.mutateAsync({ product_ids: [row.id], variant_ids: [], branch_ids: editable, action: "reset", value: null, preview: false })).data;
       toast(r.changes ? `${row.name}: ${r.changes} ${r.changes === 1 ? "price" : "prices"} back to default` : `${row.name} already uses the default everywhere`);
-    } catch (e) { toast((e as { detail?: string })?.detail ?? "Could not reset", "error"); }
+    } catch (e) { toast(apiErrorMessage(e, "Could not reset"), "error"); }
   };
   const toggle = (set: Set<string>, id: string, on: boolean) => { const next = new Set(set); if (on) next.add(id); else next.delete(id); return next; };
   const picked = pickedProducts.size + pickedVariants.size;

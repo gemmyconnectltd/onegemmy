@@ -1,4 +1,5 @@
 "use client";
+import { apiErrorMessage } from "@/lib/api/errors";
 import { formatPackStock, packagingOf } from "@/lib/packaging";
 import { Field, Input, Select } from "@/components/ui/Form";
 import { VatClassifyDrawer } from "@/components/inventory/VatClassifyDrawer";
@@ -326,7 +327,7 @@ function ProductsContent() {
         attached += pictures.total_pictures; extras += pictures.extra_pictures;
         problems.push(...pictures.problems.map((p) => ({ label: p.file, reason: p.reason })));
       } catch (e) {
-        problems.push({ label: "Pictures", reason: (e as { detail?: string })?.detail ?? "The pictures in the sheet could not be attached" });
+        problems.push({ label: "Pictures", reason: apiErrorMessage(e, "The pictures in the sheet could not be attached") });
       }
     }
     for (const [n, pick] of chosen.entries()) {

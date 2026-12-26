@@ -2,6 +2,9 @@
 
 Read AGENTS.md for engineering rules.
 
+## Validation & error handling — Mandatory
+Before building or changing any form, endpoint or save: read `docs/ERROR_HANDLING.md`, reuse its shared pieces (backend `AppError` + envelope; frontend `lib/api/errors.ts`, `useSubmit`, `Field name/error`, `FieldErrors`, `FormErrorSummary`, `toast`/`askConfirm`), meet its Definition of done, and run `node scripts/check-error-handling.mjs`.
+
 ## Pesaa Frontend Design System — Mandatory
 
 Before creating or modifying UI in website/, frontend/ or super-admin/:

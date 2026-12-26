@@ -1,4 +1,5 @@
 "use client";
+import { apiErrorMessage } from "@/lib/api/errors";
 
 import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/Button";
@@ -65,7 +66,7 @@ export function BranchPriceGrid({ productId, onPending, retailOnly, baseInForm }
       setEdits({});
       toast(done.message, "success");
     } catch (cause) {
-      setProblem((cause as { detail?: string })?.detail ?? "The prices weren't saved. Please try again.");
+      setProblem(apiErrorMessage(cause, "The prices weren't saved. Please try again."));
     }
   };
 

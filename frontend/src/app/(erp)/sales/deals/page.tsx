@@ -1,4 +1,5 @@
 "use client";
+import { apiErrorMessage } from "@/lib/api/errors";
 import { TableScroll } from "@/components/ui/TableScroll";
 import { fmtMoney } from "@/lib/config";
 import { Plus, Search, TrendingUp, ShoppingCart, Target, ArrowUpRight, Users, Edit2, Trash2, AlertCircle, Handshake } from "lucide-react";
@@ -114,7 +115,7 @@ export default function SalesPage() {
     e.preventDefault();
     if (!form.name || !form.value) return;
     const payload = { name: form.name, value: Number(form.value), stage: form.stage, probability: Number(form.probability), expected_close_date: form.expected_close_date || null, notes: form.notes || null };
-    const onError = (err: Error) => setError((err as { detail?: string })?.detail ?? "Failed to save deal");
+    const onError = (err: Error) => setError(apiErrorMessage(err, "Failed to save deal"));
     const onSuccess = () => { setError(null); closeDrawer(); };
     if (editing) {
       updateDeal.mutate({ id: editing.id, data: payload }, { onSuccess, onError });
@@ -129,7 +130,7 @@ export default function SalesPage() {
       message: "Delete this deal? This cannot be undone.",
       confirmLabel: "Delete",
       danger: true,
-      onConfirm: () => deleteDeal.mutateAsync(id, { onError: (err: Error) => setError((err as { detail?: string })?.detail ?? "Failed to delete deal") }),
+      onConfirm: () => deleteDeal.mutateAsync(id, { onError: (err: Error) => setError(apiErrorMessage(err, "Failed to delete deal")) }),
     });
   };
 

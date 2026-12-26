@@ -1,0 +1,175 @@
+{
+  "backend/app/integrations/storage/protected.py": {
+    "raw-http-exception": 1
+  },
+  "backend/app/modules/imports/service.py": {
+    "leaks-exception-text": 2
+  },
+  "backend/app/modules/inventory/service/product_image_import.py": {
+    "leaks-exception-text": 1
+  },
+  "backend/app/modules/sales/service/order.py": {
+    "leaks-exception-text": 1
+  },
+  "backend/app/modules/support/routes.py": {
+    "leaks-exception-text": 3
+  },
+  "backend/app/modules/tax/rules.py": {
+    "leaks-exception-text": 1
+  },
+  "backend/app/modules/website/service.py": {
+    "leaks-exception-text": 1
+  },
+  "ecommerce/src/components/shop/AccountView.tsx": {
+    "browser-dialog": 1
+  },
+  "frontend/src/app/(auth)/forgot-password/page.tsx": {
+    "ad-hoc-detail": 1
+  },
+  "frontend/src/app/(auth)/reset-password/page.tsx": {
+    "ad-hoc-detail": 1
+  },
+  "frontend/src/app/(erp)/inventory/counts/page.tsx": {
+    "ad-hoc-detail": 1
+  },
+  "frontend/src/app/(erp)/inventory/products/page.tsx": {
+    "ad-hoc-detail": 1
+  },
+  "frontend/src/app/(erp)/manufacturing/bom/page.tsx": {
+    "ad-hoc-detail": 1
+  },
+  "frontend/src/app/(erp)/settings/security/page.tsx": {
+    "ad-hoc-detail": 1
+  },
+  "frontend/src/app/(pos)/pos/page.tsx": {
+    "ad-hoc-detail": 1
+  },
+  "frontend/src/components/inventory/ImportPicturesDrawer.tsx": {
+    "ad-hoc-detail": 1
+  },
+  "frontend/src/components/inventory/ProductGallery.tsx": {
+    "ad-hoc-detail": 1
+  },
+  "frontend/src/components/inventory/RestockDrawer.tsx": {
+    "ad-hoc-detail": 1
+  },
+  "frontend/src/components/inventory/SaleOptionsEditor.tsx": {
+    "generic-message": 1
+  },
+  "frontend/src/components/manufacturing/ResourceRegisters.tsx": {
+    "ad-hoc-detail": 1
+  },
+  "frontend/src/components/sales/PendingSales.tsx": {
+    "ad-hoc-detail": 1
+  },
+  "frontend/src/components/sales/QuotationEditor.tsx": {
+    "ad-hoc-detail": 1
+  },
+  "frontend/src/components/sales/SaleDocumentDrawer.tsx": {
+    "ad-hoc-detail": 1
+  },
+  "frontend/src/lib/auth.tsx": {
+    "ad-hoc-detail": 2
+  },
+  "mobile/src/app/(inventory)/products/new/page.tsx": {
+    "ad-hoc-detail": 1
+  },
+  "mobile/src/app/(inventory)/purchase/new/page.tsx": {
+    "ad-hoc-detail": 1
+  },
+  "mobile/src/app/(inventory)/restock/page.tsx": {
+    "ad-hoc-detail": 1
+  },
+  "mobile/src/app/(money)/expenses/new/page.tsx": {
+    "ad-hoc-detail": 1
+  },
+  "mobile/src/app/(people)/customers/new/page.tsx": {
+    "ad-hoc-detail": 1
+  },
+  "mobile/src/app/(people)/suppliers/new/page.tsx": {
+    "ad-hoc-detail": 1
+  },
+  "mobile/src/components/mobile/MobilePosProvider.tsx": {
+    "ad-hoc-detail": 1
+  },
+  "mobile/src/lib/auth.tsx": {
+    "ad-hoc-detail": 1
+  },
+  "mobile/src/lib/offlineSync.ts": {
+    "ad-hoc-detail": 1
+  },
+  "super-admin/src/app/(portal)/features/[key]/page.tsx": {
+    "ad-hoc-detail": 1
+  },
+  "super-admin/src/app/(portal)/marketing/automations/[id]/page.tsx": {
+    "browser-dialog": 1
+  },
+  "super-admin/src/app/(portal)/support/email-problems/page.tsx": {
+    "ad-hoc-detail": 1
+  },
+  "super-admin/src/app/(portal)/support/settings/page.tsx": {
+    "ad-hoc-detail": 3
+  },
+  "super-admin/src/app/(portal)/support/team/page.tsx": {
+    "ad-hoc-detail": 2
+  },
+  "super-admin/src/app/(portal)/support/tickets/page.tsx": {
+    "ad-hoc-detail": 2
+  },
+  "super-admin/src/app/(portal)/tax-templates/page.tsx": {
+    "ad-hoc-detail": 1
+  },
+  "super-admin/src/app/(portal)/tenants/[id]/FeatureItemsPanel.tsx": {
+    "ad-hoc-detail": 2
+  },
+  "super-admin/src/app/(portal)/tenants/[id]/RolesManager.tsx": {
+    "ad-hoc-detail": 1
+  },
+  "super-admin/src/app/(portal)/tenants/[id]/TenantOperations.tsx": {
+    "drops-server-message": 1,
+    "ad-hoc-detail": 1
+  },
+  "super-admin/src/app/(portal)/tenants/[id]/TransferOwnership.tsx": {
+    "drops-server-message": 1,
+    "ad-hoc-detail": 1
+  },
+  "super-admin/src/app/(portal)/tenants/[id]/page.tsx": {
+    "ad-hoc-detail": 4
+  },
+  "super-admin/src/app/(portal)/tenants/page.tsx": {
+    "ad-hoc-detail": 1
+  },
+  "super-admin/src/app/(portal)/users/ExportUsersModal.tsx": {
+    "ad-hoc-detail": 1
+  },
+  "super-admin/src/components/admin/AiSettings.tsx": {
+    "ad-hoc-detail": 1
+  },
+  "super-admin/src/components/admin/DataManagementSettings.tsx": {
+    "ad-hoc-detail": 1
+  },
+  "super-admin/src/components/admin/PlatformCurrencySettings.tsx": {
+    "ad-hoc-detail": 1
+  },
+  "super-admin/src/components/currency/ExchangeRatesPanel.tsx": {
+    "ad-hoc-detail": 1
+  },
+  "super-admin/src/components/data-management/common.tsx": {
+    "ad-hoc-detail": 1
+  },
+  "super-admin/src/components/marketing/CampaignWizard.tsx": {
+    "browser-dialog": 1
+  },
+  "super-admin/src/components/product-control/status.ts": {
+    "ad-hoc-detail": 1
+  },
+  "super-admin/src/components/support/ConversationThread.tsx": {
+    "ad-hoc-detail": 2
+  },
+  "super-admin/src/components/support/OutreachDrawer.tsx": {
+    "ad-hoc-detail": 1
+  },
+  "super-admin/src/lib/auth.tsx": {
+    "ad-hoc-detail": 1
+  }
+}

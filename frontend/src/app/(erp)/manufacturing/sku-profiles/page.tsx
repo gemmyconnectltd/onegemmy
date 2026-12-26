@@ -1,4 +1,5 @@
 "use client";
+import { apiErrorMessage } from "@/lib/api/errors";
 import { TableScroll } from "@/components/ui/TableScroll";
 import { useAppConfig } from "@/lib/appConfig";
 import { useState } from "react";
@@ -148,7 +149,7 @@ export default function SkuProfilesPage() {
       notes: form.notes.trim() || null,
       is_active: form.is_active,
     };
-    const done = { onSuccess: () => { setError(null); setShowForm(false); }, onError: (err: Error) => setFormError((err as { detail?: string })?.detail ?? `Failed to save ${T.lower("sku_profile")}`) };
+    const done = { onSuccess: () => { setError(null); setShowForm(false); }, onError: (err: Error) => setFormError(apiErrorMessage(err, `Failed to save ${T.lower("sku_profile")}`)) };
     if (editing) updateProfile.mutate({ id: editing.id, data: payload }, done);
     else createProfile.mutate(payload, done);
   };
@@ -160,7 +161,7 @@ export default function SkuProfilesPage() {
       confirmLabel: "Delete",
       danger: true,
       onConfirm: () => deleteProfile.mutateAsync(profile.id, {
-        onError: (err: Error) => setError((err as { detail?: string })?.detail ?? `Failed to delete ${T.lower("sku_profile")}`),
+        onError: (err: Error) => setError(apiErrorMessage(err, `Failed to delete ${T.lower("sku_profile")}`)),
       }),
     });
   };

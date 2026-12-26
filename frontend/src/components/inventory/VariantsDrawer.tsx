@@ -1,4 +1,5 @@
 "use client";
+import { apiErrorMessage } from "@/lib/api/errors";
 import { Input, Select } from "@/components/ui/Form";
 import { useStockPlaces } from "./RestockDrawer";
 
@@ -147,7 +148,7 @@ export function VariantsDrawer({ open, onClose, productId, productName, variants
     try {
       await restockVariant.mutateAsync({ productId, id: restocking.id, data: { qty: restockQty, mode: restockMode, warehouse_id: uses ? place?.id : undefined } });
     } catch (e) {
-      setRestockError((e as { detail?: string })?.detail ?? "That didn't work. Please try again.");
+      setRestockError(apiErrorMessage(e, "That didn't work. Please try again."));
       return;
     }
     setRestocking(null);

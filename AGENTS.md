@@ -36,6 +36,13 @@ mobile/src/
 - **No secrets** in code, logs, or commits. Never log tokens, passwords, or customer data.
 - **Commit only when asked.** Conventional-commit messages (`feat:`, `fix:`, `chore:`). Never commit the stray root `package-lock.json` (no root `package.json` exists).
 
+## Validation, errors and submissions — Mandatory
+
+Every form, endpoint and save follows `docs/ERROR_HANDLING.md` (read it before building or changing one). In short:
+- Backend: raise `AppError` subclasses (`ValidationError(field_errors=…)`, `ConflictError`, `NotFoundError`, `ForbiddenError`), never `HTTPException` or `str(exc)` to the client. Global handlers turn schema and constraint failures into readable per-field messages, a stable `code` and a `request_id`.
+- Frontend: read errors only through `lib/api/errors.ts` (`apiErrorMessage`, `fieldErrorsOf`, `errorCategory`). Use `useSubmit` (or an equivalent busy guard) so a save runs once and success shows only after confirmation. Use `FormErrorSummary error=` and `Field name=`/`error=` with `FieldErrors`; use `toast`/`askConfirm`, never browser dialogs. Keep the form's values on failure, and never auto-retry a write.
+- Done means the Definition of done in that file is met and `node scripts/check-error-handling.mjs` passes. It is a ratchet: legacy patterns may only go down. Extend the shared pieces; don't add a parallel system.
+
 ## Backend rules
 
 - **Layered architecture**: `routes` (thin, HTTP only) → `service` (business logic) → `repository` (queries via `BaseRepository`), `schemas` (Pydantic), `models` (SQLAlchemy). Never put SQL in routes.
@@ -120,6 +127,7 @@ The same product must serve small shops AND large multi-branch businesses. Desig
 
 - Frontend: `npx tsc --noEmit` and `npx eslint <changed files>`; dev server runs on `http://localhost:3000` — curl changed routes and expect HTTP 200.
 - Backend: `ruff check` and `pytest` (asyncio_mode=auto).
+- Errors: `node scripts/check-error-handling.mjs` and the Definition of done in `docs/ERROR_HANDLING.md` (validation failure, business-rule failure, double submit, failure keeps input).
 
 ## Pesaa Frontend Design System — Mandatory
 

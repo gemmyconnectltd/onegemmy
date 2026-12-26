@@ -1,4 +1,5 @@
 "use client";
+import { apiErrorMessage } from "@/lib/api/errors";
 import { useState } from "react";
 import { Archive, Pencil, Plus, RotateCcw, Trash2 } from "lucide-react";
 import { useConfirmDialog } from "@/components/ui/ConfirmDialog";
@@ -69,12 +70,12 @@ export function PackagingEditor({ productId }: { productId: string }) {
     try {
       await save.mutateAsync({ productId, id: editing === "new" ? undefined : editing ?? undefined, data: body });
       setEditing(null);
-    } catch (e) { setProblem((e as { detail?: string })?.detail ?? (e as Error).message); }
+    } catch (e) { setProblem(apiErrorMessage(e)); }
   };
   const archive = async (p: Package, restore: boolean) => {
     setProblem(null);
     try { await save.mutateAsync({ productId, id: p.id, archive: !restore, restore }); }
-    catch (e) { setProblem((e as { detail?: string })?.detail ?? (e as Error).message); }
+    catch (e) { setProblem(apiErrorMessage(e)); }
   };
 
   const remove = (p: Package) => confirm({
@@ -88,7 +89,7 @@ export function PackagingEditor({ productId }: { productId: string }) {
       try {
         const done = await save.mutateAsync({ productId, id: p.id, remove: true }) as { outcome?: string };
         toast(done?.outcome === "archived" ? `${p.name} archived: it is used on past records` : `${p.name} deleted`, "success");
-      } catch (e) { setProblem((e as { detail?: string })?.detail ?? (e as Error).message); }
+      } catch (e) { setProblem(apiErrorMessage(e)); }
     },
   });
 

@@ -52,9 +52,12 @@ GROUPS: tuple[Group, ...] = (
     Group("expense_categories", "Expense categories", "master", ("accounting_expense_categories",)),
     Group("chart_of_accounts", "Chart of accounts", "master", ("accounting_accounts",), "Accounting cannot post without accounts: the business must set them up again if they are deleted."),
     Group("warehouses", "Warehouses", "master", ("inventory_warehouses",)),
+    Group("shop_customers", "Online shop customer accounts (sign-ins, saved addresses, login codes)", "master",
+          ("shop_customer_accounts", "shop_customer_addresses", "shop_login_codes")),
     Group("sales", "Sales & POS (orders, lines, payments, returns, quotations, deliveries, containers)", "transactional",
           ("sales_orders", "sales_order_items", "sales_order_payments", "sales_returns", "sales_return_items", "sales_quotations", "sales_quotation_items",
-           "sales_deliveries", "sales_delivery_lines", "sales_container_ledger", "sales_targets", "discount_applied", "discount_coupon_redemptions")),
+           "sales_deliveries", "sales_delivery_lines", "sales_container_ledger", "sales_targets", "discount_applied", "discount_coupon_redemptions",
+           "shop_orders")),  # an online order is its sales order's online details (cascades with it)
     Group("purchases", "Purchases", "transactional",
           ("purchase_orders", "purchase_items", "purchase_returns", "purchase_requisitions", "procurement_goods_receipts", "procurement_goods_receipt_lines",
            "procurement_supplier_bills", "procurement_supplier_payments", "procurement_purchase_attachments")),
@@ -94,7 +97,7 @@ ALWAYS_KEPT_TABLES = frozenset({
     # branches and the business itself
     "branches", "tenants", "business_code_registry", "tenant_slug_aliases", "tenant_feature_restrictions", "tenant_deletion_requests", "tenant_exports",
     # settings, subscription & billing history
-    "accounting_preferences", "accounting_tax_configs", "accounting_journal_sequences", "cash_policies", "exchange_rates", "notification_settings",
+    "accounting_preferences", "accounting_tax_configs", "shop_settings", "accounting_journal_sequences", "cash_policies", "exchange_rates", "notification_settings",
     "notification_rules", "tax_profiles", "tax_registrations", "tax_codes", "tax_rule_versions", "tax_account_mappings", "billing_subscriptions",
     "billing_invoices", "billing_payments", "billing_quotes", "billing_refunds", "billing_notices", "feature_tenant_overrides", "feature_cohort",
     "feature_activity",

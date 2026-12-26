@@ -1,4 +1,5 @@
 "use client";
+import { apiErrorMessage } from "@/lib/api/errors";
 
 import { useMemo, useState } from "react";
 import { Check, Plus, Search, UserRound, X } from "lucide-react";
@@ -34,7 +35,7 @@ export function DebtCustomer({ customers, customerId, customerName, owes, money,
     try {
       const res = await create.mutateAsync({ name: q.trim(), phone: phone.trim() || null, customer_type: "individual", source: "pos", is_active: true });
       pick(res.data);
-    } catch (e) { setError((e as { detail?: string })?.detail ?? "The customer couldn't be saved. Try again."); }
+    } catch (e) { setError(apiErrorMessage(e, "The customer couldn't be saved. Try again.")); }
   };
 
   if (customerId) {

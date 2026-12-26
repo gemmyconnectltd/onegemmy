@@ -1,4 +1,5 @@
 "use client";
+import { apiErrorMessage } from "@/lib/api/errors";
 import { SelfApprovedBadge } from "@/components/manufacturing/BatchStatusBadge";
 import { StatCard } from "@/components/ui/StatCard";
 import { TableScroll } from "@/components/ui/TableScroll";
@@ -60,7 +61,7 @@ export default function SalesReturnsPage() {
   const orders = ordersQ.data?.items ?? [];
 
   const loadError = returnsQ.error ?? customersQ.error ?? ordersQ.error;
-  const loadErrorMessage = loadError ? (loadError as { detail?: string })?.detail ?? "Failed to load returns" : null;
+  const loadErrorMessage = loadError ? apiErrorMessage(loadError, "Failed to load returns") : null;
   if (loadErrorMessage !== shownLoadError) {
     setShownLoadError(loadErrorMessage);
     if (loadErrorMessage !== null) setError(loadErrorMessage);
@@ -129,7 +130,7 @@ export default function SalesReturnsPage() {
       return_date: form.return_date,
       items: picked.map(({ item, unit }) => ({ order_item_id: item.id, product_id: item.product_id, product_name: item.product_name, quantity: Number(lines[item.id]), refund_per_unit: Math.round(unit * 100) / 100 })),
     };
-    const onError = (err: Error) => setError((err as { detail?: string })?.detail ?? "Failed to save return");
+    const onError = (err: Error) => setError(apiErrorMessage(err, "Failed to save return"));
     const onSuccess = () => { setError(null); closeDrawer(); };
     if (editing) {
       updateReturn.mutate({ id: editing.id, data: { order_id: payload.order_id, customer_id: payload.customer_id, reason: payload.reason, status: payload.status, refund_method: payload.refund_method, return_date: payload.return_date } }, { onSuccess, onError });
@@ -144,7 +145,7 @@ export default function SalesReturnsPage() {
       message: "Delete this return? This cannot be undone.",
       confirmLabel: "Delete",
       danger: true,
-      onConfirm: () => deleteReturn.mutateAsync(id, { onError: (err: Error) => setError((err as { detail?: string })?.detail ?? "Failed to delete return") }),
+      onConfirm: () => deleteReturn.mutateAsync(id, { onError: (err: Error) => setError(apiErrorMessage(err, "Failed to delete return")) }),
     });
   };
 

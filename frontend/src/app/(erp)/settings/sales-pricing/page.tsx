@@ -1,4 +1,5 @@
 "use client";
+import { apiErrorMessage } from "@/lib/api/errors";
 
 import Link from "next/link";
 import { useState } from "react";
@@ -33,7 +34,7 @@ export default function SalesPricingSettingsPage() {
         await change.mutateAsync(next);
         setMessage({ kind: "ok", text: next ? "Branch prices are on. Set them in Inventory → Branch prices." : "Branch prices are off. Saved values are kept." });
       } catch (e) {
-        setMessage({ kind: "error", text: (e as { detail?: string })?.detail ?? "Branch prices could not be changed. Try again." });
+        setMessage({ kind: "error", text: apiErrorMessage(e, "Branch prices could not be changed. Try again.") });
       }
     },
   });

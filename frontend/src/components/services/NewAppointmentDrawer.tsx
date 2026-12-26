@@ -1,4 +1,5 @@
 "use client";
+import { apiErrorMessage } from "@/lib/api/errors";
 
 import { useMemo, useState } from "react";
 import { Sparkles, User } from "lucide-react";
@@ -77,7 +78,7 @@ export function NewAppointmentDrawer({ open, onClose, defaultDate, color }: { op
       reset();
       onClose();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not book this appointment.");
+      setError(apiErrorMessage(err, "Could not book this appointment."));
     }
   }
 

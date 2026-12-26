@@ -1,4 +1,5 @@
 "use client";
+import { apiErrorMessage } from "@/lib/api/errors";
 
 import { useState } from "react";
 import { PackagePlus, SlidersHorizontal, XCircle } from "lucide-react";
@@ -33,7 +34,7 @@ export async function applyStockChange(run: (data: { qty: number; mode: string; 
       await run({ qty: c.qty, mode: "adjust", reason: v.reason, notes: v.notes, warehouse_id: c.warehouseId });
       saved += 1;
     } catch (err) {
-      const detail = (err as { detail?: string })?.detail ?? "it was refused";
+      const detail = apiErrorMessage(err, "it was refused");
       throw { detail: `${saved} of ${v.counts.length} saved. ${c.label}: ${detail}` };
     }
   }

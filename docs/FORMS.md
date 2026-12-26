@@ -9,7 +9,8 @@ Use the shared kit. Do not hand-style inputs. The pieces, all in `frontend/src/c
 | Money | `MoneyField` (typed as plain digits, currency decimals, string value, no floating point). Helpers in `lib/moneyInput.ts` |
 | Files | `FileDropzone`: click or drag, type/size checks, list with Remove, existing files in edit mode |
 | Pick a record from many | `SearchSelect` (async, keyboard, loading and empty states, positioned from the field so a table can't clip it) |
-| Errors | `FormErrorSummary` at the top (takes focus), plus per-field messages. Never clear the form on failure |
+| Errors | `FormErrorSummary error={e}` at the top (takes focus, items jump to fields), `Field name="…"` / `error=` under each field, `FieldErrors` for the server's per-field messages. Never clear the form on failure. Standard: `docs/ERROR_HANDLING.md` |
+| Submitting | `useSubmit` (`lib/useSubmit.ts`): one submission at a time, success only after the server confirms |
 | Buttons | `FormActions` (Cancel left of the primary, progress, double-submit blocked, `sticky` for long forms) |
 | Reason before a consequential action | `ReasonDialog` |
 | Confirm | `ConfirmDialog` / `useConfirmDialog` |

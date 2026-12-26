@@ -1,4 +1,5 @@
 "use client";
+import { apiErrorMessage } from "@/lib/api/errors";
 import { useState } from "react";
 import { Archive, ClipboardCheck, Plus, RotateCcw, Wallet } from "lucide-react";
 import { StatCard } from "@/components/ui/StatCard";
@@ -19,7 +20,7 @@ const KIND_LABEL: Record<string, string> = {
   deposit_received: "Deposit received", deposit_refunded: "Deposit refund",
 };
 const EMPTY_ENTRY = { kind: "empty_returned", customer_id: "", asset_type: "", quantity: "", amount: "", reason: "", payment_method: "cash" };
-const detail = (err: unknown, fallback: string) => (err as { detail?: string })?.detail ?? fallback;
+const detail = (err: unknown, fallback: string) => apiErrorMessage(err, fallback);
 const th = "px-4 py-3 text-[11px] font-semibold text-muted uppercase tracking-wide";
 
 export default function ContainersPage() {

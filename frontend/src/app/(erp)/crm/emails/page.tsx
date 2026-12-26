@@ -1,4 +1,5 @@
 "use client";
+import { apiErrorMessage } from "@/lib/api/errors";
 
 import { useState, type FormEvent } from "react";
 import { Mail, Plus, Search } from "lucide-react";
@@ -17,7 +18,7 @@ import { useDebouncedValue } from "@/lib/useDebouncedValue";
 
 const EMPTY = { recipient: "", subject: "", body: "", status: "Draft", sent_at: "", campaign_id: "" };
 const STATUSES = ["Draft", "Sent", "Opened", "Bounced", "Failed"];
-const errorText = (error: unknown) => (error as { detail?: string })?.detail ?? "Could not save this email record.";
+const errorText = (error: unknown) => apiErrorMessage(error, "Could not save this email record.");
 const dateTime = (value: string | null) => value ? new Date(value).toLocaleString() : "—";
 
 export default function EmailsPage() {

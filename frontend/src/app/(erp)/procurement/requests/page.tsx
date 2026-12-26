@@ -1,4 +1,5 @@
 "use client";
+import { apiErrorMessage } from "@/lib/api/errors";
 import { TableScroll } from "@/components/ui/TableScroll";
 
 import { useState } from "react";
@@ -94,7 +95,7 @@ export default function PurchaseRequestsPage() {
       });
       setShowModal(false);
     } catch (e: unknown) {
-      setFormError((e as { detail?: string })?.detail ?? "Failed to submit request");
+      setFormError(apiErrorMessage(e, "Failed to submit request"));
     }
   };
 

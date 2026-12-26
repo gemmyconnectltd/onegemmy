@@ -375,7 +375,7 @@ export default function SalesOrdersPage() {
   const statsLoading = summaryQ.isLoading;
 
   const loadError = ordersQ.error ?? customersQ.error ?? productsQ.error;
-  const loadErrorMessage = loadError ? (loadError as { detail?: string })?.detail ?? "Failed to load sales" : null;
+  const loadErrorMessage = loadError ? apiErrorMessage(loadError, "Failed to load sales") : null;
   if (loadErrorMessage !== shownLoadError) {
     setShownLoadError(loadErrorMessage);
     if (loadErrorMessage !== null) setError(loadErrorMessage);
@@ -487,7 +487,7 @@ export default function SalesOrdersPage() {
         line_total: (Number(i.unit_price) * Number(i.quantity)) - Number(i.discount),
       })),
     };
-    const onError = (err: Error) => setError((err as { detail?: string })?.detail ?? "Failed to save sale");
+    const onError = (err: Error) => setError(apiErrorMessage(err, "Failed to save sale"));
     const onSuccess = () => { setError(null); closeDrawer(); };
     if (editing) {
       // A posted sale is not repriced or reopened (the ledger is built on it): only its notes, and, for an owner, its date, can change.

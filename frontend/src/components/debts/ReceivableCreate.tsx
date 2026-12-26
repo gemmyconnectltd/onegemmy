@@ -1,4 +1,5 @@
 "use client";
+import { apiErrorMessage } from "@/lib/api/errors";
 
 import { useRef, useState } from "react";
 import { Plus, Trash2 } from "lucide-react";
@@ -53,7 +54,7 @@ export function ReceivableCreate({ onClose, onCreated }: { onClose: () => void; 
     try {
       const response = await create.mutateAsync({ customer_id: customer.id, branch_id: activeBranchId ?? user?.branchId ?? undefined, status: "Completed", client_order_id: key.current, amount_paid: Number(paid), payment_method: method, due_date: due, notes: notes || undefined, items: lines.map(line => ({ product_id: line.product.id, variant_id: line.variant || undefined, product_name: line.product.name, sku: line.product.variants?.find(variant => variant.id === line.variant)?.sku ?? line.product.sku, unit_price: Number(line.price), quantity: Number(line.quantity), discount: 0, variant_attributes: line.product.variants?.find(variant => variant.id === line.variant)?.attributes, serial_ids: line.serials })) });
       onCreated(response.data.status === "Completed" ? response.data.id : null);
-    } catch (cause) { setError(cause instanceof Error ? cause.message : "Could not record the receivable. Try again."); }
+    } catch (cause) { setError(apiErrorMessage(cause, "Could not record the receivable. Try again.")); }
     finally { busy.current = false; }
   }
   return <DebtDrawer open onClose={() => { if (!busy.current) onClose(); }} title="Record Receivable" size="lg"><div className="space-y-5 p-5">{canSale && canManual && <div role="tablist" aria-label="Receivable type" className="flex rounded-lg border border-border p-1 text-xs font-semibold">{(["sale", "manual"] as const).map(value => <button key={value} type="button" role="tab" aria-selected={mode === value} onClick={() => setMode(value)} className={`flex-1 rounded-md px-3 py-2 ${mode === value ? "bg-accent text-white" : "text-muted hover:text-foreground"}`}>{value === "sale" ? "Credit sale" : "Opening balance"}</button>)}</div>}{mode === "manual" ? <ManualDebtForm kind="receivable" onCancel={onClose} onCreated={id => onCreated(id, true)} /> : <form onSubmit={submit} className="space-y-5">

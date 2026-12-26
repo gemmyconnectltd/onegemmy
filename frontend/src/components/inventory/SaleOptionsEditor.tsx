@@ -1,4 +1,5 @@
 "use client";
+import { apiErrorMessage } from "@/lib/api/errors";
 import { useState } from "react";
 import { Archive, Pencil, Plus, RotateCcw, Trash2, X } from "lucide-react";
 import { useConfirmDialog } from "@/components/ui/ConfirmDialog";
@@ -18,7 +19,7 @@ import { type SaleOption, type SaleOptionKind, useProductSaleOptions, useSaleOpt
 type Line = { material_id: string; name: string; quantity: string };
 type Draft = { name: string; kind: SaleOptionKind; price: string; materials: Line[] };
 const EMPTY: Draft = { name: "", kind: "refill", price: "", materials: [] };
-const errorText = (e: unknown) => (e as { detail?: string })?.detail ?? (e as Error)?.message ?? "Something went wrong";
+const errorText = (e: unknown) => apiErrorMessage(e, "Something went wrong");
 
 /** One material line: a searchable stock item and how many go with each unit sold (taken from the sale's stock). */
 function MaterialPicker({ line, index, onChange, onRemove }: { line: Line; index: number; onChange: (l: Line) => void; onRemove: () => void }) {

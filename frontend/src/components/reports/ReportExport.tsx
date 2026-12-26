@@ -1,4 +1,5 @@
 "use client";
+import { apiErrorMessage } from "@/lib/api/errors";
 
 import { useEffect, useRef, useState } from "react";
 import { ChevronDown, Download, FileSpreadsheet, FileText, Loader2, Sheet } from "lucide-react";
@@ -40,7 +41,7 @@ export function ReportExport({ tab, scope, dimension, onExport }: { tab?: Report
     setBusy(format);
     setProblem(null);
     try { await (onExport ? onExport(format) : reportsApi.exportTab(tab!, scope ?? {}, format, dimension)); }
-    catch (e: unknown) { setProblem((e as { detail?: string })?.detail ?? (e as Error)?.message ?? "The export could not be created. Try again."); }
+    catch (e: unknown) { setProblem(apiErrorMessage(e, "The export could not be created. Try again.")); }
     finally { setBusy(null); }
   };
 

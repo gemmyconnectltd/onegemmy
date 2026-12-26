@@ -1,13 +1,23 @@
 from pathlib import Path
 
 from fastapi import FastAPI
+from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
+from sqlalchemy.exc import IntegrityError
+from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.middleware.errors import ServerErrorMiddleware
 
 from app.api_router import api_router
 from app.core.config import settings
-from app.core.exceptions import AppError, app_error_handler, unhandled_exception_handler
+from app.core.exceptions import (
+    AppError,
+    app_error_handler,
+    http_exception_handler,
+    integrity_error_handler,
+    request_validation_handler,
+    unhandled_exception_handler,
+)
 from app.core.logging import get_logger, setup_logging
 from app.core.middleware import RequestLoggingMiddleware
 
@@ -47,6 +57,9 @@ def create_app() -> FastAPI:
     )
 
     app.add_exception_handler(AppError, app_error_handler)
+    app.add_exception_handler(RequestValidationError, request_validation_handler)
+    app.add_exception_handler(IntegrityError, integrity_error_handler)
+    app.add_exception_handler(StarletteHTTPException, http_exception_handler)
     app.add_exception_handler(Exception, unhandled_exception_handler)
 
     UPLOADS_DIR.mkdir(parents=True, exist_ok=True)

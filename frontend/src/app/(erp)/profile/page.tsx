@@ -1,4 +1,5 @@
 "use client";
+import { apiErrorMessage } from "@/lib/api/errors";
 
 import { useState } from "react";
 import Link from "next/link";
@@ -61,7 +62,7 @@ export default function MyProfilePage() {
       });
       setEditing(false);
     } catch (err) {
-      setError((err as { detail?: string })?.detail ?? "Could not save your changes");
+      setError(apiErrorMessage(err, "Could not save your changes"));
     }
   };
 

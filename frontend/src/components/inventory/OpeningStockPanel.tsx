@@ -1,4 +1,5 @@
 "use client";
+import { apiErrorMessage } from "@/lib/api/errors";
 
 import { useState } from "react";
 import { Plus, Trash2 } from "lucide-react";
@@ -28,7 +29,7 @@ export function OpeningStockPanel({ productId }: { productId: string }) {
       setRows([{ branch: "", unit: "", qty: "" }]);
       toast("Opening stock added", "success");
     } catch (cause) {
-      setProblem((cause as { detail?: string })?.detail ?? "The opening stock wasn't added. Please try again.");
+      setProblem(apiErrorMessage(cause, "The opening stock wasn't added. Please try again."));
     }
   };
 

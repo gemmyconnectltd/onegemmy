@@ -1,4 +1,5 @@
 "use client";
+import { apiErrorMessage } from "@/lib/api/errors";
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
@@ -11,7 +12,7 @@ import type { ApiBranch } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { deactivationNotes, type BranchForm as Values } from "@/lib/branchView";
 
-const detail = (e: unknown, fallback: string) => (e as { detail?: string })?.detail ?? fallback;
+const detail = (e: unknown, fallback: string) => apiErrorMessage(e, fallback);
 
 export function BranchSettingsTab({ branch, staff }: { branch: ApiBranch; staff: number }) {
   const router = useRouter();

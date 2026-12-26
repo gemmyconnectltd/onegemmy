@@ -1,4 +1,5 @@
 "use client";
+import { apiErrorMessage } from "@/lib/api/errors";
 import { useState } from "react";
 import Link from "next/link";
 import { Check, Download, Pencil, Send, Share2, ShoppingCart, X } from "lucide-react";
@@ -20,7 +21,7 @@ export const QUOTATION_STYLE: Record<QuotationStatus, string> = {
 };
 export const QuotationBadge = ({ status }: { status: QuotationStatus }) => <span className={`inline-flex rounded-full px-2 py-0.5 text-[11px] font-semibold ${QUOTATION_STYLE[status]}`}>{status}</span>;
 
-const fail = (cause: unknown) => (cause as { detail?: string })?.detail ?? (cause as Error)?.message ?? "That didn't work. Please try again.";
+const fail = (cause: unknown) => apiErrorMessage(cause, "That didn't work. Please try again.");
 
 export function QuotationDetails({ id, onClose, onEdit }: { id: string; onClose: () => void; onEdit?: (q: ApiQuotation) => void }) {
   const { currencySymbol } = useAppConfig();

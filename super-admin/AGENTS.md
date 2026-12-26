@@ -26,3 +26,7 @@ Before editing UI, read `../docs/DESIGN_SYSTEM.md` and the root `../AGENTS.md`. 
 - Section forms are built from the API's JSON schemas (`/admin/website/section-types`, `SchemaForm`). Add a section type in the backend schema and the website renderer (`website/src/components/cms/CmsSections.tsx`); the editor picks it up. No HTML: rich text is blocks with `**bold**`, `*italic*` and `[label](link)`.
 - Publishing keeps every version; restoring publishes an old version again as a new one. Built-in (system) pages keep their address and can't be unpublished or archived; until published here, the website shows their built-in version.
 - Forms and pickers open as large centred windows (`Drawer side="center"`). Previews (a new tab, or the live preview beside the editor) load `NEXT_PUBLIC_WEBSITE_URL/preview?token=…`, so the website must allow being framed by Super Admin.
+
+## Validation & error handling
+
+Follow `../docs/ERROR_HANDLING.md` for every form, save and error message (shared adapter, field errors, error summary, toasts, one submission at a time). Run `node ../scripts/check-error-handling.mjs`.

@@ -6,6 +6,7 @@ import Link from "next/link";
 import { AlertCircle, FileText, UploadCloud, X } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 import { Field, Input } from "@/components/ui/Form";
+import { apiErrorMessage, fieldErrorsOf } from "@/lib/api/errors";
 import { currencyDecimals } from "@/lib/money";
 import { groupThousands, padAmount, sanitizeAmount } from "@/lib/moneyInput";
 
@@ -31,17 +32,39 @@ export function FormRow({ children, className = "" }: { children: ReactNode; cla
   return <div className={`min-w-0 @md:col-span-full ${className}`}>{children}</div>;
 }
 
-/** What went wrong, in one place at the top of the form. Takes focus when it appears so keyboard and screen-reader users land on it. */
-export function FormErrorSummary({ errors, title = "Please fix the following" }: { errors: string[] | string | null | undefined; title?: string }) {
-  const list = (Array.isArray(errors) ? errors : errors ? [errors] : []).filter(Boolean);
+/** What went wrong, in one place at the top of the form. Takes focus when it appears so keyboard and screen-reader users land on it.
+ *  Pass `error` (anything a request threw) to list the server's per-field messages: each one moves to its field when clicked.
+ *  Fields are found by `Field name=` (data-field), the control's `name`, or its id. See docs/ERROR_HANDLING.md. */
+export function FormErrorSummary({ errors, error, title }: { errors?: string[] | string | null | undefined; error?: unknown; title?: string }) {
+  const items: { message: string; field?: string }[] = [];
+  for (const text of (Array.isArray(errors) ? errors : errors ? [errors] : []).filter(Boolean)) items.push({ message: text });
+  if (error) {
+    const fields = fieldErrorsOf(error);
+    const entries = Object.entries(fields).filter(([key]) => key !== "__all__");
+    if (entries.length) for (const [field, message] of entries) items.push({ field, message });
+    else items.push({ message: apiErrorMessage(error) });
+    if (fields.__all__) items.unshift({ message: fields.__all__ });
+  }
   const ref = useRef<HTMLDivElement>(null);
-  const key = list.join("|");
+  const key = items.map((i) => i.message).join("|");
   useEffect(() => { if (key) ref.current?.focus({ preventScroll: false }); }, [key]);
-  if (!list.length) return null;
+  if (!items.length) return null;
+  const jump = (field?: string) => {
+    if (!field) return;
+    const scope = ref.current?.closest("form, [role='dialog']") ?? document;
+    const esc = CSS.escape(field);
+    const target = scope.querySelector<HTMLElement>(`[data-field="${esc}"], [name="${esc}"], #${esc}`);
+    if (!target) return;
+    target.scrollIntoView({ block: "center", behavior: "smooth" });
+    target.focus({ preventScroll: true });
+  };
+  const heading = title ?? (items.length > 1 ? `Please fix ${items.length} problems before saving` : items[0].message);
   return (
     <div ref={ref} role="alert" tabIndex={-1} className="rounded-lg border border-red-500/30 bg-red-500/5 px-3 py-2.5 text-sm outline-none">
-      <p className="flex items-center gap-1.5 font-semibold text-red-700 dark:text-red-400"><AlertCircle size={15} aria-hidden />{list.length > 1 ? title : list[0]}</p>
-      {list.length > 1 && <ul className="mt-1 list-disc space-y-0.5 pl-6 text-xs text-red-700 dark:text-red-400">{list.map((item) => <li key={item}>{item}</li>)}</ul>}
+      <p className="flex items-center gap-1.5 font-semibold text-red-700 dark:text-red-400"><AlertCircle size={15} aria-hidden />{heading}</p>
+      {(items.length > 1 || title) && <ul className="mt-1 list-disc space-y-0.5 pl-6 text-xs text-red-700 dark:text-red-400">{items.map((item) => (
+        <li key={`${item.field ?? ""}${item.message}`}>{item.field ? <button type="button" onClick={() => jump(item.field)} className="text-left underline-offset-2 hover:underline">{item.message}</button> : item.message}</li>
+      ))}</ul>}
     </div>
   );
 }

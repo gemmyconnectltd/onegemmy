@@ -1,4 +1,5 @@
 "use client";
+import { apiErrorMessage } from "@/lib/api/errors";
 import { useState } from "react";
 import { Plus, Trash2 } from "lucide-react";
 import type { LocationKind, Warehouse } from "@/lib/api";
@@ -12,7 +13,7 @@ import { FormActions, FormErrorSummary, FormSection } from "@/components/ui/Form
 import { SearchSelect } from "@/components/ui/SearchSelect";
 import { useDebouncedValue } from "@/lib/useDebouncedValue";
 
-const fail = (cause: unknown) => (cause as { detail?: string })?.detail ?? (cause as Error)?.message ?? "That didn't work. Please try again.";
+const fail = (cause: unknown) => apiErrorMessage(cause, "That didn't work. Please try again.");
 
 /** Create or edit a stock location in one short step: branch, name and type. The rest (code, manager, address) is optional and folded
  *  away; a new location's code is the next free WH-number. */

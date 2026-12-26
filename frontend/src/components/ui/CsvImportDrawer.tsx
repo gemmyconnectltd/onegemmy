@@ -1,4 +1,5 @@
 "use client";
+import { apiErrorMessage } from "@/lib/api/errors";
 
 import { TableScroll } from "@/components/ui/TableScroll";
 
@@ -92,7 +93,7 @@ const IMAGE_RE = /\.(jpe?g|png|webp|heic|heif)$/i;
 const PAGE = 50;
 const pad = (n: number) => String(n).padStart(2, "0");
 const asIssue = (e: string | ImportIssue): ImportIssue => (typeof e === "string" ? { message: e } : e);
-const errorText = (cause: unknown, fallback: string) => (cause as { detail?: string })?.detail ?? (cause as { message?: string })?.message ?? fallback;
+const errorText = (cause: unknown, fallback: string) => apiErrorMessage(cause, fallback);
 
 /** A cell's stored value rather than the text Excel displays: 2,500 formatted with separators arrives as 2500, long barcodes
  *  aren't in scientific notation, and dates arrive as YYYY-MM-DD whatever the display format. */

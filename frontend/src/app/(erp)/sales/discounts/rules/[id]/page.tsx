@@ -1,4 +1,5 @@
 "use client";
+import { apiErrorMessage } from "@/lib/api/errors";
 
 import { useState } from "react";
 import Link from "next/link";
@@ -38,7 +39,7 @@ export default function DiscountRulePage() {
     usage_limit: (v) => `Used at most ${v} times in total`, per_customer_limit: (v) => `At most ${v} times per customer`,
     min_margin_percent: (v) => `Keeps at least ${v}% margin`,
   };
-  const changeStatus = async (next: string) => { setError(null); try { await status.mutateAsync({ resource: "rules", id: r.id, status: next }); } catch (e) { setError((e as { detail?: string })?.detail ?? "Couldn't change the status"); } };
+  const changeStatus = async (next: string) => { setError(null); try { await status.mutateAsync({ resource: "rules", id: r.id, status: next }); } catch (e) { setError(apiErrorMessage(e, "Couldn't change the status")); } };
   const facts: [string, string][] = [["Type", TYPE_LABELS[r.type] ?? r.type], ["Value", ruleValue(r, money)], ["Applies to", appliesTo(r)], ["Channels", channelsOf(r)],
     ["Validity", validity(r)], ["Maximum discount", r.max_discount ? money(r.max_discount) : "No cap"], ["Combines with other offers", r.exclusive ? "No (exclusive)" : r.combinable ? "Yes" : "No"],
     ["Priority", String(r.priority)], ...(r.campaign_name ? [["Promotion", r.campaign_name] as [string, string]] : [])];

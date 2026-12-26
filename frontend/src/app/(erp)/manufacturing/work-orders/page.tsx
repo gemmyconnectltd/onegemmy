@@ -1,4 +1,5 @@
 "use client";
+import { apiErrorMessage } from "@/lib/api/errors";
 import { SelfApprovedBadge } from "@/components/manufacturing/BatchStatusBadge";
 import { StatCard } from "@/components/ui/StatCard";
 import { TableScroll } from "@/components/ui/TableScroll";
@@ -79,7 +80,7 @@ export default function WorkOrdersPage() {
   const products = productsQ.data?.items ?? [];
 
   const loadError = ordersQ.error ?? productsQ.error;
-  const loadErrorMessage = loadError ? (loadError as { detail?: string })?.detail ?? "Failed to load production orders" : null;
+  const loadErrorMessage = loadError ? apiErrorMessage(loadError, "Failed to load production orders") : null;
   if (loadErrorMessage !== shownLoadError) {
     setShownLoadError(loadErrorMessage);
     if (loadErrorMessage !== null) setError(loadErrorMessage);
@@ -203,7 +204,7 @@ export default function WorkOrdersPage() {
     };
     createOrder.mutate(payload, {
       onSuccess: () => { setError(null); closeDrawer(); },
-      onError: (err: Error) => setFormError((err as { detail?: string })?.detail ?? "Failed to create work order"),
+      onError: (err: Error) => setFormError(apiErrorMessage(err, "Failed to create work order")),
     });
   };
 
@@ -240,7 +241,7 @@ export default function WorkOrdersPage() {
           overhead: entries.filter((e) => e.kind === "overhead").map((e) => e.input) };
       })() : {}),
     };
-    const onError = (err: Error) => setCompletionError((err as { detail?: string })?.detail ?? "Failed to record production");
+    const onError = (err: Error) => setCompletionError(apiErrorMessage(err, "Failed to record production"));
     if (on("partial_production")) {
       recordOutput.mutate({ id: completingOrder.id, data: { ...data, finish: completion.finish, cancel_reason: completion.cancel_reason.trim() || null } },
         { onSuccess: () => setCompletingOrder(null), onError });
@@ -259,7 +260,7 @@ export default function WorkOrdersPage() {
       confirmLabel: label,
       danger: action === "cancel",
       onConfirm: () => orderAction.mutateAsync({ id: o.id, action, reason: needsReason ? "Cancelled from work orders" : undefined }, {
-        onError: (err: Error) => setError((err as { detail?: string })?.detail ?? `Failed to ${label.toLowerCase()} work order`),
+        onError: (err: Error) => setError(apiErrorMessage(err, `Failed to ${label.toLowerCase()} work order`)),
       }),
     });
   };
@@ -271,7 +272,7 @@ export default function WorkOrdersPage() {
       confirmLabel: "Delete",
       danger: true,
       onConfirm: () => deleteOrder.mutateAsync(o.id, {
-        onError: (err: Error) => setError((err as { detail?: string })?.detail ?? "Failed to delete work order"),
+        onError: (err: Error) => setError(apiErrorMessage(err, "Failed to delete work order")),
       }),
     });
   };

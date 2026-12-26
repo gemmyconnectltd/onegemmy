@@ -1,4 +1,5 @@
 "use client";
+import { apiErrorMessage } from "@/lib/api/errors";
 import { useMemo, useRef, useState } from "react";
 import { AlertCircle, ArrowDown, ArrowRight, Info, Trash2 } from "lucide-react";
 import type { ApiStockTransfer, LocationKind, StockRow, TransferLocation } from "@/lib/api";
@@ -45,7 +46,7 @@ export function placeOf(t: ApiStockTransfer, side: "from" | "to"): { name: strin
 
 export const transferUnits = (t: ApiStockTransfer) => t.items.reduce((n, i) => n + Number(i.quantity), 0);
 export const fmtQty = (n: number) => n.toLocaleString(undefined, { maximumFractionDigits: 3 });
-export const failText = (cause: unknown) => (cause as { detail?: string })?.detail ?? (cause as Error)?.message ?? "That didn't work. Please try again.";
+export const failText = (cause: unknown) => apiErrorMessage(cause, "That didn't work. Please try again.");
 
 /** Branch staff only receive, and only transfers into their own branches; company-wide people do everything. */
 export function useTransferRights() {

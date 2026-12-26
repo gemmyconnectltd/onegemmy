@@ -1,4 +1,5 @@
 "use client";
+import { apiErrorMessage } from "@/lib/api/errors";
 
 import { useState } from "react";
 import { Button } from "@/components/ui/Button";
@@ -48,7 +49,7 @@ export function BulkPriceDrawer({ open, onClose, productIds, variantIds, branche
   const doPreview = async () => {
     setProblem("");
     try { setPreview((await run.mutateAsync(body(false))).data); }
-    catch (e) { setProblem((e as { detail?: string })?.detail ?? "The preview could not be made."); }
+    catch (e) { setProblem(apiErrorMessage(e, "The preview could not be made.")); }
   };
   const save = async () => {
     setProblem("");
@@ -57,7 +58,7 @@ export function BulkPriceDrawer({ open, onClose, productIds, variantIds, branche
       toast(`${r.changes} ${r.changes === 1 ? "price" : "prices"} changed in ${r.branches.join(", ")}`);
       onSaved();
       onClose();
-    } catch (e) { setProblem((e as { detail?: string })?.detail ?? "Nothing was saved."); }
+    } catch (e) { setProblem(apiErrorMessage(e, "Nothing was saved.")); }
   };
   const show = (side: { price: number; sold: boolean; own: boolean }) => (!side.sold ? "Not sold" : `${fmt(side.price)}${side.own ? "" : " (default)"}`);
   const count = productIds.length + variantIds.length;

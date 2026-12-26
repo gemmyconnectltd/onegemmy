@@ -1,4 +1,5 @@
 "use client";
+import { apiErrorMessage } from "@/lib/api/errors";
 import type { CompanyRole } from "@/lib/api/companyRoles";
 import { Button } from "@/components/ui/Button";
 
@@ -200,7 +201,7 @@ export default function UsersPage() {
       else flash(emailed ? `${name} was added. Check their email for the temporary password.`
           : `${name} was added, but the email could not be sent. Use Reset Password to set a password and give it to them.`);
     } catch (err) {
-      setFormError((err as { detail?: string })?.detail ?? "Could not add the user");
+      setFormError(apiErrorMessage(err, "Could not add the user"));
     }
   };
 
@@ -225,7 +226,7 @@ export default function UsersPage() {
       setEditing(null);
       flash("User updated.");
     } catch (err) {
-      setFormError((err as { detail?: string })?.detail ?? "Could not save the changes");
+      setFormError(apiErrorMessage(err, "Could not save the changes"));
     }
   };
 
@@ -249,7 +250,7 @@ export default function UsersPage() {
           }
           setViewing((v) => (v && v.id === u.id ? { ...v, is_active: !deactivating } : v));
         } catch (err) {
-          flash((err as { detail?: string })?.detail ?? "That action could not be completed");
+          flash(apiErrorMessage(err, "That action could not be completed"));
         }
       },
     });
@@ -277,7 +278,7 @@ export default function UsersPage() {
       else flash(emailed ? `A new password was emailed to ${resetting.full_name}.`
           : `The password was reset, but the email could not be sent. Choose "Set it myself" to give ${resetting.full_name} a password directly.`);
     } catch (err) {
-      setReset({ ...reset, error: (err as { detail?: string })?.detail ?? "Password could not be reset" });
+      setReset({ ...reset, error: apiErrorMessage(err, "Password could not be reset") });
     }
   };
 
@@ -293,7 +294,7 @@ export default function UsersPage() {
           setViewing((v) => (v && v.id === u.id ? null : v));
           flash(`${u.full_name} removed.`);
         } catch (err) {
-          flash((err as { detail?: string })?.detail ?? "The user could not be removed");
+          flash(apiErrorMessage(err, "The user could not be removed"));
         }
       },
     });

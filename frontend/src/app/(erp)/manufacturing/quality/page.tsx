@@ -1,4 +1,5 @@
 "use client";
+import { apiErrorMessage } from "@/lib/api/errors";
 import { SelfApprovedBadge } from "@/components/manufacturing/BatchStatusBadge";
 import { useState } from "react";
 import { AlertCircle, CheckCircle2, ClipboardCheck, PauseCircle, ShieldCheck, XCircle } from "lucide-react";
@@ -28,7 +29,7 @@ const EMPTY_CHECK = { name: "", method: "", result_value: "", unit: "", acceptab
 const n = (v: string | number | null | undefined) => Number(v ?? 0).toLocaleString();
 
 function detail(err: unknown, fallback: string) {
-  return (err as { detail?: string })?.detail ?? fallback;
+  return apiErrorMessage(err, fallback);
 }
 
 export default function QualityPage() {

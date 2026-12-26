@@ -1,4 +1,5 @@
 "use client";
+import { apiErrorMessage } from "@/lib/api/errors";
 
 import { useMemo, useRef, useState } from "react";
 import { Download, Search, Upload } from "lucide-react";
@@ -100,7 +101,7 @@ export default function PriceListsPage() {
       setEdits({});
       toast(done.message, "success");
     } catch (cause) {
-      setProblem((cause as { detail?: string })?.detail ?? "The prices weren't saved. Please try again.");
+      setProblem(apiErrorMessage(cause, "The prices weren't saved. Please try again."));
     }
   };
 
@@ -109,7 +110,7 @@ export default function PriceListsPage() {
       const done = await importer.mutateAsync({ file, apply: false });
       setChecked({ file, result: done.data });
     } catch (cause) {
-      toast((cause as { detail?: string })?.detail ?? "The file couldn't be read.", "error");
+      toast(apiErrorMessage(cause, "The file couldn't be read."), "error");
     } finally {
       if (fileInput.current) fileInput.current.value = "";
     }
@@ -124,7 +125,7 @@ export default function PriceListsPage() {
         toast(done.message, "success");
       }
     } catch (cause) {
-      toast((cause as { detail?: string })?.detail ?? "The prices weren't saved.", "error");
+      toast(apiErrorMessage(cause, "The prices weren't saved."), "error");
     }
   };
 

@@ -1,4 +1,5 @@
 "use client";
+import { apiErrorMessage } from "@/lib/api/errors";
 import { useState } from "react";
 import { CheckCircle2, PackageCheck, Plus, Truck, TriangleAlert } from "lucide-react";
 import { StatCard } from "@/components/ui/StatCard";
@@ -22,7 +23,7 @@ const BADGE: Record<string, string> = {
   cancelled: "bg-red-100 text-red-600",
 };
 type Dialog = { kind: "plan" } | { kind: "dispatch"; d: ApiDelivery } | { kind: "deliver"; d: ApiDelivery } | null;
-const detail = (err: unknown, fallback: string) => (err as { detail?: string })?.detail ?? fallback;
+const detail = (err: unknown, fallback: string) => apiErrorMessage(err, fallback);
 
 export default function DeliveriesPage() {
   const { brandColor: COLOR } = useAppConfig();

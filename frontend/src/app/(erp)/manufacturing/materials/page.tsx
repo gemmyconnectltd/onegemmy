@@ -1,4 +1,5 @@
 "use client";
+import { apiErrorMessage } from "@/lib/api/errors";
 import { TableScroll } from "@/components/ui/TableScroll";
 import { Package, AlertCircle, Layers, ClipboardList } from "lucide-react";
 import { useProductionOrders, useBoms, useProducts } from "@/lib/api/hooks";
@@ -25,7 +26,7 @@ export default function MaterialsPage() {
   const products = productsQ.data?.items ?? [];
 
   const loadError = ordersQ.error ?? bomsQ.error ?? productsQ.error;
-  const loadErrorMessage = loadError ? (loadError as { detail?: string })?.detail ?? "Failed to load materials" : null;
+  const loadErrorMessage = loadError ? apiErrorMessage(loadError, "Failed to load materials") : null;
 
   const stockByProductId = new Map(products.map((p) => [p.id, p.stock]));
 

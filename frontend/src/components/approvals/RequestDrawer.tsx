@@ -1,4 +1,5 @@
 "use client";
+import { apiErrorMessage } from "@/lib/api/errors";
 
 import { SelfApprovedBadge } from "@/components/manufacturing/BatchStatusBadge";
 import Link from "next/link";
@@ -44,7 +45,7 @@ export function RequestDrawer({ row, branchName, onClose }: { row: RequestRow | 
   const [busy, setBusy] = useState(false);
   if (!row) return null;
   const d = q.data?.request;
-  const fail = (e: unknown) => toast((e as { detail?: string })?.detail ?? "That didn't work. Try again.", "error");
+  const fail = (e: unknown) => toast(apiErrorMessage(e, "That didn't work. Try again."), "error");
   const done = (msg: string) => { toast(msg); void qc.invalidateQueries({ queryKey: ["approvals"] }); onClose(); };
   const act = (approve: boolean) => decide.mutate({ id: row.id, approve, note: note.trim() || undefined }, { onSuccess: () => done(approve ? "Approved" : "Rejected"), onError: fail });
   const retry = async () => {

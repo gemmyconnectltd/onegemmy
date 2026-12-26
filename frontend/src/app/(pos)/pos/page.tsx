@@ -1,4 +1,5 @@
 "use client";
+import { apiErrorMessage } from "@/lib/api/errors";
 
 import { fromBusinessInput } from "@/lib/date";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -710,7 +711,7 @@ export default function POSPage() {
       queryClient.setQueryData(["sales", "quotations", created.data.id], created);
       setQuoteId(created.data.id);
     } catch (cause) {
-      setSaleError(`The quotation wasn't saved. ${(cause as { detail?: string })?.detail ?? "Please try again."}`);
+      setSaleError(`The quotation wasn't saved. ${apiErrorMessage(cause, "Please try again.")}`);
     }
   };
 

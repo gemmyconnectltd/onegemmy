@@ -1,4 +1,5 @@
 "use client";
+import { apiErrorMessage } from "@/lib/api/errors";
 
 import Link from "next/link";
 import { useAuth } from "@/lib/auth";
@@ -44,7 +45,7 @@ function BusinessInfoForm({ tenant }: { tenant: Tenant }) {
       await updateTenant.mutateAsync({ id: tenant.id, data: { name: form.name.trim(), phone: form.phone.trim() || null, email: form.email.trim() || null, tin: form.tin.trim() || null, address: form.address.trim() || null, city: form.city.trim() || null, country: form.country.trim() || null, website: form.website.trim() || null, business_type: form.business_type.trim() || null, preferred_contact: form.preferred_contact === "phone" || form.preferred_contact === "whatsapp" || form.preferred_contact === "all" ? form.preferred_contact : "email" } });
       setSaved(true);
     } catch (err: unknown) {
-      setError((err as { detail?: string })?.detail ?? "Couldn't save your business information. Try again.");
+      setError(apiErrorMessage(err, "Couldn't save your business information. Try again."));
     }
   };
 

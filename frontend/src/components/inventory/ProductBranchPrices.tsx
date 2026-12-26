@@ -1,4 +1,5 @@
 "use client";
+import { apiErrorMessage } from "@/lib/api/errors";
 
 import { useMemo, useState } from "react";
 import { EyeOff } from "lucide-react";
@@ -63,7 +64,7 @@ export function ProductBranchPrices({ productId, fmt, vatRate = 0 }: { productId
       setDraft({});
       setSaved(true);
     } catch (e) {
-      setProblem((e as { detail?: string })?.detail ?? "The branch prices could not be saved.");
+      setProblem(apiErrorMessage(e, "The branch prices could not be saved."));
     }
   };
 

@@ -1,4 +1,4 @@
-import { FILE_TIMEOUT_MS, REQUEST_TIMEOUT_MS, toApiError, type ApiError } from "./errors";
+import { errorFromBody, FILE_TIMEOUT_MS, REQUEST_TIMEOUT_MS, toRequestError, type ApiError } from "./errors";
 import { clearApiQueryCache } from "./queryClient";
 
 // The backend now runs on a VPS, not Render — there's no fixed production
@@ -43,7 +43,7 @@ async function fetchWithTimeout(url: string, options: RequestInit, timeoutMs: nu
     return await fetch(url, { ...options, signal: controller.signal });
   } catch (error) {
     if (outer?.aborted && !timedOut) throw error;
-    throw toApiError(error, timedOut);
+    throw toRequestError(error, timedOut, options.method);
   } finally {
     clearTimeout(id);
     outer?.removeEventListener("abort", forward);
@@ -51,11 +51,8 @@ async function fetchWithTimeout(url: string, options: RequestInit, timeoutMs: nu
 }
 
 async function httpError(res: Response): Promise<ApiError> {
-  const body = await res.json().catch(() => ({ detail: res.statusText }));
-  const detail = Array.isArray(body.detail)
-    ? body.detail.map((e: { msg: string }) => e.msg).join(", ")
-    : body.detail || body.message || res.statusText;
-  return { status: res.status, detail: String(detail || `Request failed (${res.status})`), kind: "http", ...(body.errors != null ? { errors: body.errors } : {}) };
+  const body = await res.json().catch(() => null);
+  return errorFromBody(res.status, body, res.statusText);
 }
 
 export function clearApiCache() {

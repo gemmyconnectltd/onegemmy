@@ -1,4 +1,5 @@
 "use client";
+import { apiErrorMessage } from "@/lib/api/errors";
 
 import Link from "next/link";
 import { use, useState } from "react";
@@ -88,7 +89,7 @@ function FeatureAccessTab({ a, canManage }: { a: UserAccess; canManage: boolean 
     setError(null);
     setBusy(key);
     try { await update.mutateAsync({ id: a.user.id, data: { disabled_modules: on ? off.filter((k) => k !== key) : [...off, key] } }); }
-    catch (e: unknown) { setError((e as { detail?: string })?.detail ?? (e as Error)?.message ?? "Couldn't change this feature."); }
+    catch (e: unknown) { setError(apiErrorMessage(e, "Couldn't change this feature.")); }
     finally { setBusy(null); }
   };
   return (
@@ -130,7 +131,7 @@ function RoleTab({ a, canManage }: { a: UserAccess; canManage: boolean }) {
   const save = async () => {
     setMessage(null);
     try { await update.mutateAsync({ id: a.user.id, data: { role_id: value } }); setPicked(null); setMessage({ ok: true, text: "Role updated. It applies from their next action." }); }
-    catch (e: unknown) { setMessage({ ok: false, text: (e as { detail?: string })?.detail ?? (e as Error)?.message ?? "Couldn't change the role." }); }
+    catch (e: unknown) { setMessage({ ok: false, text: apiErrorMessage(e, "Couldn't change the role.") }); }
   };
   return (
     <Card title="Role" hint="Each person has one role. Its permissions decide what they can do.">
@@ -165,7 +166,7 @@ function BranchTab({ a, canManage }: { a: UserAccess; canManage: boolean }) {
   const save = async () => {
     setMessage(null);
     try { await update.mutateAsync({ id: a.user.id, data: { branch_ids: current as string[], branch_id: current && current.length ? current[0] : null } }); setDraft(undefined); setMessage({ ok: true, text: "Branches updated." }); }
-    catch (e: unknown) { setMessage({ ok: false, text: (e as { detail?: string })?.detail ?? (e as Error)?.message ?? "Couldn't change branches." }); }
+    catch (e: unknown) { setMessage({ ok: false, text: apiErrorMessage(e, "Couldn't change branches.") }); }
   };
   return (
     <Card title="Branches" hint="Which branches this person can work in. This is enforced for every request, separately from modules and permissions.">

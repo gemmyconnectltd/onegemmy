@@ -1,4 +1,5 @@
 "use client";
+import { apiErrorMessage } from "@/lib/api/errors";
 
 import { useState } from "react";
 import Link from "next/link";
@@ -26,7 +27,7 @@ export default function MyTicketPage() {
     e.preventDefault();
     if (!text.trim() || reply.isPending) return;
     setError(null);
-    try { await reply.mutateAsync({ id, body: text }); setText(""); } catch (err) { setError((err as { detail?: string })?.detail ?? "Couldn't send your reply."); }
+    try { await reply.mutateAsync({ id, body: text }); setText(""); } catch (err) { setError(apiErrorMessage(err, "Couldn't send your reply.")); }
   };
 
   return (

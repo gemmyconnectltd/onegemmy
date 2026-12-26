@@ -1,4 +1,5 @@
 "use client";
+import { apiErrorMessage } from "@/lib/api/errors";
 
 import { Suspense, useMemo, useState, type ReactNode } from "react";
 import Link from "next/link";
@@ -290,7 +291,7 @@ function SetupBranchStock({ branches }: { branches: number }) {
     <Button className="shrink-0" loading={setup.isPending} onClick={() => confirm({
       title: "Set up stock by branch?", confirmLabel: "Set up",
       message: "Everything in stock now goes into your main branch's warehouse, and every other branch gets an empty warehouse of its own. Until you move stock to a branch with a transfer, that branch has nothing to sell. You can't switch this back off.",
-      onConfirm: async () => { setProblem(""); try { await setup.mutateAsync(undefined); } catch (e) { setProblem((e as { detail?: string })?.detail ?? "Stock by branch could not be set up."); } },
+      onConfirm: async () => { setProblem(""); try { await setup.mutateAsync(undefined); } catch (e) { setProblem(apiErrorMessage(e, "Stock by branch could not be set up.")); } },
     })}>Set up stock by branch</Button>
   </section>;
 }

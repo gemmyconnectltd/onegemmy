@@ -1,4 +1,5 @@
 "use client";
+import { apiErrorMessage } from "@/lib/api/errors";
 import { TableScroll } from "@/components/ui/TableScroll";
 
 import { useState } from "react";
@@ -39,11 +40,11 @@ export function DebtStatementScreen() {
   async function download(format: "pdf" | "xlsx") {
     if (!partyId) return;
     setBusy(true);
-    try { await debtApi.downloadStatement(kind, partyId, from, to, format); } catch (cause) { setNotice(cause instanceof Error ? cause.message : "Could not export the statement."); } finally { setBusy(false); }
+    try { await debtApi.downloadStatement(kind, partyId, from, to, format); } catch (cause) { setNotice(apiErrorMessage(cause, "Could not export the statement.")); } finally { setBusy(false); }
   }
   async function email() {
     if (!partyId) return;
-    try { await send.mutateAsync({ partyId, from, to }); setNotice("Statement emailed to the customer."); } catch (cause) { setNotice(cause instanceof Error ? cause.message : "Could not send the statement."); }
+    try { await send.mutateAsync({ partyId, from, to }); setNotice("Statement emailed to the customer."); } catch (cause) { setNotice(apiErrorMessage(cause, "Could not send the statement.")); }
   }
   if (!readable.length) return <p role="alert" className="rounded-xl border border-border bg-card p-6 text-sm text-muted">You don’t have permission to view debt statements.</p>;
   return <div className="space-y-5">

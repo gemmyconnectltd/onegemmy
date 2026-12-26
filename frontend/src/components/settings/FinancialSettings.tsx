@@ -1,4 +1,5 @@
 "use client";
+import { apiErrorMessage } from "@/lib/api/errors";
 
 import { useState } from "react";
 import { Banknote, Lock } from "lucide-react";
@@ -44,7 +45,7 @@ export function FinancialSettings({ color }: { color: string }) {
       setSelected(null);
       await settingsQ.refetch();
     } catch (err) {
-      setSaveError((err as { detail?: string })?.detail ?? "Couldn't change the base currency.");
+      setSaveError(apiErrorMessage(err, "Couldn't change the base currency."));
     }
   };
 

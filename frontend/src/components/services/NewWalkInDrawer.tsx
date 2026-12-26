@@ -1,4 +1,5 @@
 "use client";
+import { apiErrorMessage } from "@/lib/api/errors";
 
 import { useMemo, useState } from "react";
 import { User } from "lucide-react";
@@ -48,7 +49,7 @@ export function NewWalkInDrawer({ open, onClose, color }: { open: boolean; onClo
       reset();
       onClose();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not add to queue.");
+      setError(apiErrorMessage(err, "Could not add to queue."));
     }
   }
 

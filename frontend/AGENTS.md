@@ -14,3 +14,7 @@ Before editing UI, read `../docs/DESIGN_SYSTEM.md` and the root `../AGENTS.md`. 
 - Keep the confirmation compact. Use `ReceiptDocument` for full viewing and `lib/pos/printReceipt.ts` for isolated receipt-only printing (58mm/80mm/A4). Never call the POS page's `window.print()` or print the application DOM.
 - Keep the existing server-generated invoice PDF download. Never replace it with a screenshot.
 - Keep the Charge action visible while cart/payment content scrolls, and preserve the synchronous in-flight submission guard.
+
+## Validation & error handling
+
+Follow `../docs/ERROR_HANDLING.md` for every form, save and error message (shared adapter, field errors, error summary, toasts, one submission at a time). Run `node ../scripts/check-error-handling.mjs`.

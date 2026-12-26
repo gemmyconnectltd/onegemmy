@@ -1,4 +1,5 @@
 "use client";
+import { apiErrorMessage } from "@/lib/api/errors";
 
 import Link from "next/link";
 import { use, useMemo, useState } from "react";
@@ -15,7 +16,7 @@ import { moduleUse } from "@/lib/accessView";
 import { useAuth } from "@/lib/auth";
 import { LoadError } from "@/components/ui/LoadState";
 
-const errorText = (e: unknown, fallback: string) => (e as { detail?: string })?.detail ?? (e as Error)?.message ?? fallback;
+const errorText = (e: unknown, fallback: string) => apiErrorMessage(e, fallback);
 
 export default function RoleDetailPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = use(params);

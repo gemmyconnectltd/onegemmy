@@ -21,5 +21,7 @@ async def test_unhandled_error_keeps_cors_headers():
     assert response.status_code == 500
     assert response.headers["access-control-allow-origin"] == "http://localhost:3000"
     assert response.headers["access-control-allow-credentials"] == "true"
-    assert response.json()["message"] == "Internal server error"
+    body = response.json()
+    assert body["message"].startswith("We couldn't complete your request because of a problem on our side.")
+    assert body["code"] == "SERVER_ERROR"
     assert "private diagnostic" not in response.text

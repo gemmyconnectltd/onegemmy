@@ -30,11 +30,24 @@ async def production_access(request: Request, db: DbSession, current_user: Curre
     step = request.url.path.rstrip("/").rsplit("/", 1)[-1]
     if request.method == "POST" and step in LIFECYCLE:
         action = LIFECYCLE[step]
-    if request.method == "PATCH" and "branch_id" in (await request.json()):
+    body: dict = {}
+    if request.method == "PATCH":
+        # Read before the body is validated: anything that isn't a JSON object is left to the schema to refuse.
+        try:
+            raw = await request.json()
+        except ValueError:
+            raw = None
+        body = raw if isinstance(raw, dict) else {}
+    if "branch_id" in body:
+        from app.core.exceptions import ValidationError
         from app.modules.accounting.service.workspace import resolve_branch
-        target = (await request.json())["branch_id"]
-        await resolve_branch(db, current_user, uuid.UUID(target) if target else None, branch)
-    if request.method == "PATCH" and (await request.json()).get("status") == "Completed":
+        target = body["branch_id"]
+        try:
+            target_id = uuid.UUID(str(target)) if target else None
+        except ValueError as exc:
+            raise ValidationError("Select a valid branch.", field_errors={"branch_id": ["Select a valid branch."]}) from exc
+        await resolve_branch(db, current_user, target_id, branch)
+    if body.get("status") == "Completed":
         await require_permission("work_orders:approve")(current_user)
     await require_permission(f"work_orders:{action}")(current_user)
     if request.path_params.get("id"):

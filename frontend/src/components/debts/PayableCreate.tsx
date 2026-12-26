@@ -1,4 +1,5 @@
 "use client";
+import { apiErrorMessage } from "@/lib/api/errors";
 
 import { useRef, useState } from "react";
 import Link from "next/link";
@@ -34,7 +35,7 @@ export function PayableCreate({ onClose, onCreated }: { onClose: () => void; onC
     busy.current = true;
     setError("");
     try { const response = await receive.mutateAsync({ id: selected, dueDate }); onCreated(response.data.record.id); }
-    catch (cause) { setError(cause instanceof Error ? cause.message : "Could not receive the purchase. Try again."); }
+    catch (cause) { setError(apiErrorMessage(cause, "Could not receive the purchase. Try again.")); }
     finally { busy.current = false; }
   }
   return <DebtDrawer open onClose={() => { if (!busy.current) onClose(); }} title="Add Supplier Payable" size="lg"><div className="space-y-5 p-5">{canManual && <div role="tablist" aria-label="Payable type" className="flex rounded-lg border border-border p-1 text-xs font-semibold">{(["purchase", "manual"] as const).map(value => <button key={value} type="button" role="tab" aria-selected={mode === value} onClick={() => setMode(value)} className={`flex-1 rounded-md px-3 py-2 ${mode === value ? "bg-accent text-white" : "text-muted hover:text-foreground"}`}>{value === "purchase" ? "From a purchase" : "Direct payable"}</button>)}</div>}{mode === "manual" ? <ManualDebtForm kind="payable" onCancel={onClose} onCreated={id => onCreated(id, true)} /> : <form onSubmit={submit} className="space-y-5">

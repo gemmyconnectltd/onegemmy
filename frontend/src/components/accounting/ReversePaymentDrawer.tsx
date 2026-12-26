@@ -1,4 +1,5 @@
 "use client";
+import { apiErrorMessage } from "@/lib/api/errors";
 
 import { useState } from "react";
 import { Drawer } from "@/components/ui/Drawer";
@@ -30,7 +31,7 @@ export function ReversePaymentDrawer({ payment, onClose, fmt }: Props) {
       await reversePayment.mutateAsync({ paymentId: payment.id, reason: reason || undefined });
       close();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not reverse this payment.");
+      setError(apiErrorMessage(err, "Could not reverse this payment."));
     }
   }
 

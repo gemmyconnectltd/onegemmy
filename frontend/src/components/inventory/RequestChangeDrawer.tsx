@@ -1,4 +1,5 @@
 "use client";
+import { apiErrorMessage } from "@/lib/api/errors";
 
 import { useState } from "react";
 import { Loader2 } from "lucide-react";
@@ -26,7 +27,7 @@ export function RequestChangeDrawer({ product, canPrice, canStock, onClose }: { 
     try {
       await create.mutateAsync({ kind: what, subject_id: product.id, branch_id: user?.branchId ?? null, reason: reason.trim(), ...(what === "price_change" ? { new_price: Number(value) } : { new_stock: Number(value) }) });
       setSent(true);
-    } catch (err) { setError((err as { detail?: string })?.detail ?? "The request could not be sent."); }
+    } catch (err) { setError(apiErrorMessage(err, "The request could not be sent.")); }
   };
   return (
     <Drawer open onClose={onClose} title="Request a change" description={product.name} size="md">

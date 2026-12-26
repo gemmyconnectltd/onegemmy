@@ -1,4 +1,5 @@
 "use client";
+import { apiErrorMessage } from "@/lib/api/errors";
 
 import { createContext, useCallback, useContext, useMemo, useState } from "react";
 import type { ReactNode } from "react";
@@ -222,7 +223,7 @@ export function MobilePosProvider({ children }: { children: ReactNode }) {
       setTodayRevenue((r) => r + total);
       clearCart();
     } catch (e) {
-      setSaleError((e as { detail?: string })?.detail ?? "Failed to save sale");
+      setSaleError(apiErrorMessage(e, "Failed to save sale"));
     } finally {
       setSaving(false);
     }

@@ -1,4 +1,5 @@
 "use client";
+import { apiErrorMessage } from "@/lib/api/errors";
 
 import { useState, type FormEvent } from "react";
 import { Plus, Search } from "lucide-react";
@@ -18,7 +19,7 @@ import { TableState } from "@/components/ui/TableState";
 import { useDebouncedValue } from "@/lib/useDebouncedValue";
 
 const EMPTY = { kind: "task", subject: "", description: "", status: "open", due_at: "", link_type: "contact", linked_id: "" };
-const errorText = (error: unknown) => (error as { detail?: string })?.detail ?? "Could not save this activity.";
+const errorText = (error: unknown) => apiErrorMessage(error, "Could not save this activity.");
 const dateTime = (value: string | null) => value ? new Date(value).toLocaleString() : "—";
 
 export default function ActivitiesPage() {

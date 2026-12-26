@@ -1,4 +1,5 @@
 "use client";
+import { apiErrorMessage } from "@/lib/api/errors";
 
 import type { ReactNode } from "react";
 import { useAppConfig } from "@/lib/appConfig";
@@ -54,7 +55,7 @@ export function ErrorNote({ error }: { error: string | null }) {
 }
 
 export const errorText = (e: unknown, fallback = "That did not work. Try again.") =>
-  (e as { detail?: string })?.detail ?? (e as Error)?.message ?? fallback;
+  apiErrorMessage(e, fallback);
 
 /** Run a module action, show its outcome as a toast, and return whether it worked. */
 export async function runAction<T>(fn: () => Promise<T>, success: string, onError?: (message: string) => void): Promise<T | null> {

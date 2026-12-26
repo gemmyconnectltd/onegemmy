@@ -1,4 +1,5 @@
 "use client";
+import { apiErrorMessage } from "@/lib/api/errors";
 
 import { useState } from "react";
 import { XCircle } from "lucide-react";
@@ -27,7 +28,7 @@ export function VatClassifyDrawer({ productIds, onClose, onDone }: { productIds:
       await classify.mutateAsync({ product_ids: productIds, vat_treatment: treatment, tax_code: taxCode.trim() || null, vat_reason: reason.trim() || null });
       onDone();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not update the VAT treatment");
+      setError(apiErrorMessage(err, "Could not update the VAT treatment"));
     }
   };
 

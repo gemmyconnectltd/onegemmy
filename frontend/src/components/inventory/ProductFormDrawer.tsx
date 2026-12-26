@@ -1,9 +1,11 @@
 "use client";
 
 import { useState, useRef } from "react";
-import { XCircle, ImagePlus, X } from "lucide-react";
+import { ImagePlus, X } from "lucide-react";
 import { Drawer } from "@/components/ui/Drawer";
-import { Field, Input, Select, FormFooter } from "@/components/ui/Form";
+import { Field, FieldErrors, Input, Select, FormFooter } from "@/components/ui/Form";
+import { FormErrorSummary } from "@/components/ui/FormKit";
+import { fieldErrorsOf } from "@/lib/api/errors";
 import { CsvImportDrawer, type ImportOutcome, type ImportRowMeta } from "@/components/ui/CsvImportDrawer";
 import { checkProductRow } from "@/lib/importValues";
 import { useCategories, useBrands, useUnits, useProductVatSummary, useBranchPricingStatus, useProductBranches, useUpdateProductBranches, useSavePrices, useProductPrices } from "@/lib/api/hooks";
@@ -204,7 +206,7 @@ function SingleForm({ initial, onClose, onSubmit, color, stockNote, minStockLabe
   const canClassify = vatSummary.data?.can_classify ?? false;
   const [form, setForm] = useState(() => toForm(initial));
   const [submitting, setSubmitting] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<unknown>(null);
   const [imageFile, setImageFile] = useState<File | null>(null);
   const [imagePreview, setImagePreview] = useState<string | null>(() => resolveUploadUrl(initial?.image_url));
   const imageInputRef = useRef<HTMLInputElement>(null);
@@ -316,13 +318,8 @@ function SingleForm({ initial, onClose, onSubmit, color, stockNote, minStockLabe
       if (productId && (priceChanges.length || wholesale.length)) await savePrices.mutateAsync([...priceChanges, ...wholesale]);
       onClose();
     } catch (err: unknown) {
-      console.error("ProductFormDrawer error:", err);
-      if (err instanceof TypeError) {
-        setError("Cannot reach the server. Check your connection.");
-      } else {
-        const detail = (err as { detail?: string })?.detail;
-        setError(detail || "Something went wrong. Please try again.");
-      }
+      // The form keeps everything typed; the summary says what to fix and each field shows the server's message for it.
+      setError(err);
     } finally {
       setSubmitting(false);
     }
@@ -365,12 +362,7 @@ function SingleForm({ initial, onClose, onSubmit, color, stockNote, minStockLabe
     >
       {/* Wide screens: the picture on the left (it stays while the fields scroll), the fields on the right. */}
       <div className="grid gap-5 p-5 md:grid-cols-[13rem_minmax(0,1fr)] md:items-start">
-        {error && (
-          <div className="flex items-start gap-2.5 px-3.5 py-3 bg-red-50 border border-red-200 rounded-lg md:col-span-2">
-            <XCircle size={15} className="text-red-500 flex-shrink-0 mt-0.5" />
-            <p className="text-sm text-red-700 font-medium">{error}</p>
-          </div>
-        )}
+        {error ? <div className="md:col-span-2"><FormErrorSummary error={error} /></div> : null}
         {/* Image picker */}
         <div
           onClick={() => imageInputRef.current?.click()}
@@ -403,15 +395,16 @@ function SingleForm({ initial, onClose, onSubmit, color, stockNote, minStockLabe
           )}
         </div>
 
+        <FieldErrors errors={fieldErrorsOf(error)}>
         <div className="min-w-0 space-y-4">
-        <Field label="Product name" required>
+        <Field label="Product name" required name="name">
           <Input value={form.name} onChange={(e) => set("name", e.target.value)} placeholder="e.g. Phone Case - iPhone" autoFocus />
         </Field>
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-          <Field label="SKU (optional)">
+          <Field label="SKU (optional)" name="sku">
             <Input value={form.sku} onChange={(e) => set("sku", e.target.value)} placeholder="Leave blank to generate" maxLength={100} className="font-mono" />
           </Field>
-          <Field label="Category">
+          <Field label="Category" name="category_id">
             <Select
               value={form.category_id}
               onChange={(e) => {
@@ -430,10 +423,10 @@ function SingleForm({ initial, onClose, onSubmit, color, stockNote, minStockLabe
           </Field>
         </div>
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-          <Field label="Subcategory (optional)">
+          <Field label="Subcategory (optional)" name="subcategory">
             <Input value={form.subcategory} onChange={(e) => set("subcategory", e.target.value)} placeholder="e.g. Phone cases" maxLength={255} />
           </Field>
-          <Field label="Barcode (optional)">
+          <Field label="Barcode (optional)" name="barcode">
             <Input value={form.barcode} onChange={(e) => set("barcode", e.target.value)} placeholder="Enter or scan barcode" maxLength={100} className="font-mono" />
           </Field>
         </div>
@@ -499,10 +492,10 @@ function SingleForm({ initial, onClose, onSubmit, color, stockNote, minStockLabe
           </fieldset>
         )}
         <div className={`grid grid-cols-1 gap-3 ${askCost ? "sm:grid-cols-2" : ""}`}>
-          {askCost && <Field label={baseName ? `Cost per ${baseName}` : "Purchase price"} required hint={packSize > 1 ? `One ${packName} costs ${packSize.toLocaleString()} × this` : undefined}>
+          {askCost && <Field name="cost" label={baseName ? `Cost per ${baseName}` : "Purchase price"} required hint={packSize > 1 ? `One ${packName} costs ${packSize.toLocaleString()} × this` : undefined}>
             <Input type="number" min="0" value={form.cost} onChange={(e) => set("cost", e.target.value)} placeholder="0" className="font-mono" />
           </Field>}
-          <Field label={baseName ? `Retail price per ${baseName}` : "Selling price"} required>
+          <Field label={baseName ? `Retail price per ${baseName}` : "Selling price"} required name="price">
             <Input type="number" min="0" value={form.price} onChange={(e) => set("price", e.target.value)} placeholder="0" className="font-mono" />
           </Field>
         </div>
@@ -615,7 +608,7 @@ function SingleForm({ initial, onClose, onSubmit, color, stockNote, minStockLabe
             <Input type="number" min="0" value={form.stock} onChange={(e) => set("stock", e.target.value)} placeholder="0" readOnly={stockLocked} aria-readonly={stockLocked} className={stockLocked ? "bg-surface text-muted" : "font-mono"} />
             {inPackages(form.stock) && <p className="mt-1 text-lg sm:text-xl font-extrabold tracking-tight text-foreground tabular-nums">{inPackages(form.stock)}</p>}
           </Field>}
-          <Field label={minStockLabel ?? "Min stock"} required>
+          <Field label={minStockLabel ?? "Min stock"} required name="min_stock">
             <Input type="number" min="0" value={form.minStock} onChange={(e) => set("minStock", e.target.value)} placeholder="0" />
           </Field>
         </div>
@@ -630,7 +623,7 @@ function SingleForm({ initial, onClose, onSubmit, color, stockNote, minStockLabe
             </Select>
           </Field>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <Field label="Tax code (optional)">
+            <Field label="Tax code (optional)" name="tax_code">
               <Input value={form.taxCode} onChange={(e) => set("taxCode", e.target.value)} maxLength={30} placeholder="e.g. your EBM tax code" />
             </Field>
             <Field label={`Reason${form.vatTreatment && form.vatTreatment !== "standard" ? "" : " (optional)"}`} required={!!form.vatTreatment && form.vatTreatment !== "standard"}>
@@ -639,6 +632,7 @@ function SingleForm({ initial, onClose, onSubmit, color, stockNote, minStockLabe
           </div>
         </fieldset>
         </div>
+        </FieldErrors>
       </div>
     </Drawer>
   );

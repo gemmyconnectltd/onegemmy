@@ -276,7 +276,7 @@ async def merchant_products(db: DbSession, user: CurrentUser, q: str | None = Qu
     return paginated_response(items=items, total=total, page=page, page_size=per_page)
 
 
-@merchant_router.patch("/products", dependencies=[Depends(require_permission("items:update"))])
+@merchant_router.patch("/products", dependencies=[Depends(require_permission("tenants:update"))])  # part of the shop settings
 async def merchant_set_products(data: ProductsIn, db: DbSession, user: CurrentUser):
     changed = await merchant.set_products(db, user.tenant_id, data.product_ids, data.sell_online, data.featured_online)
     return success_response(data={"changed": changed}, message="Shop products updated")

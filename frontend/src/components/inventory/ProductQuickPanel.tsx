@@ -1,4 +1,5 @@
 "use client";
+import { apiErrorMessage } from "@/lib/api/errors";
 
 import { formatPackStock, packagingOf } from "@/lib/packaging";
 import { useState, type ReactNode } from "react";
@@ -156,7 +157,7 @@ function QuickEdit({ product: p, fmt, canEdit }: { product: ApiProduct; fmt: (n:
     if (!dirty || problem) return;
     setError("");
     try { await update.mutateAsync({ id: p.id, data: changes as never }); setSaved(true); }
-    catch (e) { setError((e as { detail?: string })?.detail ?? "The changes could not be saved."); }
+    catch (e) { setError(apiErrorMessage(e, "The changes could not be saved.")); }
   };
 
   if (!canEdit) return <dl className="divide-y divide-border rounded-lg border border-border">
@@ -210,7 +211,7 @@ function TaxSection({ product: p }: { product: ApiProduct }) {
   const save = async () => {
     setError("");
     try { await classify.mutateAsync({ product_ids: [p.id], vat_treatment: treatment, tax_code: taxCode.trim() || null, vat_reason: reason.trim() || null }); setSaved(true); }
-    catch (e) { setError(e instanceof Error ? e.message : "Could not change the VAT treatment."); }
+    catch (e) { setError(apiErrorMessage(e, "Could not change the VAT treatment.")); }
   };
   return (
     <fieldset className="space-y-3 rounded-lg border border-border p-3">
@@ -334,7 +335,7 @@ function Branches({ product: p, fmt, total, stockLabel, mode }: { product: ApiPr
   const submit = async () => {
     setError("");
     try { await save.mutateAsync({ id: p.id, branches: changes }); setDraft({}); setSaved(true); }
-    catch (e) { setError((e as { detail?: string })?.detail ?? "The branch changes could not be saved."); }
+    catch (e) { setError(apiErrorMessage(e, "The branch changes could not be saved.")); }
   };
   const defaultPrice = prices.data?.default_price ?? p.price;
   // Pricing & tax: nothing to show for people who neither manage branch prices nor may switch them on.

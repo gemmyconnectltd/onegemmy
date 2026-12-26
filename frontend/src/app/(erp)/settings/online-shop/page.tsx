@@ -1,4 +1,5 @@
 "use client";
+import { apiErrorMessage } from "@/lib/api/errors";
 
 import { useEffect, useState } from "react";
 import { ExternalLink, Package, Store, Truck } from "lucide-react";
@@ -28,7 +29,7 @@ function draftOf(s: ShopSettings): Draft {
     pickup_enabled: s.pickup_enabled, pickup_branch_id: s.pickup_branch_id ?? "", pickup_note: s.pickup_note ?? "", policies: s.policies ?? "",
   };
 }
-const errorText = (e: unknown, fallback: string) => (e as { detail?: string })?.detail ?? (e as Error)?.message ?? fallback;
+const errorText = (e: unknown, fallback: string) => apiErrorMessage(e, fallback);
 
 /** Business Settings → Online shop. Pesaa switches the shop on per business; the business sets it up here. */
 export default function OnlineShopSettingsPage() {

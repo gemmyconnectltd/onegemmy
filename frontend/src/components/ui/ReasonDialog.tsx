@@ -1,4 +1,5 @@
 "use client";
+import { apiErrorMessage } from "@/lib/api/errors";
 
 import { useState } from "react";
 import { Button } from "@/components/ui/Button";
@@ -17,7 +18,7 @@ export function ReasonDialog({ open, title, message, confirmLabel, danger = fals
   const confirm = async () => {
     setBusy(true); setError("");
     try { await onConfirm(reason.trim()); setReason(""); onClose(); }
-    catch (cause) { setError((cause as { detail?: string })?.detail ?? "That didn't work. Please try again."); }
+    catch (cause) { setError(apiErrorMessage(cause, "That didn't work. Please try again.")); }
     finally { setBusy(false); }
   };
   return <Drawer open={open} onClose={close} side="center" size="sm" title={title}>

@@ -1,4 +1,5 @@
 "use client";
+import { apiErrorMessage } from "@/lib/api/errors";
 
 import { Suspense, useState } from "react";
 import Link from "next/link";
@@ -142,7 +143,7 @@ function WizardForm({ editId, initial, alreadyActive }: { editId: string; initia
       setSavedId(result.data.id);
       if (activateNow) await activate.mutateAsync({ resource: "rules", id: result.data.id, status: "Active" });
       router.push(`/sales/discounts/rules/${result.data.id}`);
-    } catch (e) { setError((e as { detail?: string })?.detail ?? (e instanceof Error ? e.message : "Couldn't save the discount")); }
+    } catch (e) { setError(apiErrorMessage(e, "Couldn't save the discount")); }
   }
 
   const value = f.type === "bogo" ? `Buy ${f.buy_qty} get ${f.get_qty} at ${f.reward_pct}% off` : tiered ? f.tiers.split("\n").filter(Boolean).map((l) => l.replace(":", "+: ") + "%").join(" · ")

@@ -1,4 +1,5 @@
 "use client";
+import { apiErrorMessage } from "@/lib/api/errors";
 import Link from "next/link";
 import { ToggleRight } from "lucide-react";
 import { useMfgSettings } from "@/lib/api/hooks";
@@ -43,5 +44,5 @@ export function useMoney() {
 export const qty = (v: number | string | null | undefined) => (v == null || v === "" ? "—" : Number(v).toLocaleString(undefined, { maximumFractionDigits: 4 }));
 
 export function errorText(err: unknown, fallback: string) {
-  return (err as { detail?: string })?.detail ?? fallback;
+  return apiErrorMessage(err, fallback);
 }

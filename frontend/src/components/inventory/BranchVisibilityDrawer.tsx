@@ -1,4 +1,5 @@
 "use client";
+import { apiErrorMessage } from "@/lib/api/errors";
 
 import { useState } from "react";
 import { Button } from "@/components/ui/Button";
@@ -20,7 +21,7 @@ export function BranchVisibilityDrawer({ productIds, visible, onClose, onDone }:
       await save.mutateAsync({ product_ids: productIds, branch_id: branchId, visible });
       onDone();
     } catch (e) {
-      setProblem((e as { detail?: string })?.detail ?? `The ${noun} could not be ${visible ? "shown" : "hidden"}. Try again.`);
+      setProblem(apiErrorMessage(e, `The ${noun} could not be ${visible ? "shown" : "hidden"}. Try again.`));
     }
   };
   return (

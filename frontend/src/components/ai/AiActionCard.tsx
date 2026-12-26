@@ -1,4 +1,5 @@
 "use client";
+import { apiErrorMessage } from "@/lib/api/errors";
 
 import Link from "next/link";
 import { useState } from "react";
@@ -33,7 +34,7 @@ export function AiActionCard({ action, onNavigate }: { action: AiAction; onNavig
       setResult((await confirm.mutateAsync(action.id)).data);
       setState("done");
     } catch (err) {
-      setError((err as { detail?: string })?.detail ?? "Couldn't complete that. Please try again.");
+      setError(apiErrorMessage(err, "Couldn't complete that. Please try again."));
     }
   };
 

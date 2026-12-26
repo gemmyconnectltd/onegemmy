@@ -1,4 +1,5 @@
 "use client";
+import { apiErrorMessage } from "@/lib/api/errors";
 
 import Link from "next/link";
 import { useState } from "react";
@@ -37,11 +38,11 @@ export default function RolesPage() {
     e.preventDefault();
     setError(null);
     try { const res = await create.mutateAsync({ name: form.name.trim(), description: form.description.trim() }); setOpen(false); setForm({ name: "", description: "" }); router.push(`/settings/users/roles/${res.data.id}`); }
-    catch (err: unknown) { setError((err as { detail?: string })?.detail ?? "Couldn't create the role. Use a name that isn't taken."); }
+    catch (err: unknown) { setError(apiErrorMessage(err, "Couldn't create the role. Use a name that isn't taken.")); }
   };
   const del = (id: string, name: string) => confirm({
     title: `Delete ${name}?`, message: "The role is removed. Nobody holds it, so no one's access changes.", confirmLabel: "Delete role", danger: true,
-    onConfirm: () => remove.mutateAsync(id).catch((e: unknown) => setError((e as { detail?: string })?.detail ?? "Couldn't delete this role.")),
+    onConfirm: () => remove.mutateAsync(id).catch((e: unknown) => setError(apiErrorMessage(e, "Couldn't delete this role."))),
   });
 
   if (summaries.isLoading) return <PageLoader variant="compact" />;

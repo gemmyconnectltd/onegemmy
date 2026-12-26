@@ -1,4 +1,5 @@
 "use client";
+import { apiErrorMessage } from "@/lib/api/errors";
 import { Suspense, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { useQuery } from "@tanstack/react-query";
@@ -37,7 +38,7 @@ const STATUS: Record<string, { label: string; tone: string }> = {
   cancelled: { label: "Withdrawn", tone: "bg-surface text-muted ring-1 ring-border" },
 };
 const TABS = [["", "All"], ["pending", "Awaiting approval"], ["posted", "Posted"], ["rejected", "Rejected"], ["cancelled", "Withdrawn"]] as const;
-const errorText = (e: unknown) => (e as { detail?: string })?.detail ?? (e as Error)?.message ?? "That didn't work. Please try again.";
+const errorText = (e: unknown) => apiErrorMessage(e, "That didn't work. Please try again.");
 
 /** Stock Adjustments: reasoned corrections (damaged, expired, found…), approved when the business requires it. ?create=1 opens the form. */
 function Adjustments() {

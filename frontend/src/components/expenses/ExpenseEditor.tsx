@@ -1,4 +1,5 @@
 "use client";
+import { apiErrorMessage } from "@/lib/api/errors";
 import { useRef, useState } from "react";
 
 import { useCreateRecurringExpense, useExpenseCategories, useExpenseDetail, useExpenseReceipt, useExpenseSettings, useMyBranches, useSaveExpense, useSuppliers } from "@/lib/api/hooks";
@@ -72,7 +73,7 @@ function ExpenseForm({ initial, onClose, onSaved, onBusy }: { initial?: ExpenseR
     } catch (cause) { setError(cause); }
     finally {submitting.current = false; onBusy(false); }
   }
-  const failure = error == null ? null : ((error as { detail?: string })?.detail ?? (error as Error)?.message ?? "The expense could not be saved.");
+  const failure = error == null ? null : (apiErrorMessage(error, "The expense could not be saved."));
   const duplicate = failure?.startsWith("Possible duplicate") && !allowDuplicate;
   const code = initial?.currency_code || currency;
   // Approval follows the business's rule (Expenses → Rules): under the limit it is approved at once, otherwise it waits.

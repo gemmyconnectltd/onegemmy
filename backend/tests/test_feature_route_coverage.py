@@ -1,6 +1,7 @@
 """Black-box route audit: every ERP module endpoint is refused for a business whose plan lacks the module, and a module the
 business turned off stays readable but takes no writes. Calls the real routes through the app, so a new route that forgets its
 feature gate (or one shadowed by a generic route) fails here."""
+import json
 import re
 import uuid
 from types import SimpleNamespace
@@ -110,5 +111,11 @@ async def test_existing_business_users_can_read_operational_modules_without_expl
     # "See cost prices" grant (cost_prices:read).
     needs_cost_grant = {"/api/v1/tenants/inventory/reports/valuation/export", "/api/v1/tenants/inventory/reports/valuation-by-warehouse",
                         "/api/v1/tenants/inventory/reports/valuation-by-category"}
-    assert not [(p, code) for p, code, body in inventory if code == 403 and "permission" in body.lower() and p not in needs_cost_grant]
+    # The message, not the whole body: every 403 carries code PERMISSION_DENIED, even "switched off for this business".
+    def message(body: str) -> str:
+        try:
+            return str(json.loads(body).get("message") or "")
+        except ValueError:
+            return body
+    assert not [(p, code) for p, code, body in inventory if code == 403 and "permission" in message(body).lower() and p not in needs_cost_grant]
     assert any(code == 200 for _, code, _ in inventory)

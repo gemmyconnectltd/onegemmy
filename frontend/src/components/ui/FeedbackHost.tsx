@@ -1,13 +1,21 @@
 "use client";
 
 import { useSyncExternalStore } from "react";
-import { CheckCircle2, Info, XCircle } from "lucide-react";
+import { AlertTriangle, CheckCircle2, Info, Loader2, X, XCircle } from "lucide-react";
 import { ConfirmDialog } from "./ConfirmDialog";
 import { DrawerLayer } from "./Drawer";
-import { feedbackStore } from "@/lib/feedback";
+import { dismissToast, feedbackStore, type Toast } from "@/lib/feedback";
 import { cn } from "@/lib/utils";
 
 const empty = { confirm: null, toasts: [] };
+
+const TONES: Record<Toast["tone"], { Icon: typeof Info; color: string }> = {
+  success: { Icon: CheckCircle2, color: "text-(--success)" },
+  error: { Icon: XCircle, color: "text-(--error)" },
+  warning: { Icon: AlertTriangle, color: "text-(--warning)" },
+  info: { Icon: Info, color: "text-muted" },
+  loading: { Icon: Loader2, color: "text-muted" },
+};
 
 /** Renders the app's confirm dialog (above any open drawer) and its toasts. Mounted once in the providers. */
 export function FeedbackHost() {
@@ -20,14 +28,16 @@ export function FeedbackHost() {
             danger={confirm.danger} onConfirm={() => confirm.resolve(true)} onCancel={() => confirm.resolve(false)} />
         </DrawerLayer>
       )}
-      <div className="pointer-events-none fixed inset-x-0 bottom-4 z-[700] flex flex-col items-center gap-2 px-4" aria-live="polite">
+      {/* Top right on wide screens (clear of the page's own actions), full width at the top on phones. */}
+      <div className="pointer-events-none fixed inset-x-0 top-3 z-[700] flex flex-col items-center gap-2 px-3 sm:inset-x-auto sm:right-4 sm:top-16 sm:items-end" aria-live="polite">
         {toasts.map((t) => {
-          const Icon = t.tone === "error" ? XCircle : t.tone === "info" ? Info : CheckCircle2;
+          const { Icon, color } = TONES[t.tone];
           return (
-            <div key={t.id} role={t.tone === "error" ? "alert" : "status"}
-              className="pointer-events-auto flex max-w-md items-center gap-2 rounded-xl border border-border bg-card px-4 py-3 text-sm shadow-lg">
-              <Icon size={16} aria-hidden className={cn(t.tone === "error" ? "text-(--error)" : t.tone === "info" ? "text-muted" : "text-(--success)")} />
-              <span>{t.message}</span>
+            <div key={t.id} role={t.tone === "error" || t.tone === "warning" ? "alert" : "status"}
+              className="pointer-events-auto flex w-full max-w-sm items-start gap-2.5 rounded-xl border border-border bg-card py-3 pl-4 pr-2 text-sm shadow-lg">
+              <Icon size={16} aria-hidden className={cn("mt-0.5 shrink-0", color, t.tone === "loading" && "animate-spin")} />
+              <span className="min-w-0 flex-1">{t.message}</span>
+              <button type="button" aria-label="Dismiss" onClick={() => dismissToast(t.id)} className="shrink-0 rounded p-1 text-muted hover:bg-surface hover:text-foreground"><X size={14} /></button>
             </div>
           );
         })}

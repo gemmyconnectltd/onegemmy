@@ -1,4 +1,5 @@
 "use client";
+import { apiErrorMessage } from "@/lib/api/errors";
 
 import { useState } from "react";
 import Link from "next/link";
@@ -28,7 +29,7 @@ export default function HelpSupportPage() {
       await create.mutateAsync({ subject: f.subject.trim(), description: f.description.trim(), priority: f.priority });
       setF({ subject: "", description: "", priority: "normal" });
       setOpen(false);
-    } catch (err) { setError((err as { detail?: string })?.detail ?? "Couldn't send your request. Please try again."); }
+    } catch (err) { setError(apiErrorMessage(err, "Couldn't send your request. Please try again.")); }
   };
 
   return (

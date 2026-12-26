@@ -1,4 +1,5 @@
 "use client";
+import { apiErrorMessage } from "@/lib/api/errors";
 import { TableScroll } from "@/components/ui/TableScroll";
 import { useAppConfig } from "@/lib/appConfig";
 import { useState } from "react";
@@ -123,13 +124,13 @@ function SourcesTab() {
       approved_use: form.approved_use.trim() || null, is_verified: form.is_verified, status: form.status,
       notes: form.notes.trim() || null,
     };
-    const done = { onSuccess: () => { setErr(null); setShow(false); }, onError: (x: Error) => setFormErr((x as { detail?: string })?.detail ?? "Failed to save source") };
+    const done = { onSuccess: () => { setErr(null); setShow(false); }, onError: (x: Error) => setFormErr(apiErrorMessage(x, "Failed to save source")) };
     if (editing) update.mutate({ id: editing.id, data: payload }, done);
     else create.mutate(payload, done);
   };
   const remove = (s: ApiSupplySource) => confirm({
     title: "Delete source", message: `Delete "${s.name}"?`, confirmLabel: "Delete", danger: true,
-    onConfirm: () => del.mutateAsync(s.id, { onError: (x: Error) => setErr((x as { detail?: string })?.detail ?? "Failed to delete") }),
+    onConfirm: () => del.mutateAsync(s.id, { onError: (x: Error) => setErr(apiErrorMessage(x, "Failed to delete")) }),
   });
 
   return (
@@ -247,13 +248,13 @@ function MetersTab() {
       calibration_date: form.calibration_date || null, calibration_due_date: form.calibration_due_date || null,
       status: form.status, notes: form.notes.trim() || null,
     };
-    const done = { onSuccess: () => { setErr(null); setShow(false); }, onError: (x: Error) => setFormErr((x as { detail?: string })?.detail ?? "Failed to save meter") };
+    const done = { onSuccess: () => { setErr(null); setShow(false); }, onError: (x: Error) => setFormErr(apiErrorMessage(x, "Failed to save meter")) };
     if (editing) update.mutate({ id: editing.id, data: { ...payload, source_id: undefined } }, done);
     else create.mutate(payload, done);
   };
   const remove = (m: ApiMeter) => confirm({
     title: "Delete meter", message: `Delete meter "${m.meter_ref}"?`, confirmLabel: "Delete", danger: true,
-    onConfirm: () => del.mutateAsync(m.id, { onError: (x: Error) => setErr((x as { detail?: string })?.detail ?? "Failed to delete") }),
+    onConfirm: () => del.mutateAsync(m.id, { onError: (x: Error) => setErr(apiErrorMessage(x, "Failed to delete")) }),
   });
 
   return (
@@ -362,11 +363,11 @@ function ReadingsTab() {
     };
     create.mutate({ meterId: form.meter_id, data: payload }, {
       onSuccess: () => { setErr(null); setShow(false); },
-      onError: (x: Error) => setFormErr((x as { detail?: string })?.detail ?? "Failed to record reading"),
+      onError: (x: Error) => setFormErr(apiErrorMessage(x, "Failed to record reading")),
     });
   };
   const decide = (r: ApiMeterReading, status: "approved" | "rejected") =>
-    review.mutate({ id: r.id, data: { status } }, { onError: (x: Error) => setErr((x as { detail?: string })?.detail ?? "Failed to review reading") });
+    review.mutate({ id: r.id, data: { status } }, { onError: (x: Error) => setErr(apiErrorMessage(x, "Failed to review reading")) });
 
   return (
     <div className="space-y-4">
@@ -475,7 +476,7 @@ function IntakeTab() {
     };
     create.mutate(payload, {
       onSuccess: () => { setErr(null); setShow(false); },
-      onError: (x: Error) => setFormErr((x as { detail?: string })?.detail ?? "Failed to record intake"),
+      onError: (x: Error) => setFormErr(apiErrorMessage(x, "Failed to record intake")),
     });
   };
   const sourceMeters = meters.filter((m) => m.source_id === form.source_id);
@@ -575,7 +576,7 @@ function BalanceTab() {
     };
     create.mutate(payload, {
       onSuccess: () => { setErr(null); setShow(false); },
-      onError: (x: Error) => setFormErr((x as { detail?: string })?.detail ?? "Failed to record allocation"),
+      onError: (x: Error) => setFormErr(apiErrorMessage(x, "Failed to record allocation")),
     });
   };
 

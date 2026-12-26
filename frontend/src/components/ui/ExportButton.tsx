@@ -1,4 +1,5 @@
 "use client";
+import { apiErrorMessage } from "@/lib/api/errors";
 
 import { useState } from "react";
 import { Download, Loader2 } from "lucide-react";
@@ -22,7 +23,7 @@ export function ExportButton({ build, label = "Export", disabled }: { build: () 
       if (table.rows.length === 0) setProblem("There is nothing to export for the current filters.");
       else downloadTable(table, tenant.data?.name);
     } catch (e: unknown) {
-      setProblem((e as { detail?: string })?.detail ?? (e as Error)?.message ?? "The export could not be created. Try again.");
+      setProblem(apiErrorMessage(e, "The export could not be created. Try again."));
     } finally { setBusy(false); }
   };
   return (

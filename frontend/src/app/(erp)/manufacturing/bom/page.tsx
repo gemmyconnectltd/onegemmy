@@ -1,4 +1,5 @@
 "use client";
+import { apiErrorMessage } from "@/lib/api/errors";
 import { TableScroll } from "@/components/ui/TableScroll";
 import { useAppConfig } from "@/lib/appConfig";
 import { useState } from "react";
@@ -44,7 +45,7 @@ export default function BomPage() {
   const products = productsQ.data?.items ?? [];
 
   const loadError = bomsQ.error ?? productsQ.error;
-  const loadErrorMessage = loadError ? (loadError as { detail?: string })?.detail ?? "Failed to load bills of materials" : null;
+  const loadErrorMessage = loadError ? apiErrorMessage(loadError, "Failed to load bills of materials") : null;
   if (loadErrorMessage !== shownLoadError) {
     setShownLoadError(loadErrorMessage);
     if (loadErrorMessage !== null) setError(loadErrorMessage);
@@ -138,12 +139,12 @@ export default function BomPage() {
     if (editing) {
       updateBom.mutate({ id: editing.id, data: payload }, {
         onSuccess: () => { setError(null); closeForm(); },
-        onError: (err: Error) => setFormError((err as { detail?: string })?.detail ?? `Failed to update ${T.lower("bom")}`),
+        onError: (err: Error) => setFormError(apiErrorMessage(err, `Failed to update ${T.lower("bom")}`)),
       });
     } else {
       createBom.mutate(payload, {
         onSuccess: () => { setError(null); closeForm(); },
-        onError: (err: Error) => setFormError((err as { detail?: string })?.detail ?? `Failed to create ${T.lower("bom")}`),
+        onError: (err: Error) => setFormError(apiErrorMessage(err, `Failed to create ${T.lower("bom")}`)),
       });
     }
   };
@@ -159,7 +160,7 @@ export default function BomPage() {
       confirmLabel: "Delete",
       danger: true,
       onConfirm: () => deleteBom.mutateAsync(bom.id, {
-        onError: (err: Error) => setError((err as { detail?: string })?.detail ?? `Failed to delete ${T.lower("bom")}`),
+        onError: (err: Error) => setError(apiErrorMessage(err, `Failed to delete ${T.lower("bom")}`)),
       }),
     });
   };
@@ -170,7 +171,7 @@ export default function BomPage() {
       message: `Approve "${bom.name}" v${bom.version}? An approved ${T.lower("bom")} can no longer be edited — create a new version to make changes.`,
       confirmLabel: "Approve",
       onConfirm: () => approveBom.mutateAsync(bom.id, {
-        onError: (err: Error) => setError((err as { detail?: string })?.detail ?? `Failed to approve ${T.lower("bom")}`),
+        onError: (err: Error) => setError(apiErrorMessage(err, `Failed to approve ${T.lower("bom")}`)),
       }),
     });
   };

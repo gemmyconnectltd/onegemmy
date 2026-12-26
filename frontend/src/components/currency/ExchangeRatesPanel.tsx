@@ -1,4 +1,5 @@
 "use client";
+import { apiErrorMessage } from "@/lib/api/errors";
 import { TableScroll } from "@/components/ui/TableScroll";
 
 import { useState } from "react";
@@ -58,7 +59,7 @@ export function ExchangeRatesPanel({
       setRate("");
       setEffective("");
     } catch (err) {
-      setError((err as { detail?: string })?.detail ?? "Couldn't save the rate. Try again.");
+      setError(apiErrorMessage(err, "Couldn't save the rate. Try again."));
     }
   };
 

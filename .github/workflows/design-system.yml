@@ -1,10 +1,10 @@
 name: Pesaa UI quality
 on:
   pull_request:
-    paths: ['frontend/**', 'website/**', 'super-admin/**', 'ecommerce/**', 'design-system/**', 'scripts/*design*', '.github/workflows/design-system.yml']
+    paths: ['frontend/**', 'website/**', 'super-admin/**', 'ecommerce/**', 'design-system/**', 'scripts/*design*', 'scripts/*error-handling*', 'backend/app/**', '.github/workflows/design-system.yml']
   push:
     branches: [main]
-    paths: ['frontend/**', 'website/**', 'super-admin/**', 'ecommerce/**', 'design-system/**', 'scripts/*design*', '.github/workflows/design-system.yml']
+    paths: ['frontend/**', 'website/**', 'super-admin/**', 'ecommerce/**', 'design-system/**', 'scripts/*design*', 'scripts/*error-handling*', 'backend/app/**', '.github/workflows/design-system.yml']
 permissions:
   contents: read
 jobs:
@@ -31,6 +31,11 @@ jobs:
       - run: npm run typecheck
       - if: matrix.app == 'frontend'
         run: node --test tests/*.test.cjs
+      - if: matrix.app == 'frontend'
+        name: Validation & error-handling standard (docs/ERROR_HANDLING.md)
+        run: node ../scripts/check-error-handling.mjs && node --test ../scripts/error-handling.test.mjs
+      - if: matrix.app == 'frontend'
+        run: npx vitest run
       - name: Build with an app-only deployment context
         run: |
           isolated_app="$(mktemp -d)"

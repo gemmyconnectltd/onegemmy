@@ -1,4 +1,5 @@
 "use client";
+import { apiErrorMessage } from "@/lib/api/errors";
 import { useState } from "react";
 import { Plus, Trash2 } from "lucide-react";
 import { warehousesApi } from "@/lib/api";
@@ -12,7 +13,7 @@ import { SearchSelect } from "@/components/ui/SearchSelect";
 import { useDebouncedValue } from "@/lib/useDebouncedValue";
 
 type Line = { key: string; productId: string; variantId: string | null; name: string; counted: string };
-const fail = (cause: unknown) => (cause as { detail?: string })?.detail ?? (cause as Error)?.message ?? "That didn't work. Please try again.";
+const fail = (cause: unknown) => apiErrorMessage(cause, "That didn't work. Please try again.");
 
 /** Record what was physically counted. Nothing changes in stock until someone with authority approves the differences. */
 export function NewCountDrawer({ onClose }: { onClose: () => void }) {

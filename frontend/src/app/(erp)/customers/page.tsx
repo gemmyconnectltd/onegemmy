@@ -1,4 +1,5 @@
 "use client";
+import { apiErrorMessage, fieldErrorsOf } from "@/lib/api/errors";
 import { StatCard } from "@/components/ui/StatCard";
 import { ExportButton } from "@/components/ui/ExportButton";
 import { fetchEvery } from "@/lib/exportTable";
@@ -24,7 +25,7 @@ import type { ApiCustomer, ApiOrder } from "@/lib/api/sales";
 import { PaymentStatusBadge } from "@/components/accounting/InvoiceDocument";
 import { RecordPaymentDrawer } from "@/components/accounting/RecordPaymentDrawer";
 import { Drawer } from "@/components/ui/Drawer";
-import { Field, Input, Select } from "@/components/ui/Form";
+import { Field, FieldErrors, Input, Select } from "@/components/ui/Form";
 import { FormActions, FormErrorSummary, FormRow, FormSection, MoneyField } from "@/components/ui/FormKit";
 import { Button } from "@/components/ui/Button";
 import { BulkActionBar } from "@/components/ui/BulkActionBar";
@@ -115,6 +116,7 @@ export default function CustomersPage() {
   const [recordingPaymentFor, setRecordingPaymentFor] = useState<ApiOrder | null>(null);
   const [form, setForm] = useState<FormState>(EMPTY_FORM);
   const [formError, setFormError] = useState<string | null>(null);
+  const [formFailure, setFormFailure] = useState<unknown>(null);  // the server's answer: summary plus a message on each field
 
   // Reset to page 1 right where a filter changes, not via an effect.
   const onSearchChange = (v: string) => { setSearch(v); setPage(1); };
@@ -134,7 +136,7 @@ export default function CustomersPage() {
   const orders = useMemo(() => ordersQ.data?.items ?? [], [ordersQ.data]);
 
   const loadError = customersQ.error ?? ordersQ.error;
-  const loadErrorMessage = loadError ? (loadError as { detail?: string })?.detail ?? "Failed to load customers" : null;
+  const loadErrorMessage = loadError ? apiErrorMessage(loadError, "Failed to load customers") : null;
   if (loadErrorMessage !== shownLoadError) {
     setShownLoadError(loadErrorMessage);
     if (loadErrorMessage !== null) setError(loadErrorMessage);
@@ -209,13 +211,13 @@ export default function CustomersPage() {
   }
 
   // form helpers
-  const openAdd = () => { setForm(EMPTY_FORM); setFormError(null); setShowAdd(true); };
+  const openAdd = () => { setForm(EMPTY_FORM); setFormError(null); setFormFailure(null); setShowAdd(true); };
   const openEdit = (c: ApiCustomer) => {
     setEditing(c);
     setForm({ name: c.name, email: c.email ?? "", phone: c.phone ?? "", address: c.address ?? "", tin: c.tin ?? "", customer_type: c.customer_type, is_active: c.is_active, credit_daily_limit: c.credit_daily_limit == null ? "" : String(c.credit_daily_limit) });
     setFormError(null);
   };
-  const closeDrawer = () => { setShowAdd(false); setEditing(null); };
+  const closeDrawer = () => { setShowAdd(false); setEditing(null); setFormFailure(null); };
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -233,7 +235,8 @@ export default function CustomersPage() {
       customer_type: form.customer_type,
       is_active: form.is_active,
     };
-    const onError = (err: Error) => setFormError((err as { detail?: string })?.detail ?? "Failed to save customer");
+    setFormFailure(null);
+    const onError = (err: Error) => setFormFailure(err);
     const onSuccess = () => { setError(null); closeDrawer(); };
     if (editing) {
       updateCustomer.mutate({ id: editing.id, data: payload }, { onSuccess, onError });
@@ -251,7 +254,7 @@ export default function CustomersPage() {
       onConfirm: () => {
         return deleteCustomer.mutateAsync(id, {
           onSuccess: () => { if (viewing?.id === id) setViewing(null); },
-          onError: (err: Error) => setError((err as { detail?: string })?.detail ?? "Failed to delete customer"),
+          onError: (err: Error) => setError(apiErrorMessage(err, "Failed to delete customer")),
         });
       },
     });
@@ -600,9 +603,10 @@ export default function CustomersPage() {
         description={editing ? editing.name : "Add a customer to track their orders and spending"}
         size="md">
         <form onSubmit={handleSubmit} className="space-y-5 p-4 sm:p-5">
-          <FormErrorSummary errors={formError} />
+          <FormErrorSummary errors={formError} error={formFailure} />
+          <FieldErrors errors={fieldErrorsOf(formFailure)}>
           <FormSection variant="plain" title="Basic information">
-            <FormRow><Field label="Full name" required>
+            <FormRow><Field label="Full name" required name="name">
               <Input autoFocus required value={form.name} onChange={(e) => setForm((f) => ({ ...f, name: e.target.value }))} placeholder="e.g. Jean Pierre" />
             </Field></FormRow>
             <Field label="Customer type">
@@ -617,14 +621,15 @@ export default function CustomersPage() {
             </Field>
           </FormSection>
           <FormSection variant="plain" title="Contact details">
-            <Field label="Phone"><Input type="tel" value={form.phone} onChange={(e) => setForm((f) => ({ ...f, phone: e.target.value }))} placeholder="+250 788 123 456" /></Field>
-            <Field label="Email"><Input type="email" value={form.email} onChange={(e) => setForm((f) => ({ ...f, email: e.target.value }))} placeholder="jean@example.com" /></Field>
-            <FormRow><Field label="Address"><Input value={form.address} onChange={(e) => setForm((f) => ({ ...f, address: e.target.value }))} placeholder="Street, City" /></Field></FormRow>
+            <Field label="Phone" name="phone"><Input type="tel" value={form.phone} onChange={(e) => setForm((f) => ({ ...f, phone: e.target.value }))} placeholder="+250 788 123 456" /></Field>
+            <Field label="Email" name="email"><Input type="email" value={form.email} onChange={(e) => setForm((f) => ({ ...f, email: e.target.value }))} placeholder="jean@example.com" /></Field>
+            <FormRow><Field label="Address" name="address"><Input value={form.address} onChange={(e) => setForm((f) => ({ ...f, address: e.target.value }))} placeholder="Street, City" /></Field></FormRow>
           </FormSection>
           <FormSection variant="plain" title="Tax and credit">
-            <Field label="TIN" required hint="Tax identification number, for individuals and businesses."><Input value={form.tin} maxLength={50} inputMode="numeric" onChange={(e) => setForm({ ...form, tin: e.target.value })} placeholder="e.g. 100200300" /></Field>
-            {hasPermission("credit:approve") && <MoneyField label="Daily credit limit" aria-label="Customer daily credit limit" currency={currency} value={form.credit_daily_limit} onChange={(value) => setForm((f) => ({ ...f, credit_daily_limit: value }))} hint="Empty uses the business default. Zero requires approval for any credit." />}
+            <Field label="TIN" required name="tin" hint="Tax identification number, for individuals and businesses."><Input value={form.tin} maxLength={50} inputMode="numeric" onChange={(e) => setForm({ ...form, tin: e.target.value })} placeholder="e.g. 100200300" /></Field>
+            {hasPermission("credit:approve") && <MoneyField id="credit_daily_limit" label="Daily credit limit" aria-label="Customer daily credit limit" currency={currency} value={form.credit_daily_limit} onChange={(value) => setForm((f) => ({ ...f, credit_daily_limit: value }))} hint="Empty uses the business default. Zero requires approval for any credit." />}
           </FormSection>
+          </FieldErrors>
           <FormActions sticky onCancel={closeDrawer} busy={saving} disabled={!form.name.trim()} submitLabel={editing ? "Save Changes" : "Add Customer"} />
         </form>
       </Drawer>

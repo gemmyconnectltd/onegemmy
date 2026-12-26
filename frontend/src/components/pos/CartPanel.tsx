@@ -1,4 +1,5 @@
 "use client";
+import { apiErrorMessage } from "@/lib/api/errors";
 
 import { useAuth } from "@/lib/auth";
 import { VAT_LABELS, type TaxPreviewLine } from "@/lib/api/sales";
@@ -124,7 +125,7 @@ export function CartPanel({
       const res = await createCustomer.mutateAsync({ name: newCust.name.trim(), phone: newCust.phone.trim() || null, email: newCust.email.trim() || null, customer_type: newCust.type, address: newCust.address.trim() || null, tin: newCust.tin.trim() || null, source: "pos", is_active: true });
       pickCustomer(res.data.id, res.data.name);
     } catch (err) {
-      setCustError((err as { detail?: string })?.detail ?? "The customer could not be saved. Try again.");
+      setCustError(apiErrorMessage(err, "The customer could not be saved. Try again."));
     }
   };
 

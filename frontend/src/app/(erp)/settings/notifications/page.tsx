@@ -1,4 +1,5 @@
 "use client";
+import { apiErrorMessage } from "@/lib/api/errors";
 
 import { useState } from "react";
 import { Bell, Mail, Send, Trash2, Users } from "lucide-react";
@@ -22,7 +23,7 @@ export default function NotificationsSettingsPage() {
   const [tab, setTab] = useState<(typeof TABS)[number]>("General");
   const q = useNotificationAdmin();
   const d = q.data;
-  const fail = (e: unknown) => toast((e as { detail?: string })?.detail ?? "Could not save", "error");
+  const fail = (e: unknown) => toast(apiErrorMessage(e, "Could not save"), "error");
   const saveSettings = useNotificationAction(notificationsApi.saveSettings);
   const saveRule = useNotificationAction(({ event, ...r }: NotificationEventRule) => notificationsApi.saveRule(event, r));
   const addRecipient = useNotificationAction(notificationsApi.addRecipient);

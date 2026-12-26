@@ -1,6 +1,6 @@
 /** App-wide confirm and toast, rendered by <FeedbackHost/> (never the browser's alert / confirm / prompt). */
 export interface ConfirmRequest { title: string; message: string; confirmLabel?: string; cancelLabel?: string; danger?: boolean }
-export interface Toast { id: number; message: string; tone: "success" | "error" | "info" }
+export interface Toast { id: number; message: string; tone: "success" | "error" | "warning" | "info" | "loading" }
 
 type State = { confirm: (ConfirmRequest & { resolve: (ok: boolean) => void }) | null; toasts: Toast[] };
 let state: State = { confirm: null, toasts: [] };
@@ -23,8 +23,25 @@ export const confirmDiscard = (message = "Discard unsaved changes?") =>
   askConfirm({ title: "Discard changes?", message, confirmLabel: "Discard", cancelLabel: "Keep editing", danger: true });
 
 let next = 1;
-export function toast(message: string, tone: Toast["tone"] = "success", ms = 4000) {
+const timers = new Map<number, number>();
+
+/** Close one toast now. */
+export function dismissToast(id: number) {
+  const timer = timers.get(id);
+  if (timer !== undefined && typeof window !== "undefined") window.clearTimeout(timer);
+  timers.delete(id);
+  emit({ toasts: state.toasts.filter((t) => t.id !== id) });
+}
+
+/** A short notice in the top-right corner. Errors and warnings stay longer (people need time to read what to do) and can be
+ *  closed; a loading toast stays until it is replaced or dismissed. The same message is never shown twice at once.
+ *  Returns the toast's id. Field problems belong next to the field (FormErrorSummary / Field error), not in a toast. */
+export function toast(message: string, tone: Toast["tone"] = "success", ms?: number): number {
+  const existing = state.toasts.find((t) => t.message === message && t.tone === tone);
+  if (existing) dismissToast(existing.id);
   const id = next++;
-  emit({ toasts: [...state.toasts, { id, message, tone }] });
-  if (typeof window !== "undefined") window.setTimeout(() => emit({ toasts: state.toasts.filter((t) => t.id !== id) }), ms);
+  emit({ toasts: [...state.toasts.slice(-3), { id, message, tone }] });
+  const duration = ms ?? (tone === "error" ? 9000 : tone === "warning" ? 7000 : tone === "loading" ? 0 : 4000);
+  if (duration > 0 && typeof window !== "undefined") timers.set(id, window.setTimeout(() => dismissToast(id), duration));
+  return id;
 }

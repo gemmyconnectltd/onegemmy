@@ -1,4 +1,5 @@
 "use client";
+import { apiErrorMessage } from "@/lib/api/errors";
 
 import Link from "next/link";
 import { useState } from "react";
@@ -106,7 +107,7 @@ function AssignDrawer({ open, onClose, branchId, branchName }: { open: boolean; 
   const assign = async (u: AccessRow) => {
     setError(null);
     try { await update.mutateAsync({ id: u.id, data: withBranch(u.branches.map((b) => b.id), branchId) }); }
-    catch (e: unknown) { setError((e as { detail?: string })?.detail ?? "Couldn't assign this person."); }
+    catch (e: unknown) { setError(apiErrorMessage(e, "Couldn't assign this person.")); }
   };
   return (
     <Drawer open={open} onClose={onClose} title={`Assign to ${branchName}`} size="md">

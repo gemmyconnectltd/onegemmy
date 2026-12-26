@@ -1,4 +1,5 @@
 "use client";
+import { apiErrorMessage } from "@/lib/api/errors";
 
 import { ReceiptText, Info } from "lucide-react";
 import { useState, type ReactNode } from "react";
@@ -30,7 +31,7 @@ function CreditLimitCard({ tenant, canEdit, symbol }: { tenant: Tenant; canEdit:
       await updateTenant.mutateAsync({ id: tenant.id, data: { credit_daily_limit: value.trim() === "" ? null : Number(value) } });
       setSaved(true);
     } catch (err) {
-      setError((err as { detail?: string })?.detail ?? "Couldn't save the credit limit.");
+      setError(apiErrorMessage(err, "Couldn't save the credit limit."));
     }
   };
 
@@ -72,7 +73,7 @@ function ApprovalRulesCard({ tenant, canEdit, symbol }: { tenant: Tenant; canEdi
     try {
       await updateTenant.mutateAsync({ id: tenant.id, data: { debt_limit_per_client: limit.trim() === "" ? null : Number(limit), approval_rules: { ...(tenant.approval_rules ?? {}), ...Object.fromEntries(APPROVAL_KINDS.map((k) => [k.key, on(k.key)])) } } });
       setSaved(true);
-    } catch (err) { setError((err as { detail?: string })?.detail ?? "Couldn't save the approval rules."); }
+    } catch (err) { setError(apiErrorMessage(err, "Couldn't save the approval rules.")); }
   };
   return (
     <SettingsCard title="Approval rules" description="What your team must ask an owner about first. Owners and approvers are never held up by these.">
@@ -110,7 +111,7 @@ function SalesPoliciesCard({ tenant, canEdit }: { tenant: Tenant; canEdit: boole
   const save = async () => {
     setError(null);
     try { await update.mutateAsync({ id: tenant.id, data: { approval_rules: { ...saved, ...Object.fromEntries(SALES_POLICIES.map((p) => [p.key, rules[p.key] === true])) } } }); setDone(true); }
-    catch (err) { setError((err as { detail?: string })?.detail ?? "Couldn't save the sales policies."); }
+    catch (err) { setError(apiErrorMessage(err, "Couldn't save the sales policies.")); }
   };
   return (
     <SettingsCard title="Sales policies" description="How your sales team works. All are off until you switch them on, and other businesses are not affected.">
@@ -133,7 +134,7 @@ function QuotationTermsCard({ tenant, canEdit }: { tenant: Tenant; canEdit: bool
   const save = async () => {
     setError(null);
     try { await update.mutateAsync({ id: tenant.id, data: { quotation_terms: value.trim() || null } }); setDone(true); }
-    catch (err) { setError((err as { detail?: string })?.detail ?? "Couldn't save the quotation terms."); }
+    catch (err) { setError(apiErrorMessage(err, "Couldn't save the quotation terms.")); }
   };
   return (
     <SettingsCard title="Quotation terms" description="Printed at the foot of every quotation, for example your bank details and how long an offer is valid. Each new quotation starts from this text.">
@@ -180,7 +181,7 @@ function VatDetails({ tenant, canEdit }: { tenant: Tenant; canEdit: boolean }) {
       await qc.invalidateQueries({ queryKey: ["sales", "vat-rate"] });
       setSaved(true);
     } catch (err) {
-      setError((err as { detail?: string })?.detail ?? "Couldn't save the VAT settings.");
+      setError(apiErrorMessage(err, "Couldn't save the VAT settings."));
     }
   };
   return <>

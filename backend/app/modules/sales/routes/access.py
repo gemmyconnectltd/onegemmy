@@ -26,6 +26,10 @@ async def order_access(request: Request, db: DbSession, user: CurrentUser, branc
         if order and branch and order.branch_id != branch:
             raise ForbiddenError("This sale belongs to another branch")
     if request.method == "PATCH":
-        data = await request.json()
+        try:
+            data = await request.json()
+        except ValueError:
+            data = None  # not JSON: the endpoint's own validation answers
+        data = data if isinstance(data, dict) else {}
         if branch and "branch_id" in data and data["branch_id"] != str(branch):
             raise ForbiddenError("A sale cannot be moved outside the active branch")

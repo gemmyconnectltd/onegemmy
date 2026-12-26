@@ -1,4 +1,5 @@
 "use client";
+import { apiErrorMessage } from "@/lib/api/errors";
 
 import { useState, type FormEvent } from "react";
 import { Plus, Search } from "lucide-react";
@@ -18,7 +19,7 @@ import { useDebouncedValue } from "@/lib/useDebouncedValue";
 const EMPTY = { name: "", type: "Email", status: "Draft", start_date: "", target_count: "0", sent_count: "0", opened_count: "0" };
 const TYPES = ["Email", "SMS", "Social"];
 const STATUSES = ["Draft", "Active", "Paused", "Completed"];
-const errorText = (error: unknown) => (error as { detail?: string })?.detail ?? "Could not save this campaign.";
+const errorText = (error: unknown) => apiErrorMessage(error, "Could not save this campaign.");
 
 export default function CampaignsPage() {
   const { hasPermission } = useAuth();
