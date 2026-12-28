@@ -4,14 +4,12 @@ import { useMemo, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { ArrowRightLeft, Check, ChevronRight, Eye, Lock, Plus, RotateCcw, Save, Undo2, Wand2 } from "lucide-react";
 import { MoveBusiness } from "./MoveBusiness";
+import { UpdateBusinesses } from "./UpdateBusinesses";
 import type { IndustryModule, IndustryModulesOverview, IndustryModulesPreview } from "@/lib/api/admin";
 import { adminApi } from "@/lib/api";
 import { apiErrorMessage } from "@/lib/api/client";
 import { useApplyIndustryModules, useIndustryModules, useSaveIndustryModules } from "@/lib/api/hooks";
-import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
-import { useConfirmDialog } from "@/components/ui/ConfirmDialog";
-import { DataCard, thClass } from "@/components/ui/DataTable";
 import { EmptyState, ErrorState } from "@/components/ui/EmptyState";
 import { Field, Select } from "@/components/ui/Form";
 import { PageHeader } from "@/components/ui/PageHeader";
@@ -61,7 +59,6 @@ export default function ModulesByIndustryPage() {
   const qc = useQueryClient();
   const save = useSaveIndustryModules();
   const apply = useApplyIndustryModules();
-  const { confirm, dialog } = useConfirmDialog();
   const [edits, setDraft] = useState<Draft | null>(null);
   const [open, setOpen] = useState<Record<string, boolean>>({});
   const [notice, setNotice] = useState<Notice>(null);
@@ -70,11 +67,14 @@ export default function ModulesByIndustryPage() {
   const [result, setPreview] = useState<(IndustryModulesPreview & { key: string }) | null>(null);
   const [previewing, setPreviewing] = useState(false);
   const [moving, setMoving] = useState(false);
+  // The window listing the businesses to update; `saved` when it opened straight after saving the rules.
+  const [listing, setListing] = useState<"saved" | "preview" | null>(null);
 
   const saved = useMemo(() => (query.data ? toDraft(query.data) : null), [query.data]);
   const draft = edits ?? saved;
   const dirty = !!edits && !!saved && !same(edits, saved);
   const preview = result && result.key === `${scope}|${override}` ? result : null;
+  const showPreview = (p: (IndustryModulesPreview & { key: string }) | null) => { setPreview(p); setListing(null); };
 
   if (query.isLoading) return <PageLoader />;
   if (query.isError || !query.data || !draft) return <ErrorState message={failed(query.error, "Could not load modules by industry.")} onRetry={() => void query.refetch()} />;
@@ -83,19 +83,55 @@ export default function ModulesByIndustryPage() {
   const industryLabel = (value: string | null) => data.industries.find((i) => i.value === value)?.label.replace(/\s*\(.*\)$/, "") ?? value ?? "No industry";
   const kindLabel = (value: string | null) => data.industries.flatMap((i) => i.kinds).find((k) => k.value === value)?.label;
 
-  const setIndustry = (industry: string, key: string) =>
-    setDraft({ ...draft, industries: { ...draft.industries, [industry]: toggle(draft.industries[industry] ?? [], key, data.modules) } });
+  // Switching a module for an industry switches it for that industry's kinds with their own set too (their other differences stay).
+  const setIndustry = (industry: string, key: string) => {
+    const next = toggle(draft.industries[industry] ?? [], key, data.modules);
+    const on = next.includes(key);
+    const kinds = { ...draft.kinds };
+    for (const k of data.industries.find((i) => i.value === industry)?.kinds ?? []) {
+      const own = kinds[k.value];
+      if (own && own.includes(key) !== on) kinds[k.value] = toggle(own, key, data.modules);
+    }
+    setDraft({ ...draft, industries: { ...draft.industries, [industry]: next }, kinds });
+  };
   const setKind = (kind: string, modules: string[] | null) => {
     const kinds = { ...draft.kinds };
     if (modules) kinds[kind] = modules; else delete kinds[kind];
     setDraft({ ...draft, kinds });
   };
 
+  // The industries whose rules this save changes (a kind counts as its industry).
+  const changedIndustries = () => {
+    if (!saved) return [];
+    const out = new Set<string>();
+    for (const i of data.industries) {
+      if (JSON.stringify(draft.industries[i.value] ?? []) !== JSON.stringify(saved.industries[i.value] ?? [])) out.add(i.value);
+      for (const k of i.kinds) if (JSON.stringify(draft.kinds[k.value] ?? null) !== JSON.stringify(saved.kinds[k.value] ?? null)) out.add(i.value);
+    }
+    return [...out];
+  };
+
+  // Saving then offers to bring the businesses already in those industries in line, so a switch takes effect straight away.
   const onSave = () => {
     if (save.isPending) return;
     setNotice(null);
+    const changed = changedIndustries();
+    const target = changed.length === 1 ? changed[0] : "";
     save.mutate(draft, {
-      onSuccess: (r) => { qc.setQueryData(["admin", "industry-modules"], r); setDraft(null); setPreview(null); setNotice({ ok: true, text: "Saved. New rules apply to existing businesses once you update them below." }); },
+      onSuccess: async (r) => {
+        qc.setQueryData(["admin", "industry-modules"], r);
+        setDraft(null);
+        setScope(target);
+        setOverride(false);
+        let found: IndustryModulesPreview;
+        try { found = (await adminApi.previewIndustryModules(target, false)).data; }
+        catch (cause) { showPreview(null); setNotice({ ok: false, text: failed(cause, "Saved, but the changes for existing businesses couldn't be worked out. Use step 2 below.") }); return; }
+        showPreview({ ...found, key: `${target}|false` });
+        const n = found.changes.length;
+        if (!n) { setNotice({ ok: true, text: "Saved. Businesses already in these industries match the new rules." }); return; }
+        setListing("saved");
+        setNotice({ ok: true, text: "Saved. Existing businesses change only once you update them." });
+      },
       onError: (cause) => setNotice({ ok: false, text: failed(cause, "The rules couldn't be saved.") }),
     });
   };
@@ -104,22 +140,21 @@ export default function ModulesByIndustryPage() {
     if (previewing) return;
     setPreviewing(true);
     setNotice(null);
-    try { setPreview({ ...(await adminApi.previewIndustryModules(scope, override)).data, key: `${scope}|${override}` }); }
+    try {
+      const found = (await adminApi.previewIndustryModules(scope, override)).data;
+      showPreview({ ...found, key: `${scope}|${override}` });
+      if (found.changes.length) setListing("preview");
+    }
     catch (cause) { setNotice({ ok: false, text: failed(cause, "Could not work out the changes.") }); }
     finally { setPreviewing(false); }
   };
 
-  const onApply = () => {
-    if (!preview?.changes.length || apply.isPending) return;
-    const n = preview.changes.length;
-    confirm({
-      title: `Update ${n} business${n === 1 ? "" : "es"}?`,
-      message: "Their modules will be switched on and off as shown. Modules with data stay on, and every change is recorded in the audit log.",
-      confirmLabel: "Update modules",
-      onConfirm: () => apply.mutate({ industry: scope || null, override }, {
-        onSuccess: (r) => { setPreview(null); setNotice({ ok: true, text: r.message ?? `Modules updated for ${r.data.changed} businesses.` }); },
-        onError: (cause) => setNotice({ ok: false, text: failed(cause, "The businesses couldn't be updated.") }),
-      }),
+  const onApply = (tenantIds: string[] | null) => {
+    if (!preview || apply.isPending) return;
+    const afterSave = listing === "saved";
+    apply.mutate({ industry: scope || null, override, ...(tenantIds ? { tenant_ids: tenantIds } : {}) }, {
+      onSuccess: (r) => { showPreview(null); setNotice({ ok: true, text: `${afterSave ? "Saved, and m" : "M"}odules updated for ${r.data.changed.toLocaleString()} business${r.data.changed === 1 ? "" : "es"}.` }); },
+      onError: (cause) => setNotice({ ok: false, text: failed(cause, "The businesses couldn't be updated.") }),
     });
   };
 
@@ -128,8 +163,13 @@ export default function ModulesByIndustryPage() {
 
 
   return <div className="space-y-6">
-    {dialog}
-    <MoveBusiness open={moving} onClose={() => setMoving(false)} data={data} onDone={(text) => { setPreview(null); setNotice({ ok: true, text }); }} />
+    {preview && listing && preview.changes.length > 0 && <UpdateBusinesses key={preview.key} preview={preview} pending={apply.isPending}
+      title={listing === "saved" ? "Rules saved. Update existing businesses?" : "Update existing businesses"}
+      description={listing === "saved"
+        ? `New businesses get the new rules straight away. These ${preview.changes.length.toLocaleString()} existing business${preview.changes.length === 1 ? "" : "es"} change only if you update them.`
+        : `${preview.changes.length.toLocaleString()} of ${preview.businesses.toLocaleString()} businesses would change.`}
+      onClose={() => setListing(null)} onUpdate={onApply} name={name} industryLabel={industryLabel} kindLabel={kindLabel} />}
+    <MoveBusiness open={moving} onClose={() => setMoving(false)} data={data} onDone={(text) => { showPreview(null); setNotice({ ok: true, text }); }} />
     <PageHeader title="Modules by industry"
       subtitle="Choose the modules each kind of business starts with. The plan still decides what a business may use."
       actions={<Button variant="outline" size="sm" onClick={() => setMoving(true)}><ArrowRightLeft size={14} aria-hidden /> Move a business</Button>} />
@@ -229,32 +269,10 @@ export default function ModulesByIndustryPage() {
 
       {preview && (preview.changes.length === 0
         ? <EmptyState title="Nothing to change" description={`All ${preview.businesses} businesses already match the rules.`} />
-        : <>
-          <DataCard label="Changes">
-            <table className="w-full min-w-[760px] text-left text-sm">
-              <thead><tr className="border-b border-border">
-                <th className={thClass}>Business</th><th className={thClass}>Industry</th><th className={thClass}>Switch on</th><th className={thClass}>Switch off</th><th className={thClass}>Kept as is</th>
-              </tr></thead>
-              <tbody className="divide-y divide-border">
-                {preview.changes.map((c) => <tr key={c.tenant_id}>
-                  <td className="px-4 py-2.5"><p className="font-semibold">{c.name}</p><p className="font-mono text-[11px] text-muted">{c.slug}</p></td>
-                  <td className="px-4 py-2.5 text-[13px]">{industryLabel(c.industry)}{kindLabel(c.business_kind) && <span className="block text-[12px] text-muted">{kindLabel(c.business_kind)}</span>}</td>
-                  <td className="px-4 py-2.5"><div className="flex flex-wrap gap-1">{c.on.map((k) => <Badge key={k} tone="green">{name(k)}</Badge>)}{!c.on.length && <span className="text-muted">-</span>}</div></td>
-                  <td className="px-4 py-2.5"><div className="flex flex-wrap gap-1">{c.off.map((k) => <Badge key={k} tone="slate">{name(k)}</Badge>)}{!c.off.length && <span className="text-muted">-</span>}</div></td>
-                  <td className="px-4 py-2.5 text-[12px] text-muted">
-                    {c.kept_data.length > 0 && <p>Has data: {c.kept_data.map(name).join(", ")}</p>}
-                    {c.kept_own.length > 0 && <p>Set by the business: {c.kept_own.map(name).join(", ")}</p>}
-                    {!c.kept_data.length && !c.kept_own.length && "-"}
-                  </td>
-                </tr>)}
-              </tbody>
-            </table>
-          </DataCard>
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <p className="text-[13px] text-muted">{preview.changes.length} of {preview.businesses} businesses will change.</p>
-            <Button onClick={onApply} disabled={apply.isPending}>{apply.isPending ? "Updating…" : `Update ${preview.changes.length} business${preview.changes.length === 1 ? "" : "es"}`}</Button>
-          </div>
-        </>)}
+        : <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-surface px-4 py-3">
+          <p className="text-[13px] text-muted"><span className="font-semibold text-foreground">{preview.changes.length.toLocaleString()}</span> of {preview.businesses.toLocaleString()} businesses would change.</p>
+          <Button onClick={() => setListing("preview")}><Eye size={14} aria-hidden /> Choose businesses to update</Button>
+        </div>)}
     </section>
 
     {dirty && <div role="region" aria-label="Unsaved changes" className="sticky bottom-3 z-30 rounded-xl border border-border bg-card shadow-lg">

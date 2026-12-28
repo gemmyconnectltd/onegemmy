@@ -40,6 +40,8 @@ class RulesIn(BaseModel):
 class ApplyIn(BaseModel):
     industry: str | None = Field(None, max_length=100)
     override: bool = False
+    # Only these businesses; left out, every business that would change is updated.
+    tenant_ids: list[uuid.UUID] | None = Field(None, max_length=5000)
 
 
 async def _overview(db: DbSession) -> dict:
@@ -128,6 +130,9 @@ async def preview_industry_modules(
 @router.post("/apply")
 async def apply_industry_modules(data: ApplyIn, db: DbSession, admin: SuperUser):
     changes, total = await plan_changes(db, industry=data.industry or None, override=data.override)
+    if data.tenant_ids is not None:
+        chosen = set(data.tenant_ids)
+        changes = [c for c in changes if c.tenant.id in chosen]
     changed = await apply_changes(
         db, changes, actor_id=admin.id, actor_name=admin.full_name or admin.email
     )

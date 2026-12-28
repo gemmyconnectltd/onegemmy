@@ -605,7 +605,12 @@ export default function POSPage() {
   };
 
   const checkoutReference = useRef<string>("");
-  const discountSettings = useDiscountSettings();
+  // Discounts at the till only while the Discounts & Promotions module is on for the business (plan, Pesaa and the business's own
+  // switch, as the sidebar). Off: no discount or coupon controls and prices are not sent for discount pricing.
+  const discountsOn = entitlementFeatures ? entitlementFeatures.discounts === true : true;
+  const discountSettingsQuery = useDiscountSettings();
+  const discountSettings = discountsOn || !discountSettingsQuery.data ? discountSettingsQuery
+    : { ...discountSettingsQuery, data: { ...discountSettingsQuery.data, enabled: false } };
   const [couponCode, setCouponCode] = useState("");
   const [manualValue, setManualValue] = useState("");
   const [manualKind, setManualKind] = useState<"percent" | "fixed">("percent");
@@ -954,7 +959,7 @@ export default function POSPage() {
             /></div></div>
   );
   const paymentPanel = (<>
-              {discountSettings.data && <PosDiscounts settings={discountSettings.data} canApply={hasPermission("discounts:apply")} cart={cart} pricing={livePricing}
+              {discountsOn && discountSettings.data && <PosDiscounts settings={discountSettings.data} canApply={hasPermission("discounts:apply")} cart={cart} pricing={livePricing}
                 error={discountPricing.error?.message} coupon={pricingInput.coupon_codes[0] ?? ""} onCoupon={code => { setCouponCode(code); setApprovalId(undefined); setCashGiven(""); }}
                 onManual={(request: ManualRequest) => {
                   setDiscountReason(request.reason); setApprovalId(undefined); setCashGiven("");

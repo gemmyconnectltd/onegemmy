@@ -81,6 +81,7 @@ async def test_super_admin_page_endpoints(db):
 
     await db.execute(delete(PlatformSetting).where(PlatformSetting.key.in_([RULES_KEY, APPLIED_KEY])))
     tenant = await _tenant(db, "Healthcare", "healthcare-laboratory")
+    other = await _tenant(db, "Healthcare", "healthcare-laboratory")
 
     async def _db():
         yield db
@@ -102,10 +103,12 @@ async def test_super_admin_page_endpoints(db):
             preview = (await client.get("/api/v1/admin/industry-modules/preview", params={"industry": "Healthcare"})).json()["data"]
             row = next(c for c in preview["changes"] if c["slug"] == tenant.slug)
             assert row["on"] == ["repairs"]
-            applied = await client.post("/api/v1/admin/industry-modules/apply", json={"industry": "Healthcare", "override": False})
-            assert applied.status_code == 200 and applied.json()["data"]["changed"] >= 1
+            applied = await client.post("/api/v1/admin/industry-modules/apply", json={"industry": "Healthcare", "override": False, "tenant_ids": [str(tenant.id)]})
+            assert applied.status_code == 200 and applied.json()["data"]["changed"] == 1
             await db.refresh(tenant)
+            await db.refresh(other)
             assert tenant.module_activation["repairs"] is True and tenant.module_activation["services"] is False
+            assert not (other.module_activation or {}).get("repairs")  # not chosen, left alone
     finally:
         app.dependency_overrides.pop(get_db, None)
         app.dependency_overrides.pop(get_current_active_superuser, None)

@@ -916,7 +916,7 @@ export const adminApi = {
     request<SingleResponse<IndustryModulesOverview>>(`${B}/industry-modules`, { method: "PUT", body: JSON.stringify(data) }),
   previewIndustryModules: (industry: string, override: boolean) =>
     request<SingleResponse<IndustryModulesPreview>>(`${B}/industry-modules/preview${qs({ industry: industry || undefined, override: override ? "true" : undefined })}`),
-  applyIndustryModules: (data: { industry: string | null; override: boolean }) =>
+  applyIndustryModules: (data: { industry: string | null; override: boolean; tenant_ids?: string[] }) =>
     request<SingleResponse<{ changed: number; businesses: number }>>(`${B}/industry-modules/apply`, { method: "POST", body: JSON.stringify(data) }),
   previewIndustryMove: (tenantId: string, industry: string, businessKind: string) =>
     request<SingleResponse<IndustryMovePreview>>(`${B}/industry-modules/businesses/${tenantId}/move-preview${qs({ industry, business_kind: businessKind || undefined })}`),
