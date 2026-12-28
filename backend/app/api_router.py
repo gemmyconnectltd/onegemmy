@@ -8,6 +8,8 @@ from app.modules.admin.analytics import router as admin_analytics_router
 from app.modules.admin.data_management.routes import router as admin_data_management_router
 from app.modules.admin.email_problems_routes import router as email_problems_router
 from app.modules.admin.features import router as admin_features_router
+from app.modules.admin.industries import router as admin_industries_router
+from app.modules.admin.industry_modules import router as admin_industry_modules_router
 from app.modules.admin.lifecycle import router as admin_lifecycle_router
 from app.modules.admin.ownership import router as admin_ownership_router
 from app.modules.admin.routes import router as admin_router
@@ -67,6 +69,8 @@ api_router.include_router(admin_transactions_router)
 api_router.include_router(admin_lifecycle_router)
 api_router.include_router(admin_ownership_router)
 api_router.include_router(admin_features_router)
+api_router.include_router(admin_industry_modules_router)
+api_router.include_router(admin_industries_router)
 api_router.include_router(admin_data_management_router)
 api_router.include_router(traffic_admin_router)
 api_router.include_router(traffic_public_router)

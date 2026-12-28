@@ -120,34 +120,35 @@ BUSINESS_KINDS: dict[str, list[dict[str, str]]] = {
 FALLBACK_TEMPLATE = "general-merchandise"
 
 
-def kinds_for(industry: str | None) -> list[dict[str, str]]:
-    """The kinds of business offered for an industry; one typed under "Other" gets the "Other" kinds."""
-    if not industry:
-        return []
-    return BUSINESS_KINDS.get(industry, BUSINESS_KINDS["Other"])
+def _cat(cat):
+    from app.modules.tenants.industry_catalogue import DEFAULT
+
+    return cat or DEFAULT
 
 
-def kind(value: str | None) -> dict[str, str] | None:
-    return next((k for kinds in BUSINESS_KINDS.values() for k in kinds if k["value"] == value), None) if value else None
+def kinds_for(industry: str | None, cat=None) -> list[dict[str, str]]:
+    """The kinds of business for an industry; one typed under "Other" gets the "Other" kinds. ``cat`` is the
+    catalogue as Super Admin edited it (industry_catalogue.load_catalogue); without it, the built-in lists."""
+    return [{k: v for k, v in kind.items() if k != "active"} for kind in _cat(cat).kinds_for(industry)]
 
 
-def suggested_template(industry: str | None, business_kind: str | None) -> str | None:
+def kind(value: str | None, cat=None) -> dict[str, str] | None:
+    return _cat(cat).kind(value)
+
+
+def suggested_template(industry: str | None, business_kind: str | None, cat=None) -> str | None:
     """The category template to start from: the business kind's own, else the only one for its industry, else General
     Merchandise for "Other" or a typed industry. None for a business that hasn't said its industry yet."""
-    if (k := kind(business_kind)) is not None:
-        return k["template"]
-    if not industry:
-        return None
-    choices = {k["template"] for k in kinds_for(industry)}
-    return choices.pop() if len(choices) == 1 else (FALLBACK_TEMPLATE if industry not in BUSINESS_KINDS else None)
+    return _cat(cat).suggested_template(industry, business_kind)
 
 
 # The Business details answers that must be given before the step counts as done.
 REQUIRED_DETAILS = ("business_type", "industry", "business_kind", "business_category", "employee_count", "business_location")
 
 
-def options() -> dict:
-    return {"business_types": BUSINESS_TYPES, "industries": INDUSTRIES, "business_kinds": BUSINESS_KINDS, "business_categories": BUSINESS_CATEGORIES,
+def options(cat=None) -> dict:
+    industries, kinds = _cat(cat).offered()
+    return {"business_types": BUSINESS_TYPES, "industries": industries, "business_kinds": kinds, "business_categories": BUSINESS_CATEGORIES,
             "employee_counts": EMPLOYEE_COUNTS, "heard_about": HEARD_ABOUT}
 
 
@@ -164,6 +165,7 @@ async def state(db, tenant_id) -> dict:
     from app.modules.inventory.models.category import Category
     from app.modules.inventory.models.product import Product
     from app.modules.sales.models.order import Order
+    from app.modules.tenants.industry_catalogue import load_catalogue
     from app.modules.tenants.models.branch import Branch
     from app.modules.tenants.service.feature import get_tenant_limits, resolve_modules
 
@@ -215,7 +217,7 @@ async def state(db, tenant_id) -> dict:
             "setup": bool(tasks) and all(t["done"] for t in tasks),
         },
         "tasks": tasks,
-        "options": options(),
+        "options": options(await load_catalogue(db)),
     }
 
 

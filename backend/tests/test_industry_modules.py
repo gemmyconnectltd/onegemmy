@@ -1,0 +1,127 @@
+"""Modules by industry: Pesaa's rules switch existing businesses, never over a business's own choice or its data."""
+import uuid
+
+import pytest
+from sqlalchemy import delete
+
+from app.core.exceptions import ValidationError
+from app.modules.currency.models.currency import PlatformSetting
+from app.modules.tenants.industry_rules import (
+    APPLIED_KEY,
+    RULES_KEY,
+    apply_changes,
+    default_rules,
+    load_rules,
+    move_business,
+    plan_changes,
+    save_rules,
+)
+from app.modules.tenants.models import Tenant
+
+pytestmark = pytest.mark.db
+
+
+async def _tenant(db, industry, kind=None, activation=None):
+    n = uuid.uuid4().hex[:8]
+    tenant = Tenant(name=f"Shop {n}", slug=f"shop-{n}", industry=industry, business_kind=kind, module_activation=activation or {})
+    db.add(tenant)
+    await db.flush()
+    return tenant
+
+
+async def _plan(db, tenant, **kw):
+    changes, _ = await plan_changes(db, slug=tenant.slug, **kw)
+    return changes[0] if changes else None
+
+
+async def test_rules_switch_a_business_and_an_upgrade_reaches_it(db):
+    await db.execute(delete(PlatformSetting).where(PlatformSetting.key.in_([RULES_KEY, APPLIED_KEY])))
+    tenant = await _tenant(db, "Pharmacy", "pharmacy-retail")
+
+    change = await _plan(db, tenant)
+    assert set(change.on) == default_rules().industries["Pharmacy"] and "manufacturing" in change.off
+    await apply_changes(db, [change], actor_id=None, actor_name="test")
+    assert await _plan(db, tenant) is None
+
+    # Pesaa adds Services and Queue for pharmacies: the business gets them without --override.
+    await save_rules(db, {"Pharmacy": ["crm", "accounting", "hr", "queue"]}, {}, actor_id=None, actor_name="test")
+    assert (await load_rules(db)).industries["Pharmacy"] >= {"queue", "services"}  # queue needs services
+    change = await _plan(db, tenant)
+    assert sorted(change.on) == ["queue", "services"]
+
+
+async def test_a_business_own_switch_and_its_data_are_kept(db):
+    await db.execute(delete(PlatformSetting).where(PlatformSetting.key.in_([RULES_KEY, APPLIED_KEY])))
+    tenant = await _tenant(db, "Retail")
+    await apply_changes(db, [await _plan(db, tenant)], actor_id=None, actor_name="test")
+
+    tenant.module_activation = {**tenant.module_activation, "crm": False}  # the owner switched CRM off
+    await db.flush()
+    await save_rules(db, {"Retail": ["crm", "accounting", "hr", "tax"]}, {}, actor_id=None, actor_name="test")
+    change = await _plan(db, tenant)
+    assert change.on == ["tax"] and change.kept_own == ["crm"]
+    assert "crm" in (await _plan(db, tenant, override=True)).on
+
+
+async def test_only_specialist_modules_can_be_set(db):
+    with pytest.raises(ValidationError):
+        await save_rules(db, {"Retail": ["sales"]}, {}, actor_id=None, actor_name="test")
+    with pytest.raises(ValidationError):
+        await save_rules(db, {"Nowhere": ["crm"]}, {}, actor_id=None, actor_name="test")
+
+
+async def test_super_admin_page_endpoints(db):
+    from types import SimpleNamespace
+
+    from httpx import ASGITransport, AsyncClient
+
+    from app.core.database import get_db
+    from app.core.deps import get_current_active_superuser
+    from app.main import app
+
+    await db.execute(delete(PlatformSetting).where(PlatformSetting.key.in_([RULES_KEY, APPLIED_KEY])))
+    tenant = await _tenant(db, "Healthcare", "healthcare-laboratory")
+
+    async def _db():
+        yield db
+
+    app.dependency_overrides[get_db] = _db
+    app.dependency_overrides[get_current_active_superuser] = lambda: SimpleNamespace(id=None, full_name="Admin", email="a@example.com")
+    try:
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+            overview = (await client.get("/api/v1/admin/industry-modules")).json()["data"]
+            lab = next(k for i in overview["industries"] if i["value"] == "Healthcare" for k in i["kinds"] if k["value"] == "healthcare-laboratory")
+            assert lab["modules"] == ["accounting", "hr", "queue", "services"]
+            assert {m["key"] for m in overview["modules"]} >= {"crm", "repairs"} and overview["core"]
+
+            saved = await client.put("/api/v1/admin/industry-modules", json={"industries": {}, "kinds": {"healthcare-laboratory": ["repairs"]}})
+            assert saved.status_code == 200, saved.text
+            bad = await client.put("/api/v1/admin/industry-modules", json={"industries": {"Retail": ["pos"]}, "kinds": {}})
+            assert bad.status_code == 422
+
+            preview = (await client.get("/api/v1/admin/industry-modules/preview", params={"industry": "Healthcare"})).json()["data"]
+            row = next(c for c in preview["changes"] if c["slug"] == tenant.slug)
+            assert row["on"] == ["repairs"]
+            applied = await client.post("/api/v1/admin/industry-modules/apply", json={"industry": "Healthcare", "override": False})
+            assert applied.status_code == 200 and applied.json()["data"]["changed"] >= 1
+            await db.refresh(tenant)
+            assert tenant.module_activation["repairs"] is True and tenant.module_activation["services"] is False
+    finally:
+        app.dependency_overrides.pop(get_db, None)
+        app.dependency_overrides.pop(get_current_active_superuser, None)
+
+
+async def test_moving_a_business_to_another_industry_switches_its_modules(db):
+    await db.execute(delete(PlatformSetting).where(PlatformSetting.key.in_([RULES_KEY, APPLIED_KEY])))
+    tenant = await _tenant(db, "Retail", "retail-supermarket")
+    await apply_changes(db, [await _plan(db, tenant)], actor_id=None, actor_name="test")
+
+    with pytest.raises(ValidationError):
+        await move_business(db, tenant, "Pharmacy", "retail-supermarket", update_modules=True, actor_id=None, actor_name="t")
+    change = await move_business(db, tenant, "Manufacturing", "manufacturing-food", update_modules=True, actor_id=None, actor_name="t")
+    assert (tenant.industry, tenant.business_kind) == ("Manufacturing", "manufacturing-food")
+    assert "manufacturing" in change.on and "crm" in change.off
+    assert tenant.module_activation["manufacturing"] is True
+
+    await move_business(db, tenant, "Agriculture", "agriculture-crops", update_modules=False, actor_id=None, actor_name="t")
+    assert tenant.industry == "Agriculture" and tenant.module_activation["manufacturing"] is True

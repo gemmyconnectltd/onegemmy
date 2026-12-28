@@ -14,6 +14,7 @@ from app.modules.inventory.schemas import (
     CategoryTemplatesRead,
     CategoryUpdate,
 )
+from app.modules.tenants.industry_catalogue import load_catalogue
 from app.modules.tenants.onboarding import suggested_template
 from app.modules.tenants.repository import TenantRepository
 
@@ -66,7 +67,7 @@ async def get_category_templates(db: AsyncSession, tenant_id: uuid.UUID) -> Cate
 
     return CategoryTemplatesRead(
         tenant_industry=tenant.industry if tenant else None,
-        suggested_template_id=suggested_template(tenant.industry, tenant.business_kind) if tenant else None,
+        suggested_template_id=suggested_template(tenant.industry, tenant.business_kind, await load_catalogue(db)) if tenant else None,
         existing=[c.name for c in existing],
         templates=[CategoryTemplateRead.model_validate(t) for t in CATEGORY_TEMPLATES],
     )

@@ -132,7 +132,18 @@ export function isSupportActive(pathname: string, href: string): boolean {
 }
 
 
+/** Module management's own pages (its sidebar is ProductControlNav), for the breadcrumb. */
+const MODULE_MANAGEMENT_NAV = [
+  { name: "Modules", href: "/features" },
+  { name: "Submodules & features", href: "/features/parts" },
+  { name: "Access by business", href: "/features/access" },
+  { name: "Industries", href: "/features/industry-list" },
+  { name: "Modules by industry", href: "/features/industries" },
+  { name: "Change log", href: "/features/changes" },
+] as const;
+
 const SECTION_NAVS: { prefix: string; section: string; items: readonly { name: string; href: string; group?: string }[] }[] = [
+  { prefix: "/features", section: "Module management", items: MODULE_MANAGEMENT_NAV },
   { prefix: "/marketing", section: "Marketing", items: MARKETING_NAV },
   { prefix: "/website", section: "Website", items: WEBSITE_NAV },
   { prefix: "/traffic", section: "Traffic", items: TRAFFIC_NAV },

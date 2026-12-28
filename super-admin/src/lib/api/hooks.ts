@@ -212,6 +212,20 @@ export const useApplyBulkChange = mutation((data: Parameters<typeof adminApi.app
 export const useFeatureAccess = (tenantId: string | undefined, userId?: string, opts?: QueryOpts) =>
   useQ(["admin", "features", "access", tenantId, userId ?? "member"], () => adminApi.featureAccess(tenantId!, userId), (r) => r.data, { ...opts, enabled: !!tenantId && (opts?.enabled ?? true) });
 export const useFeatureChanges = (page: number, pageSize: number, scope: string, opts?: QueryOpts) => useQ(["admin", "features", "changes", page, pageSize, scope], () => adminApi.featureChanges(page, pageSize, scope), (r) => r.data, opts);
+export const useIndustryModules = (opts?: QueryOpts) => useQ(["admin", "industry-modules"], () => adminApi.industryModules(), (r) => r.data, opts);
+export const useSaveIndustryModules = mutation((data: Parameters<typeof adminApi.saveIndustryModules>[0]) => adminApi.saveIndustryModules(data), [["admin", "industry-modules"]]);
+export const useApplyIndustryModules = mutation((data: Parameters<typeof adminApi.applyIndustryModules>[0]) => adminApi.applyIndustryModules(data), [["admin", "industry-modules"], [...TENANTS], ["admin", "features"]]);
+export const useIndustryMovePreview = (tenantId: string | undefined, industry: string, businessKind: string, opts?: QueryOpts) =>
+  useQ(["admin", "industry-modules", "move", tenantId, industry, businessKind], () => adminApi.previewIndustryMove(tenantId!, industry, businessKind), (r) => r.data, { ...opts, enabled: !!tenantId && (opts?.enabled ?? true) });
+export const useMoveIndustry = mutation(({ tenantId, data }: { tenantId: string; data: Parameters<typeof adminApi.moveIndustry>[1] }) => adminApi.moveIndustry(tenantId, data), [["admin", "industry-modules"], [...TENANTS], ["admin", "features"]]);
+const INDUSTRY_KEYS: unknown[][] = [["admin", "industries"], ["admin", "industry-modules"]];
+export const useIndustryCatalogue = (opts?: QueryOpts) => useQ(["admin", "industries"], () => adminApi.industries(), (r) => r.data, opts);
+export const useAddIndustry = mutation((data: Parameters<typeof adminApi.addIndustry>[0]) => adminApi.addIndustry(data), INDUSTRY_KEYS);
+export const useUpdateIndustry = mutation(({ value, data }: { value: string; data: Parameters<typeof adminApi.updateIndustry>[1] }) => adminApi.updateIndustry(value, data), INDUSTRY_KEYS);
+export const useDeleteIndustry = mutation((value: string) => adminApi.deleteIndustry(value), INDUSTRY_KEYS);
+export const useAddKind = mutation(({ industry, data }: { industry: string; data: Parameters<typeof adminApi.addKind>[1] }) => adminApi.addKind(industry, data), INDUSTRY_KEYS);
+export const useUpdateKind = mutation(({ industry, kind, data }: { industry: string; kind: string; data: Parameters<typeof adminApi.updateKind>[2] }) => adminApi.updateKind(industry, kind, data), INDUSTRY_KEYS);
+export const useDeleteKind = mutation(({ industry, kind }: { industry: string; kind: string }) => adminApi.deleteKind(industry, kind), INDUSTRY_KEYS);
 export const useFeatureTree = (opts?: QueryOpts) => useQ(["admin", "features", "tree"], () => adminApi.featureTree(), (r) => r.data, opts);
 export const useFeatureItemHistory = (key: string | null, opts?: QueryOpts) => useQ(["admin", "features", "item-history", key], () => adminApi.featureItemHistory(key!), (r) => r.data, { ...opts, enabled: !!key && (opts?.enabled ?? true) });
 export const useUpdateFeatureItem = mutation(({ key, data }: { key: string; data: Parameters<typeof adminApi.updateFeatureItem>[1] }) => adminApi.updateFeatureItem(key, data), [["admin", "features"]]);

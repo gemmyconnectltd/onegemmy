@@ -721,6 +721,18 @@ export interface ErpEngagementDetail {
   cohorts: { week: string; size: number; retention: (number | null)[] }[];
 }
 
+/** Modules by industry: which specialist modules each industry and kind of business uses. */
+export interface IndustryModule { key: string; name: string; needs: string[] }
+export interface IndustryKindRule { value: string; label: string; modules: string[] | null; businesses: number }
+export interface IndustryRule { value: string; label: string; modules: string[]; businesses: number; kinds: IndustryKindRule[] }
+export interface IndustryModulesOverview { modules: IndustryModule[]; core: { key: string; name: string }[]; industries: IndustryRule[] }
+export interface IndustryModulesChange { tenant_id: string; name: string; slug: string; industry: string | null; business_kind: string | null; on: string[]; off: string[]; kept_data: string[]; kept_own: string[] }
+export interface IndustryModulesPreview { changes: IndustryModulesChange[]; businesses: number }
+export interface CatalogueKind { value: string; label: string; template: string; template_name: string; active: boolean; builtin: boolean; businesses: number }
+export interface CatalogueIndustry { value: string; label: string; active: boolean; builtin: boolean; businesses: number; kinds: CatalogueKind[] }
+export interface IndustryCatalogue { industries: CatalogueIndustry[]; templates: { id: string; name: string; industry: string | null }[] }
+export interface IndustryMovePreview { tenant: { id: string; name: string; industry: string | null; business_kind: string | null }; change: IndustryModulesChange | null }
+
 const B = "/admin";
 
 export interface AudienceRow {
@@ -899,6 +911,29 @@ export const adminApi = {
     request<SingleResponse<FeatureAccess>>(`${B}/features/access/${tenantId}${userId ? `?user_id=${userId}` : ""}`),
   featureChanges: (page = 1, pageSize = 25, scope = "all") =>
     request<PaginatedResponse<FeatureChange>>(`${B}/features/changes${qs({ page: String(page), page_size: String(pageSize), scope })}`),
+  industryModules: () => request<SingleResponse<IndustryModulesOverview>>(`${B}/industry-modules`),
+  saveIndustryModules: (data: { industries: Record<string, string[]>; kinds: Record<string, string[]> }) =>
+    request<SingleResponse<IndustryModulesOverview>>(`${B}/industry-modules`, { method: "PUT", body: JSON.stringify(data) }),
+  previewIndustryModules: (industry: string, override: boolean) =>
+    request<SingleResponse<IndustryModulesPreview>>(`${B}/industry-modules/preview${qs({ industry: industry || undefined, override: override ? "true" : undefined })}`),
+  applyIndustryModules: (data: { industry: string | null; override: boolean }) =>
+    request<SingleResponse<{ changed: number; businesses: number }>>(`${B}/industry-modules/apply`, { method: "POST", body: JSON.stringify(data) }),
+  previewIndustryMove: (tenantId: string, industry: string, businessKind: string) =>
+    request<SingleResponse<IndustryMovePreview>>(`${B}/industry-modules/businesses/${tenantId}/move-preview${qs({ industry, business_kind: businessKind || undefined })}`),
+  moveIndustry: (tenantId: string, data: { industry: string; business_kind: string | null; update_modules: boolean }) =>
+    request<SingleResponse<{ industry: string; business_kind: string | null }>>(`${B}/industry-modules/businesses/${tenantId}/move`, { method: "POST", body: JSON.stringify(data) }),
+  industries: () => request<SingleResponse<IndustryCatalogue>>(`${B}/industries`),
+  addIndustry: (data: { name: string; label?: string; kinds: { label: string; template: string }[] }) =>
+    request<SingleResponse<IndustryCatalogue>>(`${B}/industries`, { method: "POST", body: JSON.stringify(data) }),
+  updateIndustry: (value: string, data: { label?: string; active?: boolean }) =>
+    request<SingleResponse<IndustryCatalogue>>(`${B}/industries/${encodeURIComponent(value)}`, { method: "PATCH", body: JSON.stringify(data) }),
+  deleteIndustry: (value: string) => request<SingleResponse<IndustryCatalogue>>(`${B}/industries/${encodeURIComponent(value)}`, { method: "DELETE" }),
+  addKind: (industry: string, data: { label: string; template: string }) =>
+    request<SingleResponse<IndustryCatalogue>>(`${B}/industries/${encodeURIComponent(industry)}/kinds`, { method: "POST", body: JSON.stringify(data) }),
+  updateKind: (industry: string, kind: string, data: { label?: string; template?: string; active?: boolean }) =>
+    request<SingleResponse<IndustryCatalogue>>(`${B}/industries/${encodeURIComponent(industry)}/kinds/${encodeURIComponent(kind)}`, { method: "PATCH", body: JSON.stringify(data) }),
+  deleteKind: (industry: string, kind: string) =>
+    request<SingleResponse<IndustryCatalogue>>(`${B}/industries/${encodeURIComponent(industry)}/kinds/${encodeURIComponent(kind)}`, { method: "DELETE" }),
   featureTree: () => request<SingleResponse<FeatureTreeModule[]>>(`${B}/features/tree`),
   featureItemHistory: (key: string) => request<SingleResponse<FeatureHistoryEntry[]>>(`${B}/features/items/${encodeURIComponent(key)}/history`),
   updateFeatureItem: (key: string, data: FeatureItemPatch) =>

@@ -853,9 +853,9 @@ export default function POSPage() {
   useEffect(() => { holdRef.current = holdSale; });  // F8 always holds the sale as it is now
   // Retail / Wholesale lives in the top bar; in Wholesale the cart keeps a tinted line saying so, so the mode is never missed.
   const channelSwitch = !wholesaleOn ? null : (
-    <div className={`flex items-center gap-2 rounded-xl border-2 px-2 py-1 ${channel === "wholesale" ? "border-accent bg-accent/10" : "border-border bg-surface"}`}>
+    <div className="flex items-center gap-2 px-1">
       <span className="hidden pl-1 text-[11px] font-bold uppercase tracking-wide text-muted sm:inline">Sale type</span>
-      <div role="radiogroup" aria-label="Sale type" className="flex rounded-lg bg-card p-0.5 shadow-sm">
+      <div role="radiogroup" aria-label="Sale type" className="flex rounded-lg bg-card p-0.5">
         {(["retail", "wholesale"] as const).map((c) => {
           const Icon = c === "retail" ? ShoppingBag : Boxes;
           return (
@@ -879,9 +879,9 @@ export default function POSPage() {
   const branchName = sellBranches.find((b) => b.id === activeBranchId)?.name ?? user?.branchName
     ?? (sellBranches.find((b) => (b as { is_main?: boolean }).is_main) ?? sellBranches[0])?.name ?? null;
   const branchSwitch = seesAllBranches && sellBranches.length > 1 ? (
-    <label className={`flex items-center gap-2 rounded-xl border-2 px-2 py-1 ${activeBranchId ? "border-border bg-surface" : "border-(--warning) bg-(--warning)/10"}`}>
-      <Store size={16} aria-hidden className="shrink-0 text-muted" />
-      <span className="hidden shrink-0 text-[11px] font-bold uppercase tracking-wide text-muted sm:inline">Branch</span>
+    <label className="flex items-center gap-2 px-1">
+      <Store size={16} aria-hidden className={`shrink-0 ${activeBranchId ? "text-muted" : "text-(--warning)"}`} />
+      <span className={`hidden shrink-0 text-[11px] font-bold uppercase tracking-wide sm:inline ${activeBranchId ? "text-muted" : "text-(--warning)"}`}>Branch</span>
       <Select id="pos-branch" aria-label="Branch you are selling in" value={activeBranchId ?? ""} className="h-9 w-44 text-sm font-semibold"
         onChange={(e) => setActiveBranchId(e.target.value || null)}>
         {!activeBranchId && <option value="">Choose a branch</option>}
@@ -889,7 +889,7 @@ export default function POSPage() {
       </Select>
     </label>
   ) : branchName ? (
-    <span className="flex min-h-11 items-center gap-2 rounded-xl border-2 border-border bg-surface px-3 text-sm font-semibold text-foreground">
+    <span className="flex min-h-11 items-center gap-2 px-1 text-sm font-semibold text-foreground">
       <Store size={16} aria-hidden className="text-muted" />{branchName}
     </span>
   ) : null;

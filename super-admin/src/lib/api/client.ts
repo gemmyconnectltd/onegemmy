@@ -141,6 +141,12 @@ export function trimInput(value: unknown, key = ""): unknown {
   return value;
 }
 
+/** The server's readable message for a failed call (it sends one per error), or the fallback. */
+export function apiErrorMessage(cause: unknown, fallback: string): string {
+  const detail = cause && typeof cause === "object" && "detail" in cause ? (cause as { detail: unknown }).detail : undefined;
+  return typeof detail === "string" && detail.trim() ? detail : fallback;
+}
+
 export async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
   if (typeof options.body === "string") {
     try { options = { ...options, body: JSON.stringify(trimInput(JSON.parse(options.body))) }; }

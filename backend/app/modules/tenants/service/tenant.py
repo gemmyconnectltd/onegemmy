@@ -74,9 +74,9 @@ async def update_tenant(db: AsyncSession, tenant_id: uuid.UUID, data: TenantUpda
     if tenant.archived_at is not None and updates.get("is_active") is True:
         raise ValidationError("Archived businesses cannot be activated")
     if updates.get("business_kind") is not None:
-        from app.modules.tenants.onboarding import kinds_for
+        from app.modules.tenants.industry_catalogue import load_catalogue
         industry = updates.get("industry", tenant.industry)
-        if updates["business_kind"] not in {k["value"] for k in kinds_for(industry)}:
+        if updates["business_kind"] not in {k["value"] for k in (await load_catalogue(db)).kinds_for(industry)}:
             message = "Choose what kind of business it is from the list for its industry."
             raise ValidationError(message, field_errors={"business_kind": [message]})
     if "pos_salesperson_picker" in updates and updates["pos_salesperson_picker"] is None:
