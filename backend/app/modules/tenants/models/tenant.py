@@ -52,6 +52,8 @@ class Tenant(UUIDPKMixin, TimestampMixin, Base):
     # them entirely.
     business_type: Mapped[str | None] = mapped_column(String(50))  # sole | partnership | llc | franchise | unregistered
     industry: Mapped[str | None] = mapped_column(String(100))
+    # The kind of business within its industry (e.g. "pharmacy-retail"): see BUSINESS_KINDS in tenants/onboarding.py.
+    business_kind: Mapped[str | None] = mapped_column(String(80))
     business_category: Mapped[str | None] = mapped_column(String(100))
     employee_count: Mapped[str | None] = mapped_column(String(20))  # a range label, e.g. "2-5", not a single number
     business_location: Mapped[str | None] = mapped_column(String(255))

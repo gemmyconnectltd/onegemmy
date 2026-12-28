@@ -46,7 +46,8 @@ export default function ImportTemplatesModal({ open, onClose, color }: Props) {
     t.name.toLowerCase().includes(search.toLowerCase())
   );
 
-  const defaultTemplateId = (templates.find((t) => t.industry === data?.tenant_industry) ?? templates.find((t) => !!data?.tenant_industry && t.name.toLowerCase().includes(data.tenant_industry.toLowerCase())))?.id ?? templates[0]?.id ?? null;
+  // Start from the template for the kind of business chosen in onboarding (by id), else the first for its industry.
+  const defaultTemplateId = templates.find((t) => t.id === data?.suggested_template_id)?.id ?? templates.find((t) => t.industry === data?.tenant_industry)?.id ?? templates[0]?.id ?? null;
   const activeId = selectedTemplateId ?? defaultTemplateId;
   const active: ApiCategoryTemplate | undefined = templates.find((t) => t.id === activeId);
 

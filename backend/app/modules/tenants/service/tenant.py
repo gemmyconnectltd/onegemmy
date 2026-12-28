@@ -73,6 +73,12 @@ async def update_tenant(db: AsyncSession, tenant_id: uuid.UUID, data: TenantUpda
         raise ValidationError("Choose an IANA timezone; it cannot be empty")
     if tenant.archived_at is not None and updates.get("is_active") is True:
         raise ValidationError("Archived businesses cannot be activated")
+    if updates.get("business_kind") is not None:
+        from app.modules.tenants.onboarding import kinds_for
+        industry = updates.get("industry", tenant.industry)
+        if updates["business_kind"] not in {k["value"] for k in kinds_for(industry)}:
+            message = "Choose what kind of business it is from the list for its industry."
+            raise ValidationError(message, field_errors={"business_kind": [message]})
     if "pos_salesperson_picker" in updates and updates["pos_salesperson_picker"] is None:
         raise ValidationError("Choosing the salesperson must be switched on or off")
     if "pos_salesperson_rules" in updates and updates["pos_salesperson_rules"] is None:

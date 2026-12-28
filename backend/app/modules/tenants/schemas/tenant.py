@@ -67,6 +67,7 @@ class TenantCreate(TimezoneModel):
     multi_branch: bool | None = None
     business_type: str | None = None
     industry: str | None = None
+    business_kind: str | None = None
     business_category: str | None = None
     employee_count: str | None = None
     business_location: str | None = None
@@ -116,6 +117,7 @@ class TenantUpdate(TimezoneModel):
     approval_rules: dict[str, bool] | None = None
     business_type: str | None = None
     industry: str | None = None
+    business_kind: str | None = None
     business_category: str | None = None
     employee_count: str | None = None
     business_location: str | None = None
@@ -168,6 +170,7 @@ class TenantRead(BaseModel):
     approval_rules: dict[str, bool] = {}
     business_type: str | None = None
     industry: str | None = None
+    business_kind: str | None = None
     business_category: str | None = None
     employee_count: str | None = None
     business_location: str | None = None

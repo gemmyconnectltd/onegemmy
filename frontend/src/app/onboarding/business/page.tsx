@@ -14,7 +14,7 @@ import { useAuth } from "@/lib/auth";
 import { useSubmit } from "@/lib/useSubmit";
 
 type Form = {
-  name: string; business_type: string; industry: string; industry_other: string; business_category: string; employee_count: string;
+  name: string; business_type: string; industry: string; industry_other: string; business_kind: string; business_category: string; employee_count: string;
   business_location: string; branches: string; main_branch: string; heard_about: string;
 };
 
@@ -42,10 +42,12 @@ export default function BusinessStep() {
   const main = branches.data?.items.find(b => b.is_main);
   const placeholderName = !!t && !!user?.name && t.name === `${user.name.split(" ")[0]}'s business`;
   const v: Form = form ?? {
-    name: placeholderName ? "" : t?.name ?? "", business_type: t?.business_type ?? "", ...industryOf(t?.industry, opts?.industries),
+    name: placeholderName ? "" : t?.name ?? "", business_type: t?.business_type ?? "", ...industryOf(t?.industry, opts?.industries), business_kind: t?.business_kind ?? "",
     business_category: t?.business_category ?? "", employee_count: t?.employee_count ?? "", business_location: t?.business_location ?? "",
     branches: String(storedBranchCount() ?? branches.data?.total ?? 1), main_branch: main?.name ?? "", heard_about: t?.heard_about ?? "",
   };
+  // The kinds of business for the chosen industry (Other, typed or not, has one, so it is not asked).
+  const kinds = v.industry ? opts?.business_kinds[v.industry] ?? opts?.business_kinds.Other ?? [] : [];
   const count = Number(v.branches) || 0;
   const many = count > 3 || v.branches === "";
   const set = <K extends keyof Form>(key: K, value: Form[K]) => { setForm({ ...v, [key]: value }); setErrors(e => ({ ...e, [key]: "" })); };
@@ -54,7 +56,7 @@ export default function BusinessStep() {
     if (!t) return;
     rememberBranchCount(Number(v.branches));
     await update.mutateAsync({ id: t.id, data: {
-      name: v.name.trim(), business_type: v.business_type, industry: v.industry === "Other" ? v.industry_other.trim() : v.industry, business_category: v.business_category,
+      name: v.name.trim(), business_type: v.business_type, industry: v.industry === "Other" ? v.industry_other.trim() : v.industry, business_kind: kinds.length === 1 ? kinds[0].value : v.business_kind, business_category: v.business_category,
       employee_count: v.employee_count, business_location: v.business_location.trim(),
       heard_about: v.heard_about || null,
     } });
@@ -70,6 +72,7 @@ export default function BusinessStep() {
     if (!v.business_type) missing.business_type = "Select your business type.";
     if (!v.industry) missing.industry = "Select your industry.";
     else if (v.industry === "Other" && v.industry_other.trim().length < 2) missing.industry_other = "Tell us your industry (at least 2 characters).";
+    if (v.industry && kinds.length > 1 && !kinds.some(k => k.value === v.business_kind)) missing.business_kind = "Choose what kind of business it is.";
     if (!(Number(v.branches) >= 1)) missing.branches = "Enter how many branches you have.";
     if (!v.business_category) missing.business_category = "Select what you sell.";
     if (!v.employee_count) missing.employee_count = "Select how many people work there.";
@@ -106,10 +109,22 @@ export default function BusinessStep() {
       </fieldset>
 
       <div className="grid gap-5 sm:grid-cols-2">
-        <div className="min-w-0"><Field label="Industry" required name="industry" className="min-w-0"><Select name="industry" className="w-full min-w-0 truncate" title={opts.industries.find(i => i.value === v.industry)?.label} value={v.industry} onChange={e => set("industry", e.target.value)}><option value="">Select</option>{opts.industries.map(i => <option key={i.value} value={i.value}>{i.label}</option>)}</Select></Field>
+        <div className="min-w-0"><Field label="Industry" required name="industry" className="min-w-0"><Select name="industry" className="w-full min-w-0 truncate" title={opts.industries.find(i => i.value === v.industry)?.label} value={v.industry} onChange={e => { setForm({ ...v, industry: e.target.value, business_kind: "" }); setErrors(x => ({ ...x, industry: "", business_kind: "" })); }}><option value="">Select</option>{opts.industries.map(i => <option key={i.value} value={i.value}>{i.label}</option>)}</Select></Field>
           {v.industry === "Other" && <Field label="Your industry" required name="industry_other" className="mt-3"><Input name="industry_other" value={v.industry_other} onChange={e => set("industry_other", e.target.value)} maxLength={60} placeholder="e.g. Bakery, Car wash, Printing" autoFocus /></Field>}</div>
         <Field label="What you sell" required name="business_category"><Select name="business_category" value={v.business_category} onChange={e => set("business_category", e.target.value)}><option value="">Select</option>{opts.business_categories.map(c => <option key={c} value={c}>{c}</option>)}</Select></Field>
       </div>
+      {kinds.length > 1 && <fieldset data-field="business_kind" tabIndex={-1}>
+        <legend className="mb-2 text-[13px] font-medium text-foreground">What kind of business? <span className="text-(--error)" aria-hidden="true">*</span></legend>
+        <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+          {kinds.map(k => {
+            const on = v.business_kind === k.value;
+            return <label key={k.value} className={`flex min-h-11 cursor-pointer items-center gap-2.5 rounded-lg border px-3 py-2 text-sm transition-colors focus-within:ring-2 focus-within:ring-accent/30 ${on ? "border-accent bg-primary/5 font-semibold text-foreground" : "border-border text-foreground hover:border-primary/40"}`}>
+              <input type="radio" name="business_kind" value={k.value} checked={on} onChange={() => set("business_kind", k.value)} className="accent-[var(--primary)]" />{k.label}
+            </label>;
+          })}
+        </div>
+        {errors.business_kind && <p className="mt-1.5 text-xs text-(--error)">{errors.business_kind}</p>}
+      </fieldset>}
       <div className="grid gap-5 sm:grid-cols-2">
         <Field label="Number of employees" required name="employee_count"><Select name="employee_count" value={v.employee_count} onChange={e => set("employee_count", e.target.value)}><option value="">Select</option>{opts.employee_counts.map(c => <option key={c} value={c}>{c}</option>)}</Select></Field>
         <Field label="Business location" required name="business_location"><Input name="business_location" value={v.business_location} onChange={e => set("business_location", e.target.value)} placeholder="e.g. Kigali, Rwanda" autoComplete="address-level2" /></Field>

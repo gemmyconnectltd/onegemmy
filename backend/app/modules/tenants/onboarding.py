@@ -43,12 +43,111 @@ BUSINESS_CATEGORIES = ["Product-based", "Service-based", "Mixed (Products & Serv
 EMPLOYEE_COUNTS = ["Just me", "2-5", "6-10", "11-50", "51-200", "200+"]
 HEARD_ABOUT = ["Social media", "Friend or colleague", "Search engine", "Advertisement", "Other"]
 
+# The kinds of business under each industry (keyed by the stored industry value). `value` is stored on the business
+# (tenants.business_kind) and never changes; `template` is the id of its category template (inventory/data/
+# category_templates.py), so the right template is suggested by id, never by matching names. A business whose industry
+# was typed under "Other" uses the "Other" kinds.
+BUSINESS_KINDS: dict[str, list[dict[str, str]]] = {
+    "Retail": [
+        {"value": "retail-supermarket", "label": "Supermarket / General store", "template": "supermarket"},
+        {"value": "retail-boutique", "label": "Clothing / Boutique", "template": "clothing-apparel"},
+        {"value": "retail-cosmetics", "label": "Cosmetics & beauty shop", "template": "cosmetics-beauty"},
+        {"value": "retail-butchery", "label": "Butchery", "template": "butchery"},
+        {"value": "retail-bookshop", "label": "Bookshop & stationery", "template": "bookshop-stationery"},
+        {"value": "retail-furniture", "label": "Furniture store", "template": "furniture-store"},
+        {"value": "retail-auto-parts", "label": "Auto parts & accessories", "template": "auto-parts"},
+        {"value": "retail-other", "label": "Other shop", "template": "general-merchandise"},
+    ],
+    "Wholesale": [
+        {"value": "wholesale-distribution", "label": "Wholesale distribution", "template": "wholesale-distribution"},
+        {"value": "wholesale-packaging", "label": "Packaging & disposables", "template": "packaging-disposables"},
+        {"value": "wholesale-bulk", "label": "Bulk supplier", "template": "wholesale-distribution"},
+    ],
+    "Retail & Wholesale": [
+        {"value": "retail-wholesale-shop", "label": "Shop that also sells wholesale", "template": "supermarket"},
+        {"value": "retail-wholesale-distributor", "label": "Distributor that also sells retail", "template": "wholesale-distribution"},
+    ],
+    "Manufacturing": [
+        {"value": "manufacturing-factory", "label": "Factory", "template": "manufacturing-supplies"},
+        {"value": "manufacturing-workshop", "label": "Workshop", "template": "manufacturing-supplies"},
+        {"value": "manufacturing-food", "label": "Food processing", "template": "manufacturing-supplies"},
+        {"value": "manufacturing-water", "label": "Water treatment & bottling", "template": "water-bottling"},
+    ],
+    "Services": [
+        {"value": "services-salon", "label": "Salon & spa", "template": "salon-spa"},
+        {"value": "services-cleaning", "label": "Cleaning services", "template": "general-merchandise"},
+        {"value": "services-repairs", "label": "Repairs & maintenance", "template": "general-merchandise"},
+    ],
+    "Hospitality": [
+        {"value": "hospitality-restaurant", "label": "Restaurant & café", "template": "restaurant-cafe"},
+        {"value": "hospitality-bar", "label": "Bar", "template": "restaurant-cafe"},
+        {"value": "hospitality-hotel", "label": "Hotel", "template": "restaurant-cafe"},
+    ],
+    "Technology": [
+        {"value": "technology-electronics", "label": "Electronics & computers", "template": "electronics-computers"},
+        {"value": "technology-software", "label": "Software services", "template": "general-merchandise"},
+        {"value": "technology-it", "label": "IT services", "template": "electronics-computers"},
+    ],
+    "Agriculture": [
+        {"value": "agriculture-farm-supply", "label": "Farm supply store", "template": "farm-supply"},
+        {"value": "agriculture-crops", "label": "Crop farming", "template": "farm-supply"},
+        {"value": "agriculture-livestock", "label": "Livestock", "template": "farm-supply"},
+    ],
+    "Construction": [
+        {"value": "construction-hardware", "label": "Hardware store", "template": "hardware-store"},
+        {"value": "construction-contractor", "label": "Contractor", "template": "hardware-store"},
+        {"value": "construction-materials", "label": "Building materials", "template": "hardware-store"},
+    ],
+    "Healthcare": [
+        {"value": "healthcare-clinic", "label": "Clinic", "template": "pharmacy"},
+        {"value": "healthcare-hospital", "label": "Hospital", "template": "pharmacy"},
+        {"value": "healthcare-laboratory", "label": "Laboratory", "template": "pharmacy"},
+    ],
+    "Pharmacy": [
+        {"value": "pharmacy-retail", "label": "Retail pharmacy", "template": "pharmacy"},
+        {"value": "pharmacy-wholesale", "label": "Wholesale pharmacy", "template": "pharmacy"},
+        {"value": "pharmacy-medical-supplies", "label": "Pharmacy & medical supplies", "template": "pharmacy"},
+    ],
+    "Education": [
+        {"value": "education-school", "label": "School", "template": "school-supplies"},
+        {"value": "education-training", "label": "Training centre", "template": "general-merchandise"},
+        {"value": "education-supplies", "label": "School supplies store", "template": "school-supplies"},
+    ],
+    "Other": [
+        {"value": "other-general", "label": "Other business", "template": "general-merchandise"},
+    ],
+}
+FALLBACK_TEMPLATE = "general-merchandise"
+
+
+def kinds_for(industry: str | None) -> list[dict[str, str]]:
+    """The kinds of business offered for an industry; one typed under "Other" gets the "Other" kinds."""
+    if not industry:
+        return []
+    return BUSINESS_KINDS.get(industry, BUSINESS_KINDS["Other"])
+
+
+def kind(value: str | None) -> dict[str, str] | None:
+    return next((k for kinds in BUSINESS_KINDS.values() for k in kinds if k["value"] == value), None) if value else None
+
+
+def suggested_template(industry: str | None, business_kind: str | None) -> str | None:
+    """The category template to start from: the business kind's own, else the only one for its industry, else General
+    Merchandise for "Other" or a typed industry. None for a business that hasn't said its industry yet."""
+    if (k := kind(business_kind)) is not None:
+        return k["template"]
+    if not industry:
+        return None
+    choices = {k["template"] for k in kinds_for(industry)}
+    return choices.pop() if len(choices) == 1 else (FALLBACK_TEMPLATE if industry not in BUSINESS_KINDS else None)
+
+
 # The Business details answers that must be given before the step counts as done.
-REQUIRED_DETAILS = ("business_type", "industry", "business_category", "employee_count", "business_location")
+REQUIRED_DETAILS = ("business_type", "industry", "business_kind", "business_category", "employee_count", "business_location")
 
 
 def options() -> dict:
-    return {"business_types": BUSINESS_TYPES, "industries": INDUSTRIES, "business_categories": BUSINESS_CATEGORIES,
+    return {"business_types": BUSINESS_TYPES, "industries": INDUSTRIES, "business_kinds": BUSINESS_KINDS, "business_categories": BUSINESS_CATEGORIES,
             "employee_counts": EMPLOYEE_COUNTS, "heard_about": HEARD_ABOUT}
 
 

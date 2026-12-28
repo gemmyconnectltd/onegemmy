@@ -83,6 +83,7 @@ export interface Tenant {
   preferred_contact?: "email" | "phone" | "whatsapp" | "all";
   business_type: string | null;
   industry: string | null;
+  business_kind?: string | null;
   business_category: string | null;
   employee_count: string | null;
   business_location: string | null;
@@ -115,6 +116,7 @@ export interface TenantUpdateInput {
   country?: string | null;
   business_type?: string | null;
   industry?: string | null;
+  business_kind?: string | null;
   business_category?: string | null;
   employee_count?: string | null;
   business_location?: string | null;
@@ -130,7 +132,7 @@ export interface Onboarding {
   tasks: OnboardingTask[];
   options: {
     business_types: { value: string; label: string; description: string }[];
-    industries: { value: string; label: string }[]; business_categories: string[]; employee_counts: string[]; heard_about: string[];
+    industries: { value: string; label: string }[]; business_kinds: Record<string, { value: string; label: string; template: string }[]>; business_categories: string[]; employee_counts: string[]; heard_about: string[];
   };
 }
 
