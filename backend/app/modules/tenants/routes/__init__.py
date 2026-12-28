@@ -3,6 +3,7 @@ from fastapi import APIRouter
 from app.modules.reporting.routes.branch_dashboard import router as branch_dashboard_router
 from app.modules.reporting.routes.daily import router as daily_router
 from app.modules.reporting.routes.performance import router as performance_router
+from app.modules.tenants.onboarding import router as onboarding_router
 from app.modules.tenants.routes.access import router as access_router
 from app.modules.tenants.routes.branch import router as branch_router
 from app.modules.tenants.routes.currency import router as currency_router
@@ -30,6 +31,7 @@ tenants_router.include_router(role_router)
 # Static paths (/users, ...) must be registered before tenant_router, whose "/{tenant_id}" would otherwise
 # capture them (GET /tenants/users would be parsed as tenant_id="users" and fail with 422).
 tenants_router.include_router(user_router)
+tenants_router.include_router(onboarding_router)
 tenants_router.include_router(tenant_router)
 
 global_router.include_router(permission_router)

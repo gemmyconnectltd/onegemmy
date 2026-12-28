@@ -13,6 +13,7 @@ import { Topbar } from "@/components/dashboard/Topbar";
 import { PageLoader } from "@/components/ui/PageLoader";
 import { ProductTour, type TourStep } from "@/components/tour/ProductTour";
 import { useAuth } from "@/lib/auth";
+import { OnboardingGate } from "@/components/onboarding/OnboardingGate";
 import { pageTitleForPath, APP_NAME } from "@/lib/pageTitles";
 
 const TOUR_STEPS: TourStep[] = [
@@ -96,7 +97,7 @@ export default function DashboardLayout({ children }: { children: ReactNode }) {
   const [sidebarOpen, setSidebarOpen] = useState(false);
   // The shell needs only a restored session. The person's current access and the business's modules load in parallel
   // behind ModuleAvailabilityGuard, which keeps the content area (and only it) on a loader until both are known.
-  const { user, sessionLoading, accessPending } = useAuth();
+  const { user, sessionLoading, accessPending, hasPermission } = useAuth();
   const router = useRouter();
   const pathname = usePathname();
 
@@ -136,6 +137,7 @@ export default function DashboardLayout({ children }: { children: ReactNode }) {
       </div>
       <UnsavedChangesGuard />
       <ActivityTracker /><BusinessTimeZone />
+      {!accessPending && user.tenantId && hasPermission("billing:read") && <OnboardingGate />}
       <SupportFab />
       {/* The tour points at sidebar links, which appear once the person's access is known. */}
       {!accessPending && <ProductTour steps={TOUR_STEPS} storageKey="onegemmy_tour_seen" />}

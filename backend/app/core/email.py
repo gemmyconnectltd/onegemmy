@@ -360,7 +360,7 @@ async def send_notice_email(to: str, subject: str, title: str, body_html: str, p
 
 def _pending_signup_body(
     tenant_name: str, tenant_slug: str, review_url: str, owner_name: str | None = None, owner_email: str | None = None,
-    phone: str | None = None, preferred_contact: str | None = None,
+    phone: str | None = None, preferred_contact: str | None = None, approval: bool = True,
 ) -> str:
     def row(label: str, value: str) -> str:
         return (f"<p style='margin:10px 0 0;font-size:12px;color:#a8a39a;text-transform:uppercase;letter-spacing:0.04em;'>{label}</p>"
@@ -380,26 +380,29 @@ def _pending_signup_body(
         }.get(preferred_contact, html.escape(preferred_contact))
         rows += row("Prefers to be contacted by", f"<strong>{way}</strong>")
     return (
-        "<p style='margin:0 0 14px;'>A new business just registered on Pesaa and is waiting for approval.</p>"
-        "<table role='presentation' cellpadding='0' cellspacing='0' width='100%' style='margin:18px 0;'>"
+        ("<p style='margin:0 0 14px;'>A new business just registered on Pesaa and is waiting for approval.</p>" if approval else
+         "<p style='margin:0 0 14px;'>A new business just signed up on Pesaa. Its account is active and the owner is choosing a plan.</p>")
+        +         "<table role='presentation' cellpadding='0' cellspacing='0' width='100%' style='margin:18px 0;'>"
         "<tr><td style='background:#faf9f7;border:1px solid #eeeae5;border-radius:10px;padding:12px 16px;'>"
         "<p style='margin:0;font-size:12px;color:#a8a39a;text-transform:uppercase;letter-spacing:0.04em;'>Business</p>"
         f"<p style='margin:2px 0 0;font-size:14px;font-weight:600;color:#1c1b18;'>{html.escape(tenant_name)} "
         f"<span style='color:#a8a39a;font-weight:400;'>({html.escape(tenant_slug)})</span></p>"
         f"{rows}"
         "</td></tr></table>"
-        + _button_html(review_url, "Review in admin portal")
+        + _button_html(review_url, "Review in admin portal" if approval else "Open in admin portal")
     )
 
 
 async def send_pending_signup_email(
     to: str, tenant_name: str, tenant_slug: str, review_url: str, sender: str = "admin", owner_name: str | None = None,
-    owner_email: str | None = None, phone: str | None = None, preferred_contact: str | None = None,
+    owner_email: str | None = None, phone: str | None = None, preferred_contact: str | None = None, approval: bool = True,
 ) -> bool:
-    subject = f"New signup pending approval: {tenant_name}"
-    body = _pending_signup_body(tenant_name, tenant_slug, review_url, owner_name, owner_email, phone, preferred_contact)
-    preheader = f"{tenant_name} is waiting for approval."
-    return await send_email(to, subject, _branded_html("New signup pending approval", body, preheader), text_body=None, sender=sender, kind="pending_signup")
+    """Tells a platform admin about a new signup: one awaiting approval, or (approval=False) one that is already active."""
+    title = "New signup pending approval" if approval else "New business signed up"
+    subject = f"{title}: {tenant_name}"
+    body = _pending_signup_body(tenant_name, tenant_slug, review_url, owner_name, owner_email, phone, preferred_contact, approval)
+    preheader = f"{tenant_name} is waiting for approval." if approval else f"{tenant_name} just joined Pesaa."
+    return await send_email(to, subject, _branded_html(title, body, preheader), text_body=None, sender=sender, kind="pending_signup" if approval else "new_signup")
 
 
 def _account_approved_body(full_name: str, tenant_name: str, login_email: str, dashboard_url: str) -> str:

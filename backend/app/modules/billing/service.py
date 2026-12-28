@@ -465,6 +465,8 @@ async def overview(db: AsyncSession, actor: User, tenant_id: uuid.UUID) -> dict:
     return {
         "subscription": serialize(sub) if sub else None,
         "enrollment_required": enrollment_required,
+        # A business that must be billed and has never chosen a plan: its owner is taken to onboarding to choose one.
+        "onboarding_required": sub is None and tenant.billing_required,
         "legacy_plan": tenant.subscription_plan if not sub and not enrollment_required else None,
         "plan_name": (await repo.plan(sub.plan_id)).name if sub else None,
         "usage": await repo.usage(tenant_id),

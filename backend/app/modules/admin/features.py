@@ -23,8 +23,9 @@ from app.modules.admin.usage import MODULES
 from app.modules.audit.models import AuditLog
 from app.modules.audit.service import record_audit
 from app.modules.billing.models import BillingPlan, BillingPrice, BillingSubscription
+from app.modules.billing.public import invalidate_public_pricing
 from app.modules.tenants.models import FeatureFlag, Tenant
-from app.modules.tenants.service.feature import DEPENDENCIES, dependents_of
+from app.modules.tenants.service.feature import DEPENDENCIES, dependents_of, with_included
 
 router = APIRouter(prefix="/admin/features", tags=["Super Admin"])
 
@@ -48,7 +49,7 @@ async def _plans_by_feature(db: DbSession) -> dict[str, list[dict]]:
     )).all()
     seen: dict[str, dict[uuid.UUID, dict]] = {}
     for plan, terms in rows:
-        for key in terms.get("modules") or []:
+        for key in with_included(terms.get("modules")):
             seen.setdefault(key, {})[plan.id] = {"id": str(plan.id), "name": plan.name, "status": plan.status}
     return {k: list(v.values()) for k, v in seen.items()}
 
@@ -93,7 +94,7 @@ async def _tenant_counts(db: DbSession, flags: list[FeatureFlag], segment: Segme
             elif terms is not None:
                 if sub_status not in LIVE:
                     continue
-                entitled, platform_off = f.key in (terms.get("modules") or []), overrides.get(f.key, True) is False
+                entitled, platform_off = f.key in with_included(terms.get("modules")), overrides.get(f.key, True) is False
             else:
                 entitled, platform_off = bool(overrides.get(f.key, f.default_enabled)), False
             if not entitled:
@@ -207,6 +208,8 @@ async def update_feature(key: str, data: FeaturePatch, db: DbSession, admin: Sup
             raise ValidationError(f"{field.replace('_', ' ').capitalize()} cannot be empty")
         setattr(flag, field, value)
     await db.flush()
+    if {"name", "description"} & set(sent):
+        invalidate_public_pricing()  # plan cards and the website show feature names and descriptions
     action = "feature.deactivate" if "is_active" in sent and not flag.is_active else "feature.activate" if "is_active" in sent else "feature.update"
     await record_audit(
         db, tenant_id=None, actor_user_id=admin.id, actor_name=admin.full_name or admin.email, action=action,

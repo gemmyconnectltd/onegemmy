@@ -44,8 +44,9 @@ export interface User {
 }
 
 export interface RegisterInput {
-  tenantName: string;
-  tenantSlug: string;
+  /** Optional: the business is named in onboarding. */
+  tenantName?: string;
+  tenantSlug?: string;
   email: string;
   fullName: string;
   password: string;
@@ -279,8 +280,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         main_branch_name: data.mainBranchName,
         preferred_contact: data.preferredContact,
       });
-      // New signups land inactive until a platform admin approves them — no
-      // tokens are issued yet, see backend auth.service.register.
+      // A new business is active at once: the owner is signed in and goes on to onboarding to choose a plan.
+      if (res.data.access_token && res.data.refresh_token && res.data.user) {
+        setStoredToken(res.data.access_token, true);
+        setStoredRefreshToken(res.data.refresh_token, true);
+        setUser(mapUser(res.data.user));
+        return { ok: true };
+      }
       return { ok: true, pending: res.data.pending_approval };
     } catch (err) {
       const status = (err as { status?: number })?.status;

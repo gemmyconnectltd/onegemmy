@@ -21,6 +21,12 @@ NAMESPACE = "public-pricing"
 router = APIRouter(prefix="/public", tags=["Public pricing"])
 
 
+# The order plan cards list modules in: what a buyer cares about most first. Anything else follows by name. The line
+# under each name is the feature's description (Super Admin › Features), written as what it does for the business.
+BENEFIT_ORDER = ("sales", "pos", "inventory", "reports", "discounts", "crm", "procurement", "accounting", "tax", "hr",
+                 "manufacturing", "services", "appointments", "queue", "repairs")
+
+
 def invalidate_public_pricing() -> None:
     invalidate_cache(NAMESPACE)
 
@@ -43,7 +49,9 @@ async def build_pricing(db: AsyncSession) -> dict[str, Any]:
     current = {(r.plan_id, r.currency): r for r in rows if r.version == next(p.version for p in plans if p.id == r.plan_id)}
     covered = {key: plan_modules(r.terms.get("modules"), r.created_at) for key, r in current.items()}  # includes POS etc. sold within Sales
     keys = {k for mods in covered.values() for k in mods}
-    names = {f.key: f.name for f in (await db.execute(select(FeatureFlag).where(FeatureFlag.key.in_(keys)))).scalars().all()} if keys else {}
+    flags = (await db.execute(select(FeatureFlag).where(FeatureFlag.key.in_(keys)))).scalars().all() if keys else []
+    names = {f.key: f.name for f in flags}
+    benefits = {f.key: f.description for f in flags}
     out, currencies = [], set()
     for p in plans:
         priced = {c: r for (pid, c), r in current.items() if pid == p.id}
@@ -54,6 +62,9 @@ async def build_pricing(db: AsyncSession) -> dict[str, Any]:
         out.append({
             "id": str(p.id), "name": p.name, "description": p.description,
             "prices": {c: _price(r.terms) for c, r in sorted(priced.items())},
+            # Most valued first: the familiar name plus its description, what it does for the business.
+            "benefits": [{"key": k, "name": names.get(k, k.replace("_", " ").title()), "benefit": benefits.get(k)}
+                         for k in sorted(modules, key=lambda k: (BENEFIT_ORDER.index(k) if k in BENEFIT_ORDER else len(BENEFIT_ORDER), names.get(k, k)))],
             "modules": sorted(({"key": k, "name": names.get(k, k.replace("_", " ").title())} for k in modules), key=lambda m: m["name"].lower()),
         })
     # Cheapest first, using each plan's lowest monthly price so mixed-currency catalogs still order sensibly.

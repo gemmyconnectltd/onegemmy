@@ -602,6 +602,7 @@ export const useResetUserPassword = mutation(({ tenantId, userId }: { tenantId: 
 
 const ENTITLEMENTS = ["tenants", "me", "entitlements"] as const;
 const CURRENT_TENANT = ["tenants", "me", "current"] as const;
+const ONBOARDING = ["tenants", "me", "onboarding"] as const;
 
 export const useMyEntitlements = (opts?: QueryOpts) =>
   useQ([...ENTITLEMENTS], () => tenantsApi.entitlements(), (r) => r.data, { refetchInterval: 15_000, refetchOnWindowFocus: true, ...opts });
@@ -627,8 +628,12 @@ export const useCurrentTenant = (opts?: QueryOpts) =>
 
 export const useUpdateMyTenant = mutation(
   ({ id, data }: { id: string; data: Parameters<typeof tenantsApi.update>[1] }) => tenantsApi.update(id, data),
-  [[...CURRENT_TENANT]],
+  [[...CURRENT_TENANT], [...ONBOARDING]],
 );
+
+/** Onboarding choices and progress, always fresh: every step reads what the business really has. */
+export const useOnboarding = (opts?: QueryOpts) =>
+  useQ([...ONBOARDING], () => tenantsApi.onboarding(), (r) => r.data, { staleTime: 0, ...opts });
 
 export const useUploadMyTenantLogo = mutation(
   ({ id, file }: { id: string; file: File }) => tenantsApi.uploadLogo(id, file),
@@ -1135,6 +1140,7 @@ import { createBillingApi, type BillingKind, type BillingFilters, type ChangePla
 export const billingApi = createBillingApi("/tenants/billing");
 const BILLING = ["platform-billing"];
 export const useBillingRecords = <K extends BillingKind>(kind: K, filters: BillingFilters, enabled = true) => useQ([...BILLING, kind, filters], () => billingApi.records(kind, filters), r => r.data, { enabled });
+export const useBillingPlanFeatures = () => useQ([...BILLING, "plan-features"], () => billingApi.planFeatures(), r => new Map(r.data.plans.map(p => [p.id, p.benefits])));
 export const useBillingOverview = (tenantId?: string) => useQ([...BILLING, "overview", tenantId], () => billingApi.overview(tenantId), r => r.data);
 export const useBillingDetail = <K extends BillingKind>(kind: K, id: string) => useQ([...BILLING, kind, id], () => billingApi.detail(kind, id), r => r.data, { enabled: !!id });
 export const useBillingMethods = () => useQ([...BILLING, "methods"], () => billingApi.methods(), r => r.data);

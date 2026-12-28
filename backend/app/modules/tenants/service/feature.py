@@ -56,9 +56,21 @@ SPLIT_FROM_ACCOUNTING: dict[str, datetime] = {"tax": datetime(2026, 12, 14, tzin
 
 
 
-def plan_modules(modules: list[str] | None, priced_at: datetime | None) -> set[str]:
-    """The modules a plan price really covers: its own list, plus what it sold as part of Sales before each was separated."""
+# Modules every plan includes alongside another, whatever its own list says: every business buys stock, so any plan with
+# Inventory includes Purchases. Applies to every plan and price version, past and future, with no change to stored terms.
+INCLUDED_WITH: dict[str, str] = {"procurement": "inventory"}
+
+
+def with_included(modules) -> set[str]:
+    """A plan's module list plus the modules that always come with one of them (INCLUDED_WITH)."""
     out = set(modules or [])
+    return out | {key for key, base in INCLUDED_WITH.items() if base in out}
+
+
+def plan_modules(modules: list[str] | None, priced_at: datetime | None) -> set[str]:
+    """The modules a plan price really covers: its own list, what always comes with it, and what it sold as part of Sales
+    before each was separated."""
+    out = with_included(modules)
     if "sales" in out and priced_at is not None:
         out |= {key for key, split in SPLIT_FROM_SALES.items() if priced_at < split}
     if "accounting" in out and priced_at is not None:
@@ -129,7 +141,7 @@ async def _resolve_modules(db: AsyncSession, tenant_id: uuid.UUID) -> dict[str, 
     from app.modules.billing.models import BillingPrice
     from app.modules.billing.repository import BillingRepository
     sub = await BillingRepository(db).subscription(tenant_id)
-    included = set(sub.terms.get("modules", [])) if sub is not None else None
+    included = with_included(sub.terms.get("modules", [])) if sub is not None else None
     enforce = settings.ENFORCE_PLAN_ENTITLEMENTS
     price_id = getattr(sub, "price_id", None)
     created = (await db.execute(select(BillingPrice.created_at).where(BillingPrice.id == price_id))).scalar_one_or_none() if price_id else None

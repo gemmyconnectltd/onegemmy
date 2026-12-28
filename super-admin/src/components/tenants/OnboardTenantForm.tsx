@@ -120,7 +120,7 @@ export function OnboardTenantForm({ busy, plan, onCancel, onSubmit, onDirty }: {
           {shown("businessType") && <p className="mt-1 text-[11px] text-muted">{shown("businessType")}</p>}
         </div>
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-          <Field label="Industry" required hint={shown("industry")}><Select value={f.industry} onChange={(e) => set({ industry: e.target.value })}><option value="">Select</option>{INDUSTRIES.map((i) => <option key={i}>{i}</option>)}</Select></Field>
+          <Field label="Industry" required hint={shown("industry")}><Select className="w-full min-w-0 truncate" value={f.industry} onChange={(e) => set({ industry: e.target.value })}><option value="">Select</option>{INDUSTRIES.map((i) => <option key={i.value} value={i.value}>{i.label}</option>)}</Select></Field>
           <Field label="Business category" required hint={shown("category")}><Select value={f.category} onChange={(e) => set({ category: e.target.value })}><option value="">Select</option>{BUSINESS_CATEGORIES.map((c) => <option key={c}>{c}</option>)}</Select></Field>
           <Field label="Number of employees" required hint={shown("employees")}><Select value={f.employees} onChange={(e) => set({ employees: e.target.value })}><option value="">Select</option>{EMPLOYEE_COUNTS.map((c) => <option key={c}>{c}</option>)}</Select></Field>
         </div>

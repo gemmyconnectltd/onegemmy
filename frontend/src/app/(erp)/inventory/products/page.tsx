@@ -1,5 +1,5 @@
 "use client";
-import { apiErrorMessage } from "@/lib/api/errors";
+import { useUrlFlag } from "@/lib/useUrlFlag";
 import { formatPackStock, packagingOf } from "@/lib/packaging";
 import { Field, Input, Select } from "@/components/ui/Form";
 import { VatClassifyDrawer } from "@/components/inventory/VatClassifyDrawer";
@@ -8,7 +8,6 @@ import { Fragment, Suspense, useEffect, type ReactNode } from "react";
 import { ExportButton } from "@/components/ui/ExportButton";
 import { fetchEvery } from "@/lib/exportTable";
 import { inventoryApi } from "@/lib/api/inventory";
-import { useQueryClient } from "@tanstack/react-query";
 import { PeriodFilter } from "@/components/ui/PeriodFilter";
 import { ALL_TIME, periodLabel, periodRange, type PeriodValue } from "@/lib/period";
 import { StatCard } from "@/components/ui/StatCard";
@@ -17,14 +16,15 @@ import { ProductQuickPanel } from "@/components/inventory/ProductQuickPanel";
 import { TableScroll } from "@/components/ui/TableScroll";
 import { useAppConfig } from "@/lib/appConfig";
 
-import { useState } from "react";
+import { useCallback, useState } from "react";
 import { Menu } from "@base-ui/react/menu";
 import { AlertTriangle, Boxes, ChevronDown, ImagePlus, Package, PackageCheck, PackageX, Plus, ReceiptText, Search, Layers, Upload } from "lucide-react";
 import { PageLoader } from "@/components/ui/PageLoader";
 import { fmtMoney } from "@/lib/config";
 import { Drawer } from "@/components/ui/Drawer";
 import { Button, buttonVariants } from "@/components/ui/Button";
-import { ProductFormDrawer, saveFormStock, CSV_HEADERS as PRODUCT_CSV_HEADERS, type ProductFormValues, type ProductBulkRow } from "@/components/inventory/ProductFormDrawer";
+import { useProductBulkImport } from "@/components/inventory/useProductBulkImport";
+import { ProductFormDrawer, saveFormStock, CSV_HEADERS as PRODUCT_CSV_HEADERS, type ProductFormValues } from "@/components/inventory/ProductFormDrawer";
 import { RequestChangeDrawer } from "@/components/inventory/RequestChangeDrawer";
 import { useAuth } from "@/lib/auth";
 import { useCanSeeCost } from "@/lib/costVisibility";
@@ -36,10 +36,8 @@ import { ProductAvatar } from "@/components/inventory/ProductAvatar";
 import { VariantsDrawer } from "@/components/inventory/VariantsDrawer";
 import { MOVEMENT_LABEL, type ApiProduct, type ProductMoreFilters } from "@/lib/api";
 import { fmtRelative } from "@/lib/date";
-import type { ImportOutcome, ImportRowMeta } from "@/components/ui/CsvImportDrawer";
-import { importsApi } from "@/lib/api/imports";
 import { ImportPicturesDrawer } from "@/components/inventory/ImportPicturesDrawer";
-import { useBranchStockSummary, useBrands, useCategories, useSuppliers, useUnits, useWarehouses, useProducts, useCreateProduct, useUpdateProduct, useDeleteProduct, useRestockProduct, useBulkCreateProducts, useUploadProductImage, useValuationReport, useProductVatSummary, useVatRate, useBranchPricingStatus, useMyEntitlements, useProductStockByBranch, useSetProductBranchStock } from "@/lib/api/hooks";
+import { useBranchStockSummary, useBrands, useCategories, useSuppliers, useUnits, useWarehouses, useProducts, useCreateProduct, useUpdateProduct, useDeleteProduct, useRestockProduct, useUploadProductImage, useValuationReport, useProductVatSummary, useVatRate, useBranchPricingStatus, useMyEntitlements, useProductStockByBranch, useSetProductBranchStock } from "@/lib/api/hooks";
 import { BulkActionBar } from "@/components/ui/BulkActionBar";
 import { BranchPicker } from "@/components/inventory/BranchPicker";
 import { StockPill } from "@/components/inventory/BranchStock";
@@ -184,6 +182,7 @@ function ProductsContent() {
   const [formMode, setFormMode] = useState<"single" | "bulk">("single");
   const [editing, setEditing] = useState<ApiProduct | null>(null);
   const [formKey, setFormKey] = useState(0);
+  useUrlFlag("import", useCallback(() => { setEditing(null); setFormMode("bulk"); setFormKey((k) => k + 1); setShowForm(true); }, []));
   const [picturesOpen, setPicturesOpen] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<ApiProduct | null>(null);
   const [restockTarget, setRestockTarget] = useState<ApiProduct | null>(null);
@@ -233,7 +232,6 @@ function ProductsContent() {
   const ownBranch = restricted ? activeBranchId ?? user?.branchId ?? null : null;
   const branchLevels = useProductStockByBranch(editing?.id, { enabled: !!editing && !!ownBranch && usesWarehouses });
   const ownLevel = branchLevels.data?.items.find((r) => r.branch_id === ownBranch)?.reorder_level;
-  const bulkCreateProducts = useBulkCreateProducts();
   const uploadProductImage = useUploadProductImage();
   const products = data?.items ?? [];
   const total = data?.total ?? 0;
@@ -289,61 +287,7 @@ function ProductsContent() {
     }
   };
 
-  const queryClient = useQueryClient();
-  const handleBulkSubmit = async (items: ProductBulkRow[], file?: File, progress?: (status: string) => void, rows?: ImportRowMeta[]): Promise<ImportOutcome> => {
-    const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
-    progress?.(`Importing ${plural(items.length, "product")}…`);
-    const created = (await bulkCreateProducts.mutateAsync(items.map((v) => ({
-      name: v.name, sku: v.sku || null,
-      barcode: v.barcode || null, subcategory: v.subcategory || null,
-      category_id: v.category_id && !v.category_id.startsWith("__fb") ? v.category_id : null,
-      brand_id: v.brand_id && !v.brand_id.startsWith("__fb") ? v.brand_id : null,
-      unit_id: v.unit_id && !v.unit_id.startsWith("__fb") ? v.unit_id : null,
-      price: v.price, cost: v.cost, stock: v.stock, min_stock: v.minStock,
-      wholesale_price: v.wholesalePrice ?? null, wholesale_min_qty: v.wholesalePrice != null ? v.wholesaleMinQty ?? null : null,
-      batch_number: v.batchNumber || null,
-      expiry_date: v.expiryDate || null,
-      manufactured_date: v.manufacturedDate || null,
-      image_url: v.imageUrl || null,
-    })))).data;
-    const problems: { label: string; reason: string }[] = (created.errors ?? []).map((reason) => ({ label: "Product", reason }));
-    let summary = `${plural(created.created, "product")} imported${created.failed ? `, ${created.failed} not imported` : ""}`;
-    const ids = created.ids ?? [];
-    // Pictures follow their own row to the product just created from it, so corrections made during review never mismatch them.
-    // A problem with pictures never undoes the products that were created.
-    const sheetRows: Record<number, string> = {};
-    const chosen: { id: string; file: File; row: number }[] = [];
-    rows?.forEach((meta, i) => {
-      const id = ids[i];
-      if (!id) return;
-      if (meta.picture instanceof File) chosen.push({ id, file: meta.picture, row: meta.sheetRow });
-      else if (meta.picture === undefined && meta.sheetRow) sheetRows[meta.sheetRow] = id;
-    });
-    let attached = 0, extras = 0;
-    if (file && /\.xlsx$/i.test(file.name) && Object.keys(sheetRows).length && (await countWorkbookPictures(file)) !== 0) {
-      progress?.("Products imported. Attaching the pictures from your sheet…");
-      try {
-        const pictures = (await importsApi.attachSheetPictures(file, sheetRows)).data;
-        attached += pictures.total_pictures; extras += pictures.extra_pictures;
-        problems.push(...pictures.problems.map((p) => ({ label: p.file, reason: p.reason })));
-      } catch (e) {
-        problems.push({ label: "Pictures", reason: apiErrorMessage(e, "The pictures in the sheet could not be attached") });
-      }
-    }
-    for (const [n, pick] of chosen.entries()) {
-      progress?.(`Attaching pictures ${n + 1}/${chosen.length}…`);
-      try {
-        const res = await inventoryApi.uploadProductImage(pick.id, pick.file);
-        if (!(res as { data?: unknown }).data) throw res;
-        attached += 1;
-      } catch (e) {
-        problems.push({ label: `Row ${pick.row}`, reason: (e as { detail?: string; message?: string })?.detail ?? (e as { message?: string })?.message ?? "The picture could not be uploaded" });
-      }
-    }
-    if (attached || chosen.length) await queryClient.invalidateQueries({ queryKey: ["inventory"] });
-    if (attached) summary += `, ${plural(attached, "picture")} attached${extras ? ` (${extras} extra)` : ""}`;
-    return { summary: `${summary}.`, problems, imported: created.created, failed: created.failed };
-  };
+  const handleBulkSubmit = useProductBulkImport();
 
   const handleRestock = async (v: RestockValues) => {
     if (!restockTarget) return;
@@ -728,15 +672,6 @@ function ProductsContent() {
       </Drawer>
     </div>
   );
-}
-
-/** How many pictures are pasted into an .xlsx (it is a ZIP; pictures live in xl/media). null when it can't be told. */
-async function countWorkbookPictures(file: File): Promise<number | null> {
-  try {
-    const XLSX = await import("xlsx");
-    const zip = XLSX.CFB.read(new Uint8Array(await file.arrayBuffer()), { type: "array" }) as { FullPaths: string[] };
-    return zip.FullPaths.filter((p) => /(^|\/)xl\/media\/[^/]+$/i.test(p)).length;
-  } catch { return null; }
 }
 
 export default function ProductsPage() { return <Suspense fallback={<PageLoader variant="page" />}><ProductsContent/></Suspense>; }

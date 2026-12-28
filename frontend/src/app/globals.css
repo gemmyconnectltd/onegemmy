@@ -262,3 +262,7 @@ input, select, textarea {
   .pesaa-responsive-toolbar > .relative { width: 100%; max-width: none; }
   .pesaa-dialog form { min-width: 0; }
 }
+
+/* Auth pages: each rotating highlight fades up into place. */
+.auth-highlight { animation: fadeUp 450ms cubic-bezier(.2,.8,.2,1) both; }
+@media (prefers-reduced-motion: reduce) { .auth-highlight { animation: none; } }
