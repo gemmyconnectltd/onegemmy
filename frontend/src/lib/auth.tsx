@@ -79,6 +79,7 @@ const MODULE_RESOURCES: Record<string, string[]> = {
   sales: ["orders", "pos", "invoices"],
   pos: ["pos"],
   insurance: ["insurance"],
+  hospitality: ["hospitality"],
   discounts: ["discounts"],
   inventory: ["items", "warehouses", "stock", "pricing", "returns"],
   expenses: ["expenses"],

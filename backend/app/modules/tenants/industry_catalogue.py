@@ -86,15 +86,40 @@ def default_catalogue() -> Catalogue:
 
 
 DEFAULT = default_catalogue()
+# Built-in kinds Pesaa changed: value -> (old name, old template). A saved list still showing the old one gets the new one.
+CHANGED_KINDS = {"hospitality-restaurant": ("Restaurant & café", "restaurant-cafe"), "hospitality-bar": ("Bar", "restaurant-cafe")}
 
 
 async def load_catalogue(db: AsyncSession) -> Catalogue:
     row = await db.get(PlatformSetting, SETTING_KEY)
     if not row or not isinstance(row.value, dict) or not row.value.get("industries"):
         return copy.deepcopy(DEFAULT)
-    return Catalogue(
-        industries=list(row.value["industries"]), kinds=dict(row.value.get("kinds") or {})
+    catalogue = Catalogue(
+        industries=list(row.value["industries"]), kinds={k: list(v) for k, v in (row.value.get("kinds") or {}).items()}
     )
+    # Built-in industries and kinds added to Pesaa after this list was saved join it (built-in ones can only be hidden, never
+    # removed, so one missing from the saved list is new). The saved labels and order of everything else are kept.
+    known = {i["value"] for i in catalogue.industries}
+    for industry in DEFAULT.industries:
+        if industry["value"] not in known:
+            catalogue.industries.append(copy.deepcopy(industry))
+    for industry, kinds in DEFAULT.kinds.items():
+        saved = catalogue.kinds.setdefault(industry, [])
+        for k in saved:  # a built-in kind Pesaa changed, still as it was built in (never edited by an admin)
+            old = CHANGED_KINDS.get(k.get("value"))
+            new = DEFAULT.kind(k.get("value"))
+            if old and new:
+                if k.get("label") == old[0]:
+                    k["label"] = new["label"]
+                if k.get("template") == old[1]:
+                    k["template"] = new["template"]
+        for n, kind in enumerate(kinds):  # a new built-in kind goes after the built-in kind before it
+            if any(k["value"] == kind["value"] for k in saved):
+                continue
+            before = {x["value"] for x in kinds[:n]}
+            at = max((i + 1 for i, k in enumerate(saved) if k["value"] in before), default=0)
+            saved.insert(at, copy.deepcopy(kind))
+    return catalogue
 
 
 async def save_catalogue(

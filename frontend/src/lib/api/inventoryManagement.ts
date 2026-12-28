@@ -21,7 +21,7 @@ export interface PackageInput {
   wholesale_price?: number | null; wholesale_min_qty?: number | null; is_purchase_default?: boolean; can_sell?: boolean; can_purchase?: boolean;
 }
 
-export type AdjustmentReason = "damaged" | "expired" | "lost" | "theft" | "found" | "count_correction" | "opening_stock" | "internal_use" | "sample" | "other";
+export type AdjustmentReason = "damaged" | "expired" | "lost" | "theft" | "found" | "count_correction" | "opening_stock" | "internal_use" | "sample" | "spillage" | "preparation_waste" | "returned_food" | "other";
 export type AdjustmentStatus = "pending" | "posted" | "rejected" | "cancelled";
 export interface Adjustment {
   id: string; number: string; product_id: string; variant_id: string | null; product_name: string; warehouse_id: string | null; warehouse: string | null;
@@ -44,6 +44,7 @@ export interface AdjustmentFilters { status?: string; direction?: string; reason
 export const REASONS: { key: AdjustmentReason; label: string; only: "increase" | "decrease" | null }[] = [
   { key: "damaged", label: "Damaged", only: "decrease" }, { key: "expired", label: "Expired", only: "decrease" }, { key: "lost", label: "Lost", only: "decrease" },
   { key: "theft", label: "Theft", only: "decrease" }, { key: "internal_use", label: "Internal use", only: "decrease" }, { key: "sample", label: "Sample or gift", only: "decrease" },
+  { key: "spillage", label: "Spilled or broken", only: "decrease" }, { key: "preparation_waste", label: "Preparation waste", only: "decrease" }, { key: "returned_food", label: "Sent back by a guest", only: "decrease" },
   { key: "found", label: "Found", only: "increase" }, { key: "opening_stock", label: "Opening stock", only: "increase" },
   { key: "count_correction", label: "Count correction", only: null }, { key: "other", label: "Other", only: null },
 ];

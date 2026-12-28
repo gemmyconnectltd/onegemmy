@@ -79,8 +79,10 @@ BUSINESS_KINDS: dict[str, list[dict[str, str]]] = {
         {"value": "services-repairs", "label": "Repairs & maintenance", "template": "general-merchandise"},
     ],
     "Hospitality": [
-        {"value": "hospitality-restaurant", "label": "Restaurant & café", "template": "restaurant-cafe"},
-        {"value": "hospitality-bar", "label": "Bar", "template": "restaurant-cafe"},
+        {"value": "hospitality-restaurant", "label": "Restaurant", "template": "restaurant"},
+        {"value": "hospitality-cafe", "label": "Café", "template": "cafe"},
+        {"value": "hospitality-bar", "label": "Bar", "template": "bar"},
+        {"value": "hospitality-bar-restaurant", "label": "Bar & restaurant", "template": "bar-restaurant"},
         {"value": "hospitality-hotel", "label": "Hotel", "template": "restaurant-cafe"},
     ],
     "Technology": [

@@ -1224,6 +1224,15 @@ async def _price_lines(db: AsyncSession, tenant_id: uuid.UUID, lines: list, mode
     return out
 
 
+async def till_prices(db: AsyncSession, tenant_id: uuid.UUID, branch_id: uuid.UUID | None, lines: list) -> list:
+    """Public: the till's price for each line right now (retail, base currency, this branch), by the same rule a sale uses.
+    Package lines come back as base quantities with `package_price`; other lines with `unit_price`. Used by Hospitality to keep the
+    price an item was ordered at."""
+    now = datetime.now(UTC)
+    currency_code, fx_rate, base_ccy = await resolve_document_currency(db, tenant_id, None, None, at=now)
+    return await _price_lines(db, tenant_id, lines, "retail", currency_code, base_ccy, fx_rate, branch_id, at=now, authoritative=True)
+
+
 async def _apply_packaging(db: AsyncSession, tenant_id: uuid.UUID, lines: list, channel: str, currency_code: str, base_ccy: str, fx_rate,
                            branch_id: uuid.UUID | None) -> list:
     """A correction of a completed sale: its package lines become base quantities at the package's price; loose lines keep theirs."""

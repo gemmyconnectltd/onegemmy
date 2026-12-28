@@ -89,6 +89,9 @@ GROUPS: tuple[Group, ...] = (
     Group("repairs", "Repairs & warranty claims", "transactional", ("repair_jobs", "repair_job_parts", "inventory_warranty_claims")),
     Group("insurance", "Insurance (insurers, patients' cards, claims and insurers' payments)", "transactional",
           ("insurance_providers", "insurance_cards", "insurance_claims", "insurance_remittances", "insurance_remittance_lines")),
+    Group("hospitality", "Hospitality (tables, stations, choices, open orders, kitchen tickets and reservations)", "transactional",
+          ("hospitality_areas", "hospitality_tables", "hospitality_stations", "hospitality_menu_items", "hospitality_modifier_groups",
+           "hospitality_modifier_options", "hospitality_orders", "hospitality_order_items", "hospitality_payments", "hospitality_reservations")),
     Group("crm", "CRM activities, campaigns & deals", "transactional", ("crm_activities", "crm_campaigns", "crm_email_logs", "sales_deals")),
     Group("approvals", "Approval requests", "transactional", ("approval_requests",)),
 )

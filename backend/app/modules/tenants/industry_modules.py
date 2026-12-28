@@ -22,6 +22,7 @@ SPECIALIST_MODULES = frozenset(
         "repairs",
         "insurance",
         "discounts",
+        "hospitality",
     }
 )
 
@@ -31,7 +32,7 @@ INDUSTRY_MODULES: dict[str, frozenset[str]] = {
     "Retail & Wholesale": frozenset({"discounts", "crm", "accounting", "tax", "hr"}),
     "Manufacturing": frozenset({"discounts", "manufacturing", "accounting", "tax", "hr"}),
     "Services": frozenset({"discounts", "services", "appointments", "queue", "crm", "accounting", "hr"}),
-    "Hospitality": frozenset({"discounts", "crm", "accounting", "hr"}),
+    "Hospitality": frozenset({"hospitality", "discounts", "crm", "accounting", "hr"}),
     "Technology": frozenset({"discounts", "services", "repairs", "crm", "accounting", "hr"}),
     "Agriculture": frozenset({"discounts", "accounting", "hr"}),
     "Construction": frozenset({"discounts", "crm", "accounting", "tax", "hr"}),
@@ -45,7 +46,7 @@ INDUSTRY_MODULES: dict[str, frozenset[str]] = {
 KIND_MODULES: dict[str, frozenset[str]] = {
     "services-cleaning": frozenset({"discounts", "services", "crm", "accounting", "hr"}),
     "services-repairs": frozenset({"discounts", "services", "repairs", "crm", "accounting", "hr"}),
-    "hospitality-hotel": frozenset({"discounts", "services", "appointments", "crm", "accounting", "hr"}),
+    "hospitality-hotel": frozenset({"hospitality", "discounts", "services", "appointments", "crm", "accounting", "hr"}),
     "technology-software": frozenset({"discounts", "services", "crm", "accounting", "hr"}),
     "pharmacy-wholesale": frozenset({"discounts", "crm", "accounting", "tax", "hr"}),
     "healthcare-laboratory": frozenset({"discounts", "services", "queue", "accounting", "hr"}),

@@ -24,7 +24,7 @@ router = APIRouter(prefix="/public", tags=["Public pricing"])
 # The order plan cards list modules in: what a buyer cares about most first. Anything else follows by name. The line
 # under each name is the feature's description (Super Admin › Features), written as what it does for the business.
 BENEFIT_ORDER = ("sales", "pos", "inventory", "reports", "discounts", "crm", "procurement", "accounting", "tax", "hr",
-                 "manufacturing", "services", "appointments", "queue", "repairs", "insurance")
+                 "manufacturing", "services", "appointments", "queue", "repairs", "insurance", "hospitality")
 
 
 def invalidate_public_pricing() -> None:

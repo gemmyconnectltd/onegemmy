@@ -32,8 +32,14 @@ ALWAYS_DEFAULT = frozenset({"meter_reading_review", "bom_approval", "work_order_
 
 
 async def is_manufacturer(db: AsyncSession, tenant_id: uuid.UUID) -> bool:
+    """A business that makes its own stock. A restaurant, café or bar whose recipes are only dishes made when sold is not one: its
+    stock is bought, so typed-in stock and ordinary adjustments stay as they were before it added a recipe."""
     from app.modules.manufacturing.models.sku_profile import ManufacturingSkuProfile
-    return (await db.execute(select(ManufacturingSkuProfile.id).where(ManufacturingSkuProfile.tenant_id == tenant_id).limit(1))).first() is not None
+    from app.modules.tenants.models import Tenant
+    stmt = select(ManufacturingSkuProfile.id).where(ManufacturingSkuProfile.tenant_id == tenant_id)
+    if (await db.execute(select(Tenant.industry).where(Tenant.id == tenant_id))).scalar_one_or_none() == "Hospitality":
+        stmt = stmt.where(ManufacturingSkuProfile.make_mode != "at_sale")
+    return (await db.execute(stmt.limit(1))).first() is not None
 
 
 async def _policy(db: AsyncSession, tenant_id: uuid.UUID) -> dict:

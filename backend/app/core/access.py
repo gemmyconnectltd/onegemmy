@@ -26,6 +26,7 @@ MODULE_RESOURCES: dict[str, tuple[str, ...]] = {
     "sales": ("orders", "pos", "invoices", "returns", "pricing", "contacts", "accounts", "leads", "opportunities", "activities"),
     "pos": ("pos",),
     "insurance": ("insurance",),
+    "hospitality": ("hospitality",),
     "discounts": ("discounts",),
     "inventory": ("items", "warehouses", "stock", "pricing", "returns"),
     "accounting": ("invoices", "chart_of_accounts", "journal_entries", "accounts_payable", "accounts_receivable", "banking", "fixed_assets",
@@ -67,6 +68,14 @@ PATH_RESOURCES: list[tuple[re.Pattern[str], tuple[str, ...]]] = [
 
 # Exact permission(s) (any one of) for specific endpoints — evaluated before the coarse module rule.
 EXACT: list[tuple[str, re.Pattern[str], tuple[str, ...]]] = [
+    # Hospitality: setting up the floor, stations, choices and the menu needs hospitality:approve; paying a bill makes a sale.
+    *((m, re.compile(r"^/hospitality/(areas|stations|modifier-groups|menu-items)(/[^/]+)?$"), ("hospitality:approve",)) for m in ("POST", "PATCH", "PUT", "DELETE")),
+    *((m, re.compile(r"^/hospitality/tables(/bulk|/[^/]+)?$"), ("hospitality:approve",)) for m in ("POST", "PATCH")),
+    ("POST", re.compile(r"^/hospitality/orders/[^/]+/pay$"), ("pos:create", "orders:create")),
+    # Recipes (they change what a sale takes from stock), the starter stations and the sales figures are for managers.
+    ("PUT", re.compile(r"^/hospitality/recipes/[^/]+$"), ("hospitality:approve",)),
+    ("POST", re.compile(r"^/hospitality/starter$"), ("hospitality:approve",)),
+    *(("GET", re.compile(rf"^/hospitality/{p}$"), ("hospitality:approve",)) for p in ("dashboard", "reports")),
     # Insurance: insurers, claim decisions and insurers' payments are recorded by whoever holds insurance:approve.
     ("POST", re.compile(r"^/insurance/providers$"), ("insurance:approve",)),
     ("PATCH", re.compile(r"^/insurance/providers/[^/]+$"), ("insurance:approve",)),

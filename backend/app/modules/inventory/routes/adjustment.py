@@ -15,7 +15,7 @@ from app.modules.inventory.service import adjustment as svc
 
 router = APIRouter(tags=["Inventory - Stock adjustments"])
 
-Reason = Literal["damaged", "expired", "lost", "theft", "found", "count_correction", "opening_stock", "internal_use", "sample", "other"]
+Reason = Literal["damaged", "expired", "lost", "theft", "found", "count_correction", "opening_stock", "internal_use", "sample", "spillage", "preparation_waste", "returned_food", "other"]
 assert set(Reason.__args__) == set(ADJUSTMENT_REASONS)
 
 

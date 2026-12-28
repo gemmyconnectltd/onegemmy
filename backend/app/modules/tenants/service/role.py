@@ -47,6 +47,9 @@ _PERMISSION_RESOURCES = [
     # Insurance: create = add a patient's insurance card (at the till too); read/update = see and send claims;
     # approve = manage insurers, record the insurer's decision and record what insurers pay.
     "insurance",
+    # Hospitality: create/read/update = take orders, send them, move tables, mark kitchen and bar items; approve = set up the floor,
+    # stations, choices and menu, and cancel items the kitchen or bar already received.
+    "hospitality",
     # Customer credit control: credit:approve = approve credit sales over the daily limit and set that limit.
     "credit",
     "reports",

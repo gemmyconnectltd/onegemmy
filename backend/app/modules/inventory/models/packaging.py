@@ -55,7 +55,7 @@ class ProductPackaging(UUIDPKMixin, TenantScopedMixin, TimestampMixin, Base):
     )
 
 
-ADJUSTMENT_REASONS = ("damaged", "expired", "lost", "theft", "found", "count_correction", "opening_stock", "internal_use", "sample", "other")
+ADJUSTMENT_REASONS = ("damaged", "expired", "lost", "theft", "found", "count_correction", "opening_stock", "internal_use", "sample", "spillage", "preparation_waste", "returned_food", "other")
 ADJUSTMENT_STATUSES = ("pending", "posted", "rejected", "cancelled")
 
 
