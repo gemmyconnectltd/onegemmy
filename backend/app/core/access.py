@@ -25,6 +25,7 @@ log = get_logger("access")
 MODULE_RESOURCES: dict[str, tuple[str, ...]] = {
     "sales": ("orders", "pos", "invoices", "returns", "pricing", "contacts", "accounts", "leads", "opportunities", "activities"),
     "pos": ("pos",),
+    "insurance": ("insurance",),
     "discounts": ("discounts",),
     "inventory": ("items", "warehouses", "stock", "pricing", "returns"),
     "accounting": ("invoices", "chart_of_accounts", "journal_entries", "accounts_payable", "accounts_receivable", "banking", "fixed_assets",
@@ -66,6 +67,11 @@ PATH_RESOURCES: list[tuple[re.Pattern[str], tuple[str, ...]]] = [
 
 # Exact permission(s) (any one of) for specific endpoints — evaluated before the coarse module rule.
 EXACT: list[tuple[str, re.Pattern[str], tuple[str, ...]]] = [
+    # Insurance: insurers, claim decisions and insurers' payments are recorded by whoever holds insurance:approve.
+    ("POST", re.compile(r"^/insurance/providers$"), ("insurance:approve",)),
+    ("PATCH", re.compile(r"^/insurance/providers/[^/]+$"), ("insurance:approve",)),
+    ("POST", re.compile(r"^/insurance/claims/[^/]+/decision$"), ("insurance:approve",)),
+    ("POST", re.compile(r"^/insurance/remittances$"), ("insurance:approve",)),
     ("PATCH", re.compile(r"^/sales/discounts/settings$"), ("discounts:settings",)),
     ("POST", re.compile(r"^/sales/discounts/rules/[^/]+/status$"), ("discounts:activate",)),
     ("POST", re.compile(r"^/sales/discounts/campaigns"), ("discounts:promotions",)),
@@ -128,6 +134,7 @@ EXACT: list[tuple[str, re.Pattern[str], tuple[str, ...]]] = [
 # Lookups other modules' screens legitimately read (staff pickers, customer pickers, VAT rates at the till). A read of these paths is
 # also allowed to people holding any permission in the listed resources, so hiding a module never breaks the screen that borrows from it.
 READ_ALSO: list[tuple[re.Pattern[str], tuple[str, ...]]] = [
+    (re.compile(r"^/insurance/(cards|providers)"), ("pos", "orders")),  # the till looks up a patient's insurance card
     (re.compile(r"^/hr/employees"), ("services", "appointments", "queue", "service_commissions", "orders", "pos")),
     (re.compile(r"^/sales/customers"), ("services", "appointments", "queue", "accounts_receivable", "accounts_payable", "repairs", "items")),
     (re.compile(r"^/accounting/tax/rates"), ("orders", "pos", "invoices", "items")),

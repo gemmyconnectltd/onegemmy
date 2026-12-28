@@ -54,6 +54,9 @@ class OrderCreate(BaseModel):
     payment_reference: str | None = Field(default=None, max_length=100)
     # Several payments for one sale (a split, or a part payment taken in more than one method). Replaces payment_method / amount_paid.
     payments: list[OrderPaymentEntry] | None = Field(default=None, max_length=6)
+    # The patient's insurance card (Insurance module): the insurer's share is recorded as an "insurance" payment and a claim is
+    # opened, so the payments above cover only the co-pay.
+    insurance_card_id: uuid.UUID | None = None
     due_date: date | None = None
     ordered_at: datetime | None = None
     backdate_reason: str | None = Field(default=None, max_length=500)  # why the sale is recorded for an earlier day

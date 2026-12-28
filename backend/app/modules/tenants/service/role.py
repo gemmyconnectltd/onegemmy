@@ -44,6 +44,9 @@ _PERMISSION_RESOURCES = [
     "services", "appointments", "queue", "service_commissions",
     # Discounts & promotions: create/update = manage rules, campaigns and coupons; approve = decide discount requests; read = see them and the reports.
     "discounts",
+    # Insurance: create = add a patient's insurance card (at the till too); read/update = see and send claims;
+    # approve = manage insurers, record the insurer's decision and record what insurers pay.
+    "insurance",
     # Customer credit control: credit:approve = approve credit sales over the daily limit and set that limit.
     "credit",
     "reports",

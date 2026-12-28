@@ -173,6 +173,7 @@ async def reverse_payment(
     user_name: str | None,
     payment_id: uuid.UUID,
     data: OrderPaymentReverse,
+    commit: bool = True,
 ) -> OrderRead:
     payment_repo = OrderPaymentRepository(db)
     payment = await payment_repo.get_by_id_for_tenant(tenant_id, payment_id)
@@ -219,6 +220,6 @@ async def reverse_payment(
         summary=f"Reversed payment {payment.reference} ({payment.amount}) on order {order.order_number}",
         changes={"order_id": str(order.id), "amount": float(payment.amount), "reason": data.reason},
     )
-    await db.commit()
+    await (db.commit() if commit else db.flush())
     obj = await order_repo.get_by_id_for_tenant(tenant_id, order.id)
     return _to_order_read(obj)

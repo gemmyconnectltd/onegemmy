@@ -691,6 +691,8 @@ async def void_order(db: AsyncSession, tenant_id: uuid.UUID, id: uuid.UUID, user
     journals = (await db.execute(select(Transaction).where(Transaction.tenant_id == tenant_id, Transaction.order_id == obj.id, Transaction.type == "sale", Transaction.status == "Posted").order_by(Transaction.created_at))).scalars().all()
     reversed_refs = set((await db.execute(select(Transaction.client_reference).where(Transaction.tenant_id == tenant_id, Transaction.client_reference.like("rev:%")))).scalars().all())
     live = [j for j in journals if f"rev:{j.id}" not in reversed_refs]
+    from app.modules.insurance.service import on_sale_voided
+    await on_sale_voided(db, tenant_id, obj.id)  # cancels the insurance claim; refused once the insurer has paid part of it
     # Money taken after the sale (its own journal each) goes back first; the checkout payment sits inside the sale journal and is undone by reversing it.
     now = datetime.now(UTC)
     for payment in (await db.execute(select(OrderPayment).where(OrderPayment.order_id == obj.id, OrderPayment.status == "Completed"))).scalars().all():
@@ -1374,7 +1376,21 @@ async def create_order(
         raise ValidationError("The sale discount cannot exceed the subtotal")
     tax, total, vat_rate, vat_lines = await _price_vat(db, tenant_id, data.items, data.discount, effective_at.date())
 
-    resolved_paid = _resolve_amount_paid(data.amount_paid, data.amount_tendered, total) if data.status == "Completed" else 0.0
+    insurance_cover = None
+    insured = 0.0
+    if data.insurance_card_id is not None:
+        if data.status != "Completed":
+            raise ValidationError("An insurance card is used on a completed sale")
+        if currency_code != base_ccy:
+            raise ValidationError("Insurance sales are recorded in the business's own currency")
+        from app.modules.tenants.service.feature import feature_enabled
+        if not await feature_enabled(db, tenant_id, "insurance"):
+            raise ValidationError("Insurance is not turned on for this business")
+        from app.modules.insurance.service import checkout_cover
+        insurance_cover = await checkout_cover(db, tenant_id, data.insurance_card_id, data.customer_id, total,
+                                               (data.ordered_at or datetime.now(UTC)).date())
+        insured = float(insurance_cover[2])
+    resolved_paid = _resolve_amount_paid(data.amount_paid, data.amount_tendered, round(total - insured, 2)) if data.status == "Completed" else 0.0
     if data.payments:
         if data.status != "Completed":
             raise ValidationError("Payments can only be taken on a completed sale")
@@ -1384,10 +1400,11 @@ async def create_order(
                 name = {"card": "card", "bank": "bank transfer"}[entry.method]
                 raise ValidationError(f"Enter the transaction reference for the {name} payment, so it can be matched to the provider's record")
         entered = round(sum(entry.amount for entry in data.payments), 2)
-        if entered > total + _PAID_EPSILON:
-            raise ValidationError(f"The payments add up to {entered}, more than the sale total of {total}")
+        if entered + insured > total + _PAID_EPSILON:
+            raise ValidationError(f"The payments add up to {entered}, more than the {round(total - insured, 2)} left after insurance"
+                                  if insured else f"The payments add up to {entered}, more than the sale total of {total}")
     extras_total = round(sum(entry.amount for entry in extra_payments), 2)
-    outstanding = round(total - resolved_paid - extras_total, 2)
+    outstanding = round(total - insured - resolved_paid - extras_total, 2)
     if outstanding > _PAID_EPSILON and data.status == "Completed" and not can_sell_credit:
         from app.core.exceptions import ForbiddenError
         raise ForbiddenError("Selling on credit needs the credit permission. Take the full payment, or ask a manager.")
@@ -1413,6 +1430,8 @@ async def create_order(
         hold_for_approval, held_reason = True, "policy"
     if hold_for_approval and held_reason == "policy" and extra_payments:
         raise ValidationError("This business approves sales before payment. Submit the sale for approval; payments are taken once it is approved.")
+    if hold_for_approval and insurance_cover is not None:
+        raise ValidationError("A sale that needs approval can't be billed to insurance yet. Take the co-pay in full, or ask a manager to approve it first.")
     if hold_for_approval and extra_payments:
         raise ValidationError("This credit sale needs approval and can't be held with several payments. Take it as one payment, or ask a manager to approve the credit.")
     completing = data.status == "Completed" and not hold_for_approval
@@ -1610,6 +1629,10 @@ async def create_order(
                         amount=entry.amount, payment_method=entry.method, reference_number=entry.reference, paid_at=order.ordered_at,
                         branch_id=resolved_branch_id, client_payment_id=f"{data.client_order_id}:p{number}" if data.client_order_id else None,
                     ), commit=False)
+        if insurance_cover is not None and insured > 0:
+            from app.modules.insurance.service import attach_claim
+            card, pct, share = insurance_cover
+            await attach_claim(db, tenant_id, user_id, order, card, pct, share, resolved_branch_id, data.client_order_id)
 
     recorded_on = await _business_day(db, tenant_id, datetime.now(UTC))
     sold_on = await _business_day(db, tenant_id, order.ordered_at)

@@ -26,6 +26,9 @@ from app.modules.tenants.models import Tenant
 
 RULES_KEY = "industry_modules"
 APPLIED_KEY = "industry_modules_applied"
+# Modules that could be set by industry before saved rules recorded which ones they knew. A module that became manageable
+# later (Insurance, Discounts) keeps its default in rules saved before it, instead of silently counting as "off".
+LEGACY_MANAGED = frozenset({"crm", "accounting", "tax", "hr", "manufacturing", "services", "appointments", "queue", "repairs"})
 AUDIT_ACTION = "modules.industry_defaults"
 
 # Tables that only fill when a business really uses the module (not posted automatically).
@@ -48,6 +51,7 @@ USAGE_TABLES: dict[str, tuple[str, ...]] = {
     "appointments": ("appointments",),
     "queue": ("queue_entries",),
     "repairs": ("repair_jobs",),
+    "insurance": ("insurance_claims", "insurance_cards"),
 }
 
 
@@ -95,12 +99,17 @@ async def load_rules(db: AsyncSession) -> Rules:
     kind_values = catalogue.kind_values()
     row = await _setting(db, RULES_KEY)
     saved = row.value if row and isinstance(row.value, dict) else {}
+    newer = SPECIALIST_MODULES - set(saved.get("managed") or LEGACY_MANAGED)  # unknown when these rules were saved
+
+    def keep(keys, default: frozenset[str]) -> frozenset[str]:
+        return _with_needs((set(keys) & SPECIALIST_MODULES) | (default & newer))
+
     for industry, keys in (saved.get("industries") or {}).items():
         if industry in rules.industries:
-            rules.industries[industry] = _with_needs(set(keys) & SPECIALIST_MODULES)
+            rules.industries[industry] = keep(keys, rules.industries[industry])
     if "kinds" in saved:
         rules.kinds = {
-            k: _with_needs(set(v) & SPECIALIST_MODULES)
+            k: keep(v, rules.kinds.get(k, rules.industries[OTHER]))
             for k, v in (saved.get("kinds") or {}).items()
             if k in kind_values
         }
@@ -133,6 +142,7 @@ async def save_rules(
     value = {
         "industries": {k: sorted(_with_needs(_check_keys(v, k))) for k, v in industries.items()},
         "kinds": {k: sorted(_with_needs(_check_keys(v, k))) for k, v in kinds.items()},
+        "managed": sorted(SPECIALIST_MODULES),
     }
     row = await _setting(db, RULES_KEY)
     if row:

@@ -91,7 +91,7 @@ async def test_super_admin_page_endpoints(db):
         async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
             overview = (await client.get("/api/v1/admin/industry-modules")).json()["data"]
             lab = next(k for i in overview["industries"] if i["value"] == "Healthcare" for k in i["kinds"] if k["value"] == "healthcare-laboratory")
-            assert lab["modules"] == ["accounting", "hr", "queue", "services"]
+            assert lab["modules"] == ["accounting", "discounts", "hr", "queue", "services"]
             assert {m["key"] for m in overview["modules"]} >= {"crm", "repairs"} and overview["core"]
 
             saved = await client.put("/api/v1/admin/industry-modules", json={"industries": {}, "kinds": {"healthcare-laboratory": ["repairs"]}})
@@ -125,3 +125,21 @@ async def test_moving_a_business_to_another_industry_switches_its_modules(db):
 
     await move_business(db, tenant, "Agriculture", "agriculture-crops", update_modules=False, actor_id=None, actor_name="t")
     assert tenant.industry == "Agriculture" and tenant.module_activation["manufacturing"] is True
+
+
+@pytest.mark.db
+async def test_rules_saved_before_a_module_became_manageable_keep_its_default(db):
+    """Discounts (and Insurance) became settable by industry later: rules saved before keep them on where the default has them."""
+    from app.modules.currency.models.currency import PlatformSetting
+    from app.modules.tenants.industry_rules import RULES_KEY, load_rules
+
+    row = await db.get(PlatformSetting, RULES_KEY)
+    old = {"industries": {"Pharmacy": ["crm", "hr"]}, "kinds": {}}
+    if row:
+        row.value = old
+    else:
+        db.add(PlatformSetting(key=RULES_KEY, value=old))
+    await db.flush()
+    rules = await load_rules(db)
+    assert {"discounts", "insurance", "crm", "hr"} <= set(rules.industries["Pharmacy"])
+    assert "accounting" not in rules.industries["Pharmacy"]  # what the old rules turned off stays off

@@ -312,7 +312,7 @@ export const useCreateCrmEmailLog = mutation((data: object) => crmApi.createEmai
 export const useUpdateCrmEmailLog = mutation(({ id, data }: { id: string; data: object }) => crmApi.updateEmail(id, data), [[...CRM]]);
 export const useDeleteCrmEmailLog = mutation((id: string) => crmApi.deleteEmail(id), [[...CRM]]);
 
-export const useCreateOrder = mutation((d: object) => salesApi.createOrder(d), [["debts"], [...ORDERS], ["accounting", "transactions"], ["accounting", "reports"], [...PRODUCTS], [...VALUATION]]);
+export const useCreateOrder = mutation((d: object) => salesApi.createOrder(d), [["debts"], ["insurance"], [...ORDERS], ["accounting", "transactions"], ["accounting", "reports"], [...PRODUCTS], [...VALUATION]]);
 export const useBulkCreateOrders = mutation((items: object[]) => salesApi.bulkCreateOrders(items), [[...ORDERS], [...CUSTOMERS], ["accounting", "transactions"], ["accounting", "reports"], [...PRODUCTS], [...VALUATION]]);
 export const useApproveOrder = mutation(({ id, note }: { id: string; note?: string }) => salesApi.approveOrder(id, note), [[...ORDERS], ["accounting", "transactions"], ["accounting", "reports"], ["inventory"]]);
 export const useRejectOrder = mutation(({ id, note }: { id: string; note?: string }) => salesApi.rejectOrder(id, note), [[...ORDERS]]);

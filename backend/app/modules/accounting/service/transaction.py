@@ -294,6 +294,8 @@ _PAYMENT_METHOD_ACCOUNTS: dict[str, tuple[str, str]] = {
     "mobile money": ("1020", "Mobile Money"),
     "bank transfer": ("1010", "Bank"),
     "bank_transfer": ("1010", "Bank"),
+    # The insurer's share of a sale (Insurance module): owed by the insurer, not cash in hand.
+    "insurance": ("1110", "Insurance Receivable"),
 }
 
 

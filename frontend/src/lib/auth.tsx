@@ -78,6 +78,7 @@ export interface RegisterInput {
 const MODULE_RESOURCES: Record<string, string[]> = {
   sales: ["orders", "pos", "invoices"],
   pos: ["pos"],
+  insurance: ["insurance"],
   discounts: ["discounts"],
   inventory: ["items", "warehouses", "stock", "pricing", "returns"],
   expenses: ["expenses"],

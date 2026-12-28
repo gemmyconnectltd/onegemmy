@@ -1,14 +1,14 @@
 """Which specialist modules each kind of business uses.
 
-Core modules (sales, pos, inventory, procurement, discounts, reports) stay on for everyone and are
-never switched here. The plan still decides what a business may use: switching a module on here
+Core modules (sales, pos, inventory, procurement, reports) stay on for everyone and are never switched
+here. Discounts & Promotions is managed by industry but starts on everywhere. The plan still decides what a business may use: switching a module on here
 never grants it; it only shows it when the plan includes it.
 """
 
 from app.modules.tenants.onboarding import BUSINESS_KINDS
 from app.modules.tenants.service.feature import DEPENDENCIES
 
-CORE_MODULES = frozenset({"sales", "pos", "inventory", "procurement", "discounts", "reports"})
+CORE_MODULES = frozenset({"sales", "pos", "inventory", "procurement", "reports"})
 SPECIALIST_MODULES = frozenset(
     {
         "crm",
@@ -20,33 +20,35 @@ SPECIALIST_MODULES = frozenset(
         "appointments",
         "queue",
         "repairs",
+        "insurance",
+        "discounts",
     }
 )
 
 INDUSTRY_MODULES: dict[str, frozenset[str]] = {
-    "Retail": frozenset({"crm", "accounting", "hr"}),
-    "Wholesale": frozenset({"crm", "accounting", "tax", "hr"}),
-    "Retail & Wholesale": frozenset({"crm", "accounting", "tax", "hr"}),
-    "Manufacturing": frozenset({"manufacturing", "accounting", "tax", "hr"}),
-    "Services": frozenset({"services", "appointments", "queue", "crm", "accounting", "hr"}),
-    "Hospitality": frozenset({"crm", "accounting", "hr"}),
-    "Technology": frozenset({"services", "repairs", "crm", "accounting", "hr"}),
-    "Agriculture": frozenset({"accounting", "hr"}),
-    "Construction": frozenset({"crm", "accounting", "tax", "hr"}),
-    "Healthcare": frozenset({"services", "appointments", "queue", "accounting", "hr"}),
-    "Pharmacy": frozenset({"crm", "accounting", "hr"}),
-    "Education": frozenset({"services", "crm", "accounting", "hr"}),
-    "Other": frozenset({"crm", "accounting", "hr"}),
+    "Retail": frozenset({"discounts", "crm", "accounting", "hr"}),
+    "Wholesale": frozenset({"discounts", "crm", "accounting", "tax", "hr"}),
+    "Retail & Wholesale": frozenset({"discounts", "crm", "accounting", "tax", "hr"}),
+    "Manufacturing": frozenset({"discounts", "manufacturing", "accounting", "tax", "hr"}),
+    "Services": frozenset({"discounts", "services", "appointments", "queue", "crm", "accounting", "hr"}),
+    "Hospitality": frozenset({"discounts", "crm", "accounting", "hr"}),
+    "Technology": frozenset({"discounts", "services", "repairs", "crm", "accounting", "hr"}),
+    "Agriculture": frozenset({"discounts", "accounting", "hr"}),
+    "Construction": frozenset({"discounts", "crm", "accounting", "tax", "hr"}),
+    "Healthcare": frozenset({"discounts", "services", "appointments", "queue", "insurance", "accounting", "hr"}),
+    "Pharmacy": frozenset({"discounts", "crm", "insurance", "accounting", "hr"}),
+    "Education": frozenset({"discounts", "services", "crm", "accounting", "hr"}),
+    "Other": frozenset({"discounts", "crm", "accounting", "hr"}),
 }
 
 # A kind that needs more or less than its industry.
 KIND_MODULES: dict[str, frozenset[str]] = {
-    "services-cleaning": frozenset({"services", "crm", "accounting", "hr"}),
-    "services-repairs": frozenset({"services", "repairs", "crm", "accounting", "hr"}),
-    "hospitality-hotel": frozenset({"services", "appointments", "crm", "accounting", "hr"}),
-    "technology-software": frozenset({"services", "crm", "accounting", "hr"}),
-    "pharmacy-wholesale": frozenset({"crm", "accounting", "tax", "hr"}),
-    "healthcare-laboratory": frozenset({"services", "queue", "accounting", "hr"}),
+    "services-cleaning": frozenset({"discounts", "services", "crm", "accounting", "hr"}),
+    "services-repairs": frozenset({"discounts", "services", "repairs", "crm", "accounting", "hr"}),
+    "hospitality-hotel": frozenset({"discounts", "services", "appointments", "crm", "accounting", "hr"}),
+    "technology-software": frozenset({"discounts", "services", "crm", "accounting", "hr"}),
+    "pharmacy-wholesale": frozenset({"discounts", "crm", "accounting", "tax", "hr"}),
+    "healthcare-laboratory": frozenset({"discounts", "services", "queue", "accounting", "hr"}),
 }
 
 

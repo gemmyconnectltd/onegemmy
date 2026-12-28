@@ -8,7 +8,7 @@ import type { Tenant } from "@/lib/api";
 import type { SaleResult } from "./types";
 import { VAT_LABELS } from "@/lib/api/sales";
 
-export const paymentLabel = (method: string) => ({ cash: "Cash", mobile: "Mobile Money", mobile_money: "Mobile Money", momo: "Mobile Money", card: "Card", split: "Split payment", bank: "Bank", bank_transfer: "Bank" })[method] ?? method;
+export const paymentLabel = (method: string) => ({ cash: "Cash", mobile: "Mobile Money", mobile_money: "Mobile Money", momo: "Mobile Money", card: "Card", split: "Split payment", bank: "Bank", bank_transfer: "Bank", insurance: "Insurance" })[method] ?? method;
 
 /** How a sale was paid, as receipt lines: one method ("Cash"), or "Split" followed by each method and its amount. */
 export function paymentLines(sale: Pick<SaleResult, "payment" | "tenders">, money: (n: number) => string): [string, string][] {

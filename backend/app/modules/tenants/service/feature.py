@@ -44,6 +44,7 @@ DEPENDENCIES: dict[str, tuple[str, ...]] = {
     "pos": ("sales",),  # the till rings up sales orders, customers and returns
     "discounts": ("sales",),  # discounts price quotations, sales and returns
     "reports": ("sales",),  # every business report is built on sales records
+    "insurance": ("sales",),  # an insurer's share is a payment on a sale
     "tax": ("accounting",),  # the tax ledger reads posted journals; tax payments and adjustments post journals
 }
 

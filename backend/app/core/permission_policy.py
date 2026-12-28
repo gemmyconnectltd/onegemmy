@@ -9,7 +9,7 @@ OPERATIONAL_RESOURCES = frozenset({
     "rfq", "purchase_orders", "goods_receipt", "contracts", "leads", "accounts", "contacts",
     "opportunities", "activities", "campaigns", "tickets", "bom", "routing", "mrp",
     "work_orders", "shop_floor", "quality", "costing", "services", "appointments", "queue",
-    "service_commissions",
+    "service_commissions", "insurance",
 })
 OPERATIONAL_VIEW_EDIT = frozenset(
     f"{resource}:{action}" for resource in OPERATIONAL_RESOURCES for action in ("read", "update")
@@ -22,7 +22,7 @@ DEFAULT_VIEW_PERMISSIONS = frozenset(f"{resource}:read" for resource in MODULE_V
 # Everyone who can use the till gets every selling feature by default: a sale, adding or editing the buyer, partial payment and
 # credit, discounts at checkout and returns. Approving (credit over the limit, approving or voiding sales) stays a separate grant.
 CHECKOUT_CREATION = frozenset({
-    "pos:create", "orders:create", "contacts:create", "contacts:update", "credit:create", "discounts:apply", "returns:create",
+    "pos:create", "orders:create", "contacts:create", "contacts:update", "credit:create", "discounts:apply", "returns:create", "insurance:create",
 })
 BASELINE_PERMISSIONS = frozenset(OPERATIONAL_VIEW_EDIT | CHECKOUT_CREATION | DEFAULT_VIEW_PERMISSIONS)
 

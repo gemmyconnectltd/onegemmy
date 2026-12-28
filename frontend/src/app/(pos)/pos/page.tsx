@@ -11,6 +11,8 @@ import { CartPanel } from "@/components/pos/CartPanel";
 import { timeLabel } from "@/components/pos/constants";
 import { POSHeader } from "@/components/pos/POSHeader";
 import { PaymentPanel, type Checkout } from "@/components/pos/PaymentPanel";
+import { InsuranceCover, insurerShare } from "@/components/pos/InsuranceCover";
+import type { InsuranceCard } from "@/lib/api/insurance";
 import { ConfirmSaleDialog } from "@/components/pos/ConfirmSaleDialog";
 import { ProductCard } from "@/components/pos/ProductCard";
 import { Receipt } from "@/components/pos/Receipt";
@@ -161,6 +163,7 @@ export default function POSPage() {
   // ── cart ─────────────────────────────────────────────────────────────────
   const [cart, setCart] = useState<CartItem[]>([]);
   const [customerName, setCustomerName] = useState("");
+  const [insuranceCard, setInsuranceCard] = useState<InsuranceCard | null>(null);
   const [customerId, setCustomerId] = useState<string | null>(null);
   // Retail or wholesale: one catalogue and one stock, two price lists. The server checks the customer and minimums again.
   const wholesaleOn = useWholesaleEnabled();  // Pesaa switches wholesale on per business; off = retail only
@@ -574,6 +577,7 @@ export default function POSPage() {
   const hasReturnable = cart.some((i) => i.product_id && returnableIds.has(i.product_id));
   const clearCart = () => {
     setCart([]);
+    setInsuranceCard(null);
     setEmpties(""); setDeposit("");
     setCouponCode(""); setManualValue(""); setDiscountReason(""); setApprovalId(undefined);
     setCustomerId(null);
@@ -681,6 +685,11 @@ export default function POSPage() {
   const taxable = Math.round(gross / (1 + vatRate) * 100) / 100;
   const tax = livePricing ? Number(livePricing.tax) : vatLines ? Number(vatLines.tax) : Math.round((gross - taxable) * 100) / 100;
   const total = livePricing ? Number(livePricing.total) : vatLines ? Number(vatLines.gross) : gross;
+  // Insurance: the insurer's share is billed to the patient's card, so the checkout collects only the co-pay.
+  const insuranceOn = entitlementFeatures?.insurance === true;
+  const activeCard = insuranceOn && insuranceCard && insuranceCard.customer_id === customerId ? insuranceCard : null;
+  const insured = insurerShare(total, activeCard);
+  const payable = Math.round((total - insured) * 100) / 100;
 
   // ── hold / resume ────────────────────────────────────────────────────────
   const holdSale = () => {
@@ -791,6 +800,7 @@ export default function POSPage() {
             ? { payment_method: "cash", amount_paid: 0 }
             : { payment_method: checkout.payments[0]?.method ?? payment, amount_paid: checkout.paid, amount_tendered: checkout.payments[0]?.tendered ?? checkout.paid, change_due: checkout.change, payment_reference: checkout.payments[0]?.reference ?? null }),
         due_date: checkout.outstanding > 0 ? checkout.dueDate : null,
+        ...(activeCard && insured > 0 ? { insurance_card_id: activeCard.id } : {}),
         items: cart.map((i, index) => ({
           product_id: i.product_id ?? null,
           variant_id: i.variant_id ?? null,
@@ -954,6 +964,8 @@ export default function POSPage() {
                 onRemoveManual={() => { setManualValue(""); setCart(items => items.map(item => ({ ...item, discount: 0 }))); setApprovalId(undefined); setCashGiven(""); }}
                 money={amount => `${currencySymbol} ${fmt(amount)}`} approvalId={approvalId} onApprovalId={setApprovalId} requesting={requestDiscountApproval.isPending}
                 onRequestApproval={() => requestDiscountApproval.mutate({ ...pricingInput, reason: discountReason }, { onSuccess: result => setSaleError(`Approval requested. When the manager approves it, enter this approval code: ${result.data.id}`), onError: error => setSaleError(error.message) })} />}
+              {insuranceOn && cart.length > 0 && <InsuranceCover customerId={customerId} customerName={customerName} total={total} card={activeCard}
+                onCard={(card) => { setInsuranceCard(card); setCashGiven(""); }} money={amount => `${currencySymbol} ${fmt(amount)}`} />}
               <PaymentPanel
                 payment={payment}
                 cashGiven={cashGiven}
@@ -961,7 +973,7 @@ export default function POSPage() {
                 discount={discount}
                 discountBreakdown={livePricing ? { product: Number(livePricing.product_discount_total), order: Number(livePricing.order_discount_total), coupon: Number(livePricing.coupon_discount_total) } : undefined}
                 tax={tax}
-                total={total}
+                total={payable}
                 cartCount={cart.length}
                 hasCustomer={!!customerId}
                 customerName={customerName}

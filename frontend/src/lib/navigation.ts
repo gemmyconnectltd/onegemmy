@@ -2,11 +2,11 @@ import type React from "react";
 import type { LucideIcon } from "lucide-react";
 import { tillManagementEnabled } from "./features";
 import type { MfgTerm } from "./api/manufacturing";
-import { Activity, ArrowLeftRight, Award, Banknote, BarChart2, BookOpen, Boxes, Building2, CalendarClock, CalendarDays, ChartColumnIncreasing, ClipboardCheck, ClipboardList, Clock, CreditCard, Crown, DollarSign, Factory, FileText, Gauge, Hammer, HandCoins, Handshake, Landmark, Layers, LayoutDashboard, LifeBuoy, ListChecks, ListOrdered, Mail, Megaphone, Package, PackagePlus, Receipt, ReceiptText, RotateCcw, Scale, ScanLine, Settings, ShieldCheck, ShoppingBag, ShoppingCart, Sparkles, Star, Tag, Target, TrendingUp, Truck, UserCheck, UserCog, UserPlus, Users, Wallet, Warehouse } from "lucide-react";
+import { Activity, ArrowLeftRight, Award, Banknote, BarChart2, BookOpen, Boxes, Building2, CalendarClock, CalendarDays, ChartColumnIncreasing, ClipboardCheck, ClipboardList, Clock, CreditCard, Crown, DollarSign, Factory, FileText, Gauge, Hammer, HandCoins, Handshake, Landmark, Layers, LayoutDashboard, LifeBuoy, ListChecks, ListOrdered, Mail, Megaphone, Package, PackagePlus, Receipt, ReceiptText, RotateCcw, Scale, ScanLine, Settings, ShieldCheck, ShieldPlus, ShoppingBag, ShoppingCart, Sparkles, Star, Tag, Target, TrendingUp, Truck, UserCheck, UserCog, UserPlus, Users, Wallet, Warehouse } from "lucide-react";
 
 export type ModuleKey =
   | "debts" | "expenses" | "sales" | "services" | "accounting" | "hr" | "crm" | "procurement" | "cash"
-  | "manufacturing" | "customers" | "inventory" | "reports" | "settings" | "repairs" | "tax";
+  | "manufacturing" | "customers" | "inventory" | "reports" | "settings" | "repairs" | "tax" | "insurance";
 
 
 export interface NavConfigItem {
@@ -197,6 +197,11 @@ export const MODULE_NAV: Record<ModuleKey, NavConfigItem[]> = {
   repairs: [
     { nameKey: "allJobs", href: "/repairs", icon: Hammer, exact: true },
   ],
+  insurance: [
+    { nameKey: "claims", label: "Claims", href: "/insurance", icon: FileText, exact: true },
+    { nameKey: "insurers", label: "Insurers", href: "/insurance/insurers", icon: ShieldCheck },
+    { nameKey: "cards", label: "Patients' cards", href: "/insurance/cards", icon: CreditCard },
+  ],
   services: [
     { nameKey: "appointments",     href: "/services/appointments", feature: "appointments",     icon: CalendarDays },
     { nameKey: "walkIns",          href: "/services/walk-ins", feature: "queue",         icon: ListChecks },
@@ -264,6 +269,7 @@ export const PRIMARY_NAV_GROUPS: PrimaryNavGroup[] = [
   ] },
   { id: "relationships", label: "Relationships", items: [
     { name: "Customers", href: "/customers", icon: Users, feature: "sales", module: "customers" },
+    { name: "Insurance", href: "/insurance", icon: ShieldPlus, feature: "insurance", module: "insurance" },
     { name: "CRM", href: "/crm", icon: Megaphone, feature: "crm", module: "crm" },
   ] },
   { id: "finance", label: "Finance", items: [
@@ -320,6 +326,7 @@ export const MODULE_TITLES: Record<ModuleKey, { title: string; icon: LucideIcon;
   reports: { title: "Business Reports", icon: ChartColumnIncreasing, blurb: "Sales, operations and performance" },
   settings: { title: "Settings", icon: Settings, blurb: "Business, team and billing" },
   repairs: { title: "Repairs", icon: Hammer, blurb: "Jobs in progress" },
+  insurance: { title: "Insurance", icon: ShieldPlus, blurb: "Claims, insurers and patients' cards" },
 };
 export const ADMIN_NAV_ITEMS: PrimaryNavItem[] = [
   {name: "Overview", href: "/admin", icon: LayoutDashboard},

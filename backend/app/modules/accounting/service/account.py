@@ -33,6 +33,7 @@ DEFAULT_ACCOUNTS = [
     ("5650", "Non-recoverable Tax", "Expense", "debit"),
     ("3100", "Retained Earnings", "Equity", "credit"),
     ("1100", "Accounts Receivable",     "Assets",      "debit"),
+    ("1110", "Insurance Receivable",    "Assets",      "debit"),  # insurers' share of sales, until they pay (Insurance module)
     ("1190", "Supplier Returns Pending", "Assets", "debit"),
     ("1200", "Inventory",               "Assets",      "debit"),
     # Manufacturing: materials, work in progress, finished goods waiting for quality release, losses, and deposits held for containers.

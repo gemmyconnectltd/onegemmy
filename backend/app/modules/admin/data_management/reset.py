@@ -87,6 +87,8 @@ GROUPS: tuple[Group, ...] = (
     Group("services", "Services & appointments", "transactional", ("appointments", "appointment_services", "queue_entries", "services", "service_categories",
                                                                     "employee_services")),
     Group("repairs", "Repairs & warranty claims", "transactional", ("repair_jobs", "repair_job_parts", "inventory_warranty_claims")),
+    Group("insurance", "Insurance (insurers, patients' cards, claims and insurers' payments)", "transactional",
+          ("insurance_providers", "insurance_cards", "insurance_claims", "insurance_remittances", "insurance_remittance_lines")),
     Group("crm", "CRM activities, campaigns & deals", "transactional", ("crm_activities", "crm_campaigns", "crm_email_logs", "sales_deals")),
     Group("approvals", "Approval requests", "transactional", ("approval_requests",)),
 )
@@ -195,7 +197,8 @@ def label_of(table: str) -> str:
 HEADER_OF = {"sales_return_items": "sales_returns", "procurement_goods_receipt_lines": "procurement_goods_receipts",
              "manufacturing_plan_lines": "manufacturing_plans", "manufacturing_bom_operations": "manufacturing_boms",
              "manufacturing_bom_outputs": "manufacturing_boms", "sales_delivery_lines": "sales_deliveries", "employee_services": "services",
-             "appointment_services": "appointments", "tax_return_lines": "tax_returns"}
+             "appointment_services": "appointments", "tax_return_lines": "tax_returns",
+             "insurance_remittance_lines": "insurance_remittances"}
 
 
 def _parent_fk(table: sa.Table, group_tables: set[str]) -> sa.ForeignKey | None:

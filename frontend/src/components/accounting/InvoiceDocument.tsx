@@ -62,7 +62,7 @@ export function PaymentStatusBadge({ paymentStatus, isOverdue }: { paymentStatus
 // Empty fields leave no line.
 
 const TREATMENT: Record<string, string> = { standard: "Standard", zero_rated: "Zero-rated", exempt: "Exempt", out_of_scope: "Out of scope" };
-const METHOD: Record<string, string> = { cash: "Cash", mobile: "Mobile money", momo: "Mobile money", mobile_money: "Mobile money", card: "Card", bank: "Bank transfer", bank_transfer: "Bank transfer", credit: "On credit", split: "Split" };
+const METHOD: Record<string, string> = { cash: "Cash", mobile: "Mobile money", momo: "Mobile money", mobile_money: "Mobile money", card: "Card", bank: "Bank transfer", bank_transfer: "Bank transfer", credit: "On credit", split: "Split", insurance: "Insurance" };
 const method = (v?: string | null) => (v ? METHOD[v.toLowerCase()] ?? v : "");
 const day = (v?: string | null) => (v ? fmtDate(v) : "");  // a timestamp reads in the business's time zone; a plain date as written
 const initials = (name?: string | null) => (name ?? "").split(/\W+/).filter(Boolean).slice(0, 2).map((w) => w[0]).join("").toUpperCase() || "•";

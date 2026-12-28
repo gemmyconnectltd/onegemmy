@@ -30,6 +30,7 @@ from app.modules.currency.routes import tenant_router as currency_tenant_router
 from app.modules.discounts.routes import router as discounts_router
 from app.modules.hr.routes import hr_router
 from app.modules.imports.routes import router as imports_router
+from app.modules.insurance.routes import router as insurance_router
 from app.modules.inventory.routes import inventory_router
 from app.modules.manufacturing.routes import manufacturing_router
 from app.modules.marketing.routes import public_router as marketing_public_router
@@ -98,6 +99,7 @@ api_router.include_router(crm_router, prefix="/tenants", dependencies=[Depends(r
 api_router.include_router(manufacturing_router, prefix="/tenants", dependencies=[Depends(require_feature("manufacturing")), Depends(require_module_write("manufacturing"))])
 api_router.include_router(repairs_router, prefix="/tenants", dependencies=[Depends(require_feature("repairs")), Depends(require_module_write("repairs"))])
 api_router.include_router(services_router, prefix="/tenants", dependencies=[Depends(require_feature("services")), Depends(require_module_write("services"))])
+api_router.include_router(insurance_router, prefix="/tenants", dependencies=[Depends(require_feature("sales")), Depends(require_feature("insurance")), Depends(require_module_write("insurance"))])
 # Registered last so the generic /tenants/{tenant_id} routes can never shadow a module's own /tenants/<module> path (e.g. /tenants/repairs).
 api_router.include_router(tenants_router)
 api_router.include_router(global_router)
