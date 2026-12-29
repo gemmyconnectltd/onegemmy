@@ -96,7 +96,8 @@ async def employee_permissions(db: AsyncSession, tenant_id: uuid.UUID, user_id: 
         "role_users": await role_holder_count(db, tenant_id, role.id) if role else 0,
         "is_owner": user.is_superuser, "groups": groups,
         "permission_ids": [str(p.id) for p in role.permissions] if role else [],
-        "baseline": sorted(BASELINE_PERMISSIONS),
+        # Locked ticks only for someone with no role (they fall back to the starting ticks); a role's ticks are all changeable.
+        "baseline": [] if role else sorted(BASELINE_PERMISSIONS),
     }
 
 
@@ -163,7 +164,7 @@ async def team_role_permissions(db: AsyncSession, tenant_id: uuid.UUID, role_id:
     result = await role_access(db, tenant_id, role)
     return {"role_id": str(role.id), "role_name": role.name, "role_users": result["role"]["users"],
             "is_owner": False, "permission_ids": [str(p.id) for p in role.permissions],
-            "groups": result["groups"], "baseline": sorted(BASELINE_PERMISSIONS)}
+            "groups": result["groups"], "baseline": []}
 
 
 async def save_team_role_permissions(db: AsyncSession, tenant_id: uuid.UUID, role_id: uuid.UUID,

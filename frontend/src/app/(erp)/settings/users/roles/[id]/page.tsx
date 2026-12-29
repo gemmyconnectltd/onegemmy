@@ -45,6 +45,7 @@ function RoleEditor({ data }: { data: RoleAccess }) {
   const detailsDirty = details.name.trim() !== role.name || details.description.trim() !== (role.description ?? "");
 
   const toggle = (id: string, on: boolean) => setEdits((cur) => ({ ...cur, [id]: on }));
+  const setMany = (ids: string[], on: boolean) => setEdits((cur) => ({ ...cur, ...Object.fromEntries(ids.map((id) => [id, on])) }));
   const savePermissions = async () => {
     setMessage(null);
     const ids = [...stored.keys()].filter((id) => isOn(id, stored.get(id) ?? false));
@@ -82,14 +83,14 @@ function RoleEditor({ data }: { data: RoleAccess }) {
 
       <section className="rounded-xl border border-border bg-card p-4">
         <h2 className="text-sm font-bold text-foreground">What this role can do today</h2>
-        <p className="mt-0.5 text-[12px] text-muted">The permissions below are stored on the role. This is what they add up to once your plan and module switches are applied.</p>
+        <p className="mt-0.5 text-[12px] text-muted">The ticks below are everything this role can do: nothing is added behind the scenes. This is what they add up to once your plan and module switches are applied.</p>
         <ul className="mt-3 grid gap-2 sm:grid-cols-2 lg:grid-cols-3">{modules.map((m) => <li key={m.key} className="flex items-center justify-between gap-2 rounded-lg border border-border px-3 py-2"><span className="min-w-0 truncate text-sm font-medium">{m.name}</span><span title={moduleUse(m).reason}><ModuleUsePill module={m} /></span></li>)}</ul>
       </section>
 
       <div className="space-y-2">
         <h2 className="text-sm font-bold text-foreground">Permissions</h2>
         {!canEdit && <p className="text-[12px] text-muted">You can see this role but need permission to change it.</p>}
-        <PermissionMatrix groups={groups} onToggle={canEdit ? toggle : undefined} isOn={isOn} />
+        <PermissionMatrix groups={groups} onToggle={canEdit ? toggle : undefined} onSetMany={canEdit ? setMany : undefined} isOn={isOn} />
       </div>
 
       {canEdit && (

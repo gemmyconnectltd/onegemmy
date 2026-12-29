@@ -24,12 +24,14 @@ DEFAULT_VIEW_PERMISSIONS = frozenset(f"{resource}:read" for resource in MODULE_V
 CHECKOUT_CREATION = frozenset({
     "pos:create", "orders:create", "contacts:create", "contacts:update", "credit:create", "discounts:apply", "returns:create", "insurance:create", "hospitality:create",
 })
+# The starting ticks for every role: stored on the role (and so shown and changeable in Team & Access), never added
+# behind the scenes. Only a business user with no role at all still falls back to them until a role is given.
 BASELINE_PERMISSIONS = frozenset(OPERATIONAL_VIEW_EDIT | CHECKOUT_CREATION | DEFAULT_VIEW_PERMISSIONS)
 
 
-def effective_permissions(assigned: Iterable[str], *, business_user: bool) -> list[str]:
-    """Never broaden platform, inactive or anonymous accounts through the business policy."""
-    return sorted(set(assigned) | (BASELINE_PERMISSIONS if business_user else frozenset()))
+def effective_permissions(assigned: Iterable[str], *, business_user: bool, has_role: bool = True) -> list[str]:
+    """What a person may do: exactly their role's ticks. Only an active business user with no role gets the starting ticks."""
+    return sorted(set(assigned) | (BASELINE_PERMISSIONS if business_user and not has_role else frozenset()))
 
 
 def permissions_for_method(

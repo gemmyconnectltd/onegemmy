@@ -4,6 +4,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.exceptions import ConflictError, NotFoundError
+from app.core.permission_policy import BASELINE_PERMISSIONS, DEFAULT_VIEW_PERMISSIONS
 from app.modules.tenants.models import Permission, Role
 from app.modules.tenants.repository import RoleRepository
 from app.modules.tenants.schemas import RoleCreate, RoleRead, RoleUpdate
@@ -362,7 +363,11 @@ def default_role_permissions(permissions: list[Permission]) -> dict[str, list[Pe
     }
     for name, (_, grants) in FOCUSED_ROLES.items():
         templates[name] = [p for p in permissions if p.action in grants.get(p.resource, ())]
-    return templates
+    # Every role starts with the everyday ticks (view, edit, selling at the till); they are stored, so they can be unticked.
+    # (Viewer stays read-only, as its description says.)
+    starting = [p for p in permissions if p.name in BASELINE_PERMISSIONS]
+    viewing = [p for p in permissions if p.name in DEFAULT_VIEW_PERMISSIONS]
+    return {name: list({p.id: p for p in [*grants, *(viewing if name == "Viewer" else starting)]}.values()) for name, grants in templates.items()}
 
 
 async def get_role(db: AsyncSession, tenant_id: uuid.UUID, role_id: uuid.UUID) -> RoleRead:
@@ -380,7 +385,8 @@ async def create_role(db: AsyncSession, tenant_id: uuid.UUID, data: RoleCreate) 
     existing = await get_role_by_name(db, tenant_id, data.name)
     if existing:
         raise ConflictError("Role with this name already exists")
-    role = Role(tenant_id=tenant_id, name=data.name, description=data.description)
+    starting = [p for p in await ensure_permissions_seeded(db) if p.name in BASELINE_PERMISSIONS]
+    role = Role(tenant_id=tenant_id, name=data.name, description=data.description, permissions=starting)
     role = await RoleRepository(db).save(role)
     await db.commit()
     return RoleRead.model_validate(role)

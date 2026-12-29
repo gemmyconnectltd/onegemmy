@@ -12,7 +12,7 @@ import uuid
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.permission_policy import DEFAULT_VIEW_PERMISSIONS, effective_permissions
+from app.core.permission_policy import effective_permissions
 from app.modules.tenants.models import Branch, FeatureFlag, Permission, Role, User
 from app.modules.tenants.service.feature import ENABLED, NOT_INCLUDED, resolve_modules
 
@@ -106,9 +106,8 @@ def module_access(granted: set[str], everything: bool, states: dict[str, str], n
     from app.core.access import MODULE_LABELS, MODULE_PARENTS
 
     out = []
-    baseline_reads = set(DEFAULT_VIEW_PERMISSIONS)
     for module, resources in _module_resources().items():
-        view = everything or any(f"{r}:read" in granted | baseline_reads for r in resources)
+        view = everything or any(f"{r}:read" in granted for r in resources)
         write = everything or any(f"{r}:{a}" in granted for r in resources for a in WRITE_ACTIONS)
         parent = MODULE_PARENTS.get(module)
         status = states.get(module, states.get(parent, NOT_INCLUDED))
@@ -151,7 +150,7 @@ async def branch_scope(db: AsyncSession, tenant_id: uuid.UUID, user: User) -> di
 async def user_access(db: AsyncSession, tenant_id: uuid.UUID, user: User) -> dict:
     states, names, catalog = await resolve_modules(db, tenant_id), await _names(db), await permission_catalog(db)
     granted = (await role_permission_names(db, tenant_id)).get(user.role_id, set()) if user.role_id else set()
-    granted = set(effective_permissions(granted, business_user=bool(user.is_active)))
+    granted = set(effective_permissions(granted, business_user=bool(user.is_active), has_role=user.role_id is not None))
     owner = is_owner(user)
     role = await db.get(Role, user.role_id) if user.role_id else None
     return {
@@ -200,7 +199,7 @@ async def access_summary(db: AsyncSession, tenant_id: uuid.UUID, *, search: str 
         if status == "active" and not u.is_active or status == "inactive" and u.is_active:
             continue
         granted = perms.get(u.role_id, set()) if u.role_id else set()
-        granted = set(effective_permissions(granted, business_user=bool(u.is_active)))
+        granted = set(effective_permissions(granted, business_user=bool(u.is_active), has_role=u.role_id is not None))
         access = module_access(granted, is_owner(u), states, names, set() if is_owner(u) else set(u.disabled_modules or []))
         rows.append({
             "id": str(u.id), "full_name": u.full_name, "email": u.email, "is_active": u.is_active, "is_owner": is_owner(u),
@@ -233,7 +232,7 @@ async def module_detail(db: AsyncSession, tenant_id: uuid.UUID, key: str) -> dic
         holders[role_id] = holders.get(role_id, 0) + 1
     rows = []
     for r in roles:
-        granted = {p.name for p in r.permissions} | set(DEFAULT_VIEW_PERMISSIONS)
+        granted = {p.name for p in r.permissions}
         view = any(f"{res}:read" in granted for res in resources)
         change = any(f"{res}:{a}" in granted for res in resources for a in WRITE_ACTIONS)
         if view or change:

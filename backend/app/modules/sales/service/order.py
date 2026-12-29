@@ -964,7 +964,7 @@ def _level(u) -> int:
     """Where a user (role and its permissions loaded) sits in the business, for the salesperson rules."""
     from app.core.permission_policy import effective_permissions
     stored = [p.name for p in u.role_rel.permissions] if u.role_rel else []
-    perms = set(effective_permissions(stored, business_user=bool(u.is_active)))
+    perms = set(effective_permissions(stored, business_user=bool(u.is_active), has_role=u.role_id is not None))
     return seniority(u.role, bool(u.is_superuser), u.role_rel.name if u.role_rel else None, perms)
 
 
