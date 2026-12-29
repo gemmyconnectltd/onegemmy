@@ -30,7 +30,10 @@ export default function PlanStep() {
   const [quote, setQuote] = useState<BillingQuote | null>(null);
   const [selected, setSelected] = useState<string | null>(null);
   const [key, setKey] = useState(() => crypto.randomUUID());
-  const currency = tenant.data?.currency;
+  // Businesses in Rwanda pay the RWF price; everyone else gets the international (USD) plans.
+  const country = tenant.data?.country?.trim().toLowerCase();
+  const inRwanda = country ? country === "rwanda" || country === "rw" : tenant.data?.currency === "RWF";
+  const currency = tenant.data ? (inRwanda ? "RWF" : "USD") : undefined;
   const options = (plans.data?.items ?? []).flatMap((p: BillingPlan) => {
     const price = p.prices.find(x => x.currency === currency) ?? (p.prices.length === 1 ? p.prices[0] : undefined);
     return price ? [{ plan: p, price }] : [];
