@@ -82,15 +82,16 @@ def test_a_role_grants_only_its_ticks():
     assert decide("procurement", "POST", "/procurement/purchase-orders/1/receive", held)[0]
 
 
-def test_new_roles_start_with_the_everyday_ticks_and_viewer_stays_read_only():
+def test_new_roles_start_with_viewing_and_selling_and_viewer_stays_read_only():
     from types import SimpleNamespace
 
-    from app.core.permission_policy import BASELINE_PERMISSIONS, DEFAULT_VIEW_PERMISSIONS
+    from app.core.permission_policy import DEFAULT_VIEW_PERMISSIONS, NEW_ROLE_PERMISSIONS
     from app.modules.tenants.service.role import _PERMISSION_RESOURCES, _permission_actions_for, default_role_permissions
     catalog = [SimpleNamespace(id=f"{r}:{a}", name=f"{r}:{a}", resource=r, action=a) for r in _PERMISSION_RESOURCES for a in _permission_actions_for(r)]
     templates = {name: {p.name for p in grants} for name, grants in default_role_permissions(catalog).items()}
     names = {p.name for p in catalog}
-    assert BASELINE_PERMISSIONS & names <= templates["Operations Manager"]
+    assert DEFAULT_VIEW_PERMISSIONS & names <= templates["Operations Manager"]
+    assert NEW_ROLE_PERMISSIONS & names <= templates["Cashier"]  # a role that sells gets every selling feature
     assert "purchase_orders:update" in templates["Operations Manager"]  # so they can receive goods
     assert DEFAULT_VIEW_PERMISSIONS & names <= templates["Viewer"]
     assert not any(n.endswith((":update", ":create", ":delete", ":approve")) for n in templates["Viewer"])

@@ -15,7 +15,7 @@ def test_repair_templates_preserve_least_privilege_and_all_builtin_roles():
     assert set(templates) == {"Admin", "Member", "Viewer", "Owner/CEO", "General Manager", "Branch Manager", "Factory Manager"} | set(FOCUSED_ROLES)
     assert {"Cashier", "Accountant", "Inventory Officer", "Sales Manager", "HR Manager", "Auditor"} <= set(templates)
     assert all(p.action == "read" for p in templates["Viewer"])
-    assert all(p.action in {"create", "read", "update"} for p in templates["Member"])
+    assert all(p.action in {"create", "read", "update", "apply"} for p in templates["Member"])  # apply: discounts at the till
     branch = {p.name for p in templates["Branch Manager"]}
     assert {"orders:read", "items:read", "purchase_orders:read", "employees:read"} <= branch
     assert not {"users:create", "roles:update", "billing:update", "tenants:update"} & branch

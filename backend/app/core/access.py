@@ -17,7 +17,7 @@ from fastapi import Request
 from app.core.deps import CurrentUser, may_delete
 from app.core.exceptions import ForbiddenError
 from app.core.logging import get_logger
-from app.core.permission_policy import permissions_for_method
+from app.core.permission_policy import _RECORD_ID, permissions_for_method
 
 log = get_logger("access")
 
@@ -68,6 +68,9 @@ PATH_RESOURCES: list[tuple[re.Pattern[str], tuple[str, ...]]] = [
 
 # Exact permission(s) (any one of) for specific endpoints — evaluated before the coarse module rule.
 EXACT: list[tuple[str, re.Pattern[str], tuple[str, ...]]] = [
+    # Importing sales or customers in bulk is for managers, not every till user who may create one at a time.
+    ("POST", re.compile(r"^/sales/orders/bulk$"), ("orders:approve",)),
+    ("POST", re.compile(r"^/sales/customers/bulk$"), ("contacts:approve", "orders:approve")),
     # Hospitality: setting up the floor, stations, choices and the menu needs hospitality:approve; paying a bill makes a sale.
     *((m, re.compile(r"^/hospitality/(areas|stations|modifier-groups|menu-items)(/[^/]+)?$"), ("hospitality:approve",)) for m in ("POST", "PATCH", "PUT", "DELETE")),
     *((m, re.compile(r"^/hospitality/tables(/bulk|/[^/]+)?$"), ("hospitality:approve",)) for m in ("POST", "PATCH")),
@@ -178,6 +181,10 @@ def decide(module: str, method: str, path: str, permissions: Iterable[str]) -> t
             return bool(held & set(needed)), " or ".join(needed)
     resources = next((r for p, r in PATH_RESOURCES if p.match(path)), MODULE_RESOURCES[module])
     actions = WRITE_ACTIONS[method]
+    if method == "POST" and not _RECORD_ID.search(path):
+        # A POST that names no existing record makes new ones: that needs Create (or Approve), never just Edit. Edit only
+        # covers actions on a record that exists (receive, cancel, close…), so the everyday Edit tick can't create things.
+        actions = frozenset({"create", "approve"})
     allowed = any(f"{r}:{a}" in held for r in resources for a in actions)
     return allowed, f"a {'/'.join(sorted(actions))} permission in {module}"
 

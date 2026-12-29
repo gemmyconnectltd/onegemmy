@@ -1,4 +1,5 @@
 """Business operational view/edit and checkout policy; sensitive actions stay role-based."""
+import re
 from collections.abc import Iterable
 
 OPERATIONAL_RESOURCES = frozenset({
@@ -27,6 +28,17 @@ CHECKOUT_CREATION = frozenset({
 # The starting ticks for every role: stored on the role (and so shown and changeable in Team & Access), never added
 # behind the scenes. Only a business user with no role at all still falls back to them until a role is given.
 BASELINE_PERMISSIONS = frozenset(OPERATIONAL_VIEW_EDIT | CHECKOUT_CREATION | DEFAULT_VIEW_PERMISSIONS)
+# What a role made from now on starts with on top of its template: viewing the modules and selling at the till.
+NEW_ROLE_PERMISSIONS = frozenset(DEFAULT_VIEW_PERMISSIONS | CHECKOUT_CREATION)
+
+
+# Where the selling ticks (CHECKOUT_CREATION) create something: the till's own screens.
+SELLING_PATHS = frozenset({
+    "/sales/orders", "/sales/quotations", "/sales/customers", "/sales/returns", "/sales/discounts/approvals",
+    "/hospitality/orders", "/hospitality/reservations", "/hospitality/wastage", "/hospitality/items/status",
+    "/insurance/cards", "/insurance/claims/submit",
+})
+_RECORD_ID = re.compile(r"/([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}|\d+)(/|$)")
 
 
 def effective_permissions(assigned: Iterable[str], *, business_user: bool, has_role: bool = True) -> list[str]:
@@ -42,6 +54,10 @@ def permissions_for_method(
     if method.upper() != "POST":
         return list(effective)
     held = set(assigned)
+    if path.rstrip("/") not in SELLING_PATHS and not _RECORD_ID.search(path):
+        # The selling ticks every till user has open the till's own screens only, never other new records
+        # (a returns tick must not create products, nor an orders tick discount rules).
+        held -= CHECKOUT_CREATION
     if path.rstrip("/") == "/sales/orders":
         held.update(set(effective) & {"pos:create", "orders:create"})
     elif path.rstrip("/").endswith("/void-request") and path.startswith("/sales/orders/"):

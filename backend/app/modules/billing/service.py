@@ -256,7 +256,11 @@ def validate_usage(terms: dict, usage: dict) -> None:
     for resource, field in (("users", "max_users"), ("branches", "max_branches")):
         maximum = terms.get(field)
         if maximum is not None and usage[resource] > maximum:
-            raise ValidationError(f"Current {resource} exceed this plan's allowance")
+            noun = resource[:-1] if usage[resource] == 1 else resource
+            allowed = f"{maximum} {resource[:-1] if maximum == 1 else resource}"
+            raise ValidationError(
+                f"This business has {usage[resource]} active {noun} but this plan allows {allowed}. "
+                f"Choose a bigger plan, or deactivate {usage[resource] - maximum} first")
 
 
 async def sync_tenant(repo: BillingRepository, sub: BillingSubscription) -> None:

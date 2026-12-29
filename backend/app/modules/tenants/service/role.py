@@ -4,7 +4,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.exceptions import ConflictError, NotFoundError
-from app.core.permission_policy import BASELINE_PERMISSIONS, DEFAULT_VIEW_PERMISSIONS
+from app.core.permission_policy import CHECKOUT_CREATION, DEFAULT_VIEW_PERMISSIONS, NEW_ROLE_PERMISSIONS
 from app.modules.tenants.models import Permission, Role
 from app.modules.tenants.repository import RoleRepository
 from app.modules.tenants.schemas import RoleCreate, RoleRead, RoleUpdate
@@ -307,8 +307,8 @@ FOCUSED_ROLES: dict[str, tuple[str, dict[str, tuple[str, ...]]]] = {
     # ── Administration, IT and compliance ──
     "Operations Manager": ("Coordinates operations across sales, stock, purchasing, production and business reports, and manages cost prices. Approves operational requests; no finance books, HR or user management.", {
         "cash_deposits": ("read", "approve"),
-        "orders": ("read", "update", "approve"), "returns": ("read", "approve"), "stock": ("read", "approve"), "purchase_orders": ("read", "approve"),
-        "requisitions": ("read", "approve"), "work_orders": ("read", "approve"), "items": ("read",), "warehouses": ("read",), "goods_receipt": ("read",),
+        "orders": ("read", "update", "approve"), "returns": ("read", "approve"), "stock": ("read", "approve"), "purchase_orders": ("read", "update", "approve"),
+        "requisitions": ("read", "approve"), "work_orders": ("read", "approve"), "items": ("read",), "warehouses": ("read",), "goods_receipt": ("read", "create", "update"),
         "contacts": ("read",), "services": ("read",), "tickets": ("read",), "reports": ("read",),
         "cost_prices": ("read", "update"),  # purchase prices are managed centrally by operations
     }),
@@ -363,11 +363,15 @@ def default_role_permissions(permissions: list[Permission]) -> dict[str, list[Pe
     }
     for name, (_, grants) in FOCUSED_ROLES.items():
         templates[name] = [p for p in permissions if p.action in grants.get(p.resource, ())]
-    # Every role starts with the everyday ticks (view, edit, selling at the till); they are stored, so they can be unticked.
-    # (Viewer stays read-only, as its description says.)
-    starting = [p for p in permissions if p.name in BASELINE_PERMISSIONS]
+    # Every new role also starts with viewing the modules, and a role that sells gets every selling feature at the till, all
+    # stored as ticks so they can be unticked. Edits stay with what each template grants (least privilege); read-only roles
+    # stay read-only. Businesses that existed before keep the wider everyday access they already had (migration c7e1a3f5b9d2).
     viewing = [p for p in permissions if p.name in DEFAULT_VIEW_PERMISSIONS]
-    return {name: list({p.id: p for p in [*grants, *(viewing if name == "Viewer" else starting)]}.values()) for name, grants in templates.items()}
+    selling = [p for p in permissions if p.name in CHECKOUT_CREATION]
+    def start(grants: list[Permission]) -> list[Permission]:
+        sells = any(p.name in ("pos:create", "orders:create") for p in grants)
+        return list({p.name: p for p in [*grants, *viewing, *(selling if sells else [])]}.values())
+    return {name: start(grants) for name, grants in templates.items()}
 
 
 async def get_role(db: AsyncSession, tenant_id: uuid.UUID, role_id: uuid.UUID) -> RoleRead:
@@ -385,7 +389,7 @@ async def create_role(db: AsyncSession, tenant_id: uuid.UUID, data: RoleCreate) 
     existing = await get_role_by_name(db, tenant_id, data.name)
     if existing:
         raise ConflictError("Role with this name already exists")
-    starting = [p for p in await ensure_permissions_seeded(db) if p.name in BASELINE_PERMISSIONS]
+    starting = [p for p in await ensure_permissions_seeded(db) if p.name in NEW_ROLE_PERMISSIONS]
     role = Role(tenant_id=tenant_id, name=data.name, description=data.description, permissions=starting)
     role = await RoleRepository(db).save(role)
     await db.commit()

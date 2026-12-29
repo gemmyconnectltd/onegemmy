@@ -12,6 +12,7 @@ from app.modules.accounting.service.account import seed_default_accounts
 from app.modules.inventory.models.product import Product
 from app.modules.tenants.models import Branch, Role, Tenant, User
 from app.modules.tenants.service.role import ensure_permissions_seeded
+from tests.everyday_access import everyday
 
 API = "/api/v1/tenants"
 
@@ -25,7 +26,7 @@ async def team(db, monkeypatch):
     catalog = await ensure_permissions_seeded(db)
     reports_read = next(permission for permission in catalog if permission.name == "reports:read")
     branch = Branch(tenant_id=tenant.id, name="Main", is_main=True)
-    role = Role(tenant_id=tenant.id, name="Salesperson", permissions=[reports_read])
+    role = Role(tenant_id=tenant.id, name="Salesperson", permissions=await everyday(db, reports_read))
     product = Product(tenant_id=tenant.id, name="Widget", price=100, cost=50, stock=100)
     db.add_all([branch, role, product])
     await db.flush()

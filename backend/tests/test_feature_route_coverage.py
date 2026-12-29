@@ -32,11 +32,10 @@ async def probe(db, monkeypatch, modules, activation=None, restricted=False):
     tenant = Tenant(name="Audit", slug=uuid.uuid4().hex, module_activation=activation or {})
     db.add(tenant)
     await db.flush()
-    if restricted:  # an employee whose role grants nothing at all
+    if restricted:  # an employee whose role has only the everyday ticks every existing role was given (view, edit, selling)
         from app.modules.tenants.models import Role
-        from app.modules.tenants.service import ensure_permissions_seeded
-        await ensure_permissions_seeded(db)
-        role = Role(tenant_id=tenant.id, name="Nothing")
+        from tests.everyday_access import everyday
+        role = Role(tenant_id=tenant.id, name="Everyday", permissions=await everyday(db))
         db.add(role)
         await db.flush()
         owner = User(tenant_id=tenant.id, email=f"{uuid.uuid4().hex}@x.test", full_name="Nobody", role="member", role_id=role.id, hashed_password="x", is_active=True)
