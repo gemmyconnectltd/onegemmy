@@ -47,7 +47,7 @@ export interface BillingQuote {
   quote_id: string; expires_at: string; currency: string; plan_name: string; cycle: string;
   recurring: number; subtotal: number; tax: number; discount: number; due_now: number;
   adjustment: number; credit_applied: number; credit_added: number; effective_at: string;
-  period_end: string; seats: number; branches: number; trial: boolean;
+  period_end: string; seats: number; branches: number; trial: boolean; restart?: boolean;
 }
 export interface PaymentMethods {
   provider: string; mode: string; configured: boolean; saved_methods_supported: boolean;
