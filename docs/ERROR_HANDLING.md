@@ -22,6 +22,7 @@ feature truly needs a different pattern, extend the shared pieces and document w
 | Field errors | `Field error=… / name=…` and `<FieldErrors errors={fieldErrorsOf(e)}>` (`components/ui/Form.tsx`) | A message under the field, `aria-invalid`, `aria-describedby`, the error colour. |
 | Error summary | `FormErrorSummary errors=… error={e}` (`components/ui/FormKit.tsx`) | Top of the form. It counts the problems, each one moves to its field when clicked, and it takes focus. |
 | Toasts, confirm | `toast(message, tone)`, `askConfirm`, `<FeedbackHost/>` (`lib/feedback.ts`) | Top-right toasts: success, error, warning, info, loading. Errors stay 9 s and can be dismissed. Duplicate messages are merged. Use the confirm dialog for destructive or irreversible actions, never a toast. |
+| Refusal pop-up | `showBlocked`, `wasPresented` (`lib/feedback.ts`), raised by `request()` in `lib/api/client.ts`, shown by `<FeedbackHost/>` | When the server refuses a save or action for a reason the person must act on (a rule such as "settle the bill first", a missing permission, a clash, a record that is gone) and no field is to blame, one centred pop-up explains it, the same everywhere in the ERP. `FormErrorSummary`, `FinancialError` and `useSubmit`'s toast skip an error the pop-up already showed. Reads, look-ups (`/search`, `/preview`, `/calculate`), sign-in, the assistant, `APPROVAL_REQUIRED` and `PRICE_CHANGED` are left to their screens. |
 | Page errors | `LoadState` / `TableState` / `app/error.tsx` | A failed load explains itself and offers Retry. |
 | Guard | `scripts/check-error-handling.mjs` (CI) | Blocks new patterns that lose or leak errors (§7). |
 
@@ -120,6 +121,7 @@ Never:
 
 Where to show it:
 - **Field problem**: under the field, and in the summary when there are several.
+- **Action refused by a rule, a permission, a clash or a missing record**: the app-wide refusal pop-up, automatically (§1). Don't add another box for it; pass the error to `FormErrorSummary` / `FinancialError` as usual and they stay quiet.
 - **Operation result with no form** (a row action): a toast (`useSubmit(..., { errorToast: true })`).
 - **Page load failed**: `LoadState` with Retry.
 - **Destructive action**: `askConfirm` / `ConfirmDialog` first.

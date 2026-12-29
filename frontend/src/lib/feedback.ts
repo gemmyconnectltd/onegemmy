@@ -2,8 +2,10 @@
 export interface ConfirmRequest { title: string; message: string; confirmLabel?: string; cancelLabel?: string; danger?: boolean }
 export interface Toast { id: number; message: string; tone: "success" | "error" | "warning" | "info" | "loading" }
 
-type State = { confirm: (ConfirmRequest & { resolve: (ok: boolean) => void }) | null; toasts: Toast[] };
-let state: State = { confirm: null, toasts: [] };
+/** A "this can't be done" message from the server, shown in the app-wide pop-up. */
+export interface Blocked { title: string; message: string }
+type State = { confirm: (ConfirmRequest & { resolve: (ok: boolean) => void }) | null; toasts: Toast[]; blocked: Blocked | null };
+let state: State = { confirm: null, toasts: [], blocked: null };
 const listeners = new Set<() => void>();
 const emit = (next: Partial<State>) => { state = { ...state, ...next }; listeners.forEach((l) => l()); };
 
@@ -45,3 +47,17 @@ export function toast(message: string, tone: Toast["tone"] = "success", ms?: num
   if (duration > 0 && typeof window !== "undefined") timers.set(id, window.setTimeout(() => dismissToast(id), duration));
   return id;
 }
+
+// Errors already explained in the pop-up: inline boxes skip them so the same message is never shown twice.
+const presented = new WeakSet<object>();
+
+/** Show why an action was refused (a rule, a missing permission, a clash) in the app-wide pop-up, and remember it. */
+export function showBlocked(error: object, blocked: Blocked) {
+  presented.add(error);
+  emit({ blocked });
+}
+
+/** True when this error was already shown in the pop-up. */
+export const wasPresented = (error: unknown) => typeof error === "object" && error !== null && presented.has(error);
+
+export const closeBlocked = () => emit({ blocked: null });
