@@ -28,7 +28,7 @@ CHECKOUT_CREATION = frozenset({
 # The starting ticks for every role: stored on the role (and so shown and changeable in Team & Access), never added
 # behind the scenes. Only a business user with no role at all still falls back to them until a role is given.
 BASELINE_PERMISSIONS = frozenset(OPERATIONAL_VIEW_EDIT | CHECKOUT_CREATION | DEFAULT_VIEW_PERMISSIONS)
-# What a role made from now on starts with on top of its template: viewing the modules and selling at the till.
+# What a new selling role starts with: viewing the modules and every selling feature at the till.
 NEW_ROLE_PERMISSIONS = frozenset(DEFAULT_VIEW_PERMISSIONS | CHECKOUT_CREATION)
 
 

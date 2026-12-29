@@ -9,6 +9,7 @@ from starlette.requests import Request
 
 from app.core.deps import get_active_branch_id
 from app.core.exceptions import ForbiddenError
+from app.core.permission_policy import BASELINE_PERMISSIONS
 from app.modules.inventory.routes.access import inventory_access
 from app.modules.reporting.service.daily import daily_report, export_report
 from app.modules.tenants.models import Branch, Tenant, User
@@ -308,7 +309,7 @@ async def test_reports_view_is_default_and_per_user_switchable(db, monkeypatch):
     assert "reports:read" in {p.name for p in defaults["Admin"]}
 
     reports_read = (await db.scalars(select(Permission).where(Permission.name == "reports:read"))).one()
-    granted = Role(tenant_id=tenant.id, name="Research", permissions=[reports_read])
+    granted = Role(tenant_id=tenant.id, name="Research", permissions=[p for p in catalog if p.name in BASELINE_PERMISSIONS])  # an existing role (its ticks include reports)
     manager = User(tenant_id=tenant.id, email=f"{uuid.uuid4()}@example.test", hashed_password="x", full_name="Manager", role_rel=granted)
     clerk = User(tenant_id=tenant.id, email=f"{uuid.uuid4()}@example.test", hashed_password="x", full_name="Clerk", role="No reports")
     db.add_all([granted, manager, clerk])
