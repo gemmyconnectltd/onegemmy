@@ -27,6 +27,9 @@ MODULE_RESOURCES: dict[str, tuple[str, ...]] = {
     "pos": ("pos",),
     "discounts": ("discounts",),
     "inventory": ("items", "warehouses", "stock", "pricing", "returns"),
+    # Pharmacy has its own stable resource so Super Admin can switch the module
+    # per user and the insurance backend can use the same permission namespace.
+    "pharmacy": ("pharmacy",),
     "accounting": ("invoices", "chart_of_accounts", "journal_entries", "accounts_payable", "accounts_receivable", "banking", "fixed_assets",
                    "budgeting", "tax", "expenses", "payroll"),
     "expenses": ("expenses",),
@@ -121,6 +124,11 @@ EXACT: list[tuple[str, re.Pattern[str], tuple[str, ...]]] = [
     ("POST", re.compile(r"^/crm/emails$"), ("campaigns:create",)),
     ("PATCH", re.compile(r"^/crm/emails/[^/]+$"), ("campaigns:update",)),
     ("DELETE", re.compile(r"^/crm/emails/[^/]+$"), ("campaigns:delete",)),
+    # Insurance: a card is recorded by whoever serves the customer; the insurer's answer and money need approval authority.
+    ("POST", re.compile(r"^/pharmacy/insurance/patient-coverages$"), ("pharmacy:create", "contacts:create")),
+    ("POST", re.compile(r"^/pharmacy/insurance/claims/[^/]+/submit$"), ("pharmacy:update",)),
+    ("POST", re.compile(r"^/pharmacy/insurance/claims/[^/]+/(decision|payment(/reverse)?)$"), ("pharmacy:approve",)),
+    ("POST", re.compile(r"^/pharmacy/insurance/(providers|plans|rules)$"), ("pharmacy:create",)),
     # Tax Management: every route checks its exact tax_* permission itself; here any tax write permission opens the door.
     *((m, re.compile(r"^/tax/"), _TAX_WRITES) for m in ("POST", "PUT", "PATCH")),
 ]

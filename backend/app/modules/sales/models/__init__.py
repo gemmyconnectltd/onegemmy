@@ -1,3 +1,4 @@
+import app.modules.pharmacy.models  # noqa: F401  (a sale's insurance membership: its foreign key needs the table registered)
 from app.modules.sales.models.container import ContainerLedgerEntry
 from app.modules.sales.models.customer import Customer
 from app.modules.sales.models.deal import Deal

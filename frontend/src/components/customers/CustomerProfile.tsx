@@ -11,6 +11,7 @@ import type { CustomerSection, CustomerSectionPage } from "@/lib/api/sales";
 import { formatMoney } from "@/lib/money";
 import { Button } from "@/components/ui/Button";
 import { PageLoader } from "@/components/ui/PageLoader";
+import { CustomerInsurancePanel } from "@/components/pharmacy/CustomerInsurance";
 import { SaleDocumentById } from "@/components/sales/SaleDocumentDrawer";
 import { BranchFilter, FinancialError } from "@/components/accounting/FinancialShared";
 import { TableState } from "@/components/ui/TableState";
@@ -80,6 +81,7 @@ export function CustomerProfileScreen({
       <p className="flex items-center gap-2"><span className="text-muted">TIN</span><span className={customer.tin ? "font-semibold" : "text-muted"}>{customer.tin || "Not recorded"}</span></p>
       {customer.credit_daily_limit && <p className="sm:col-span-4 text-muted">Daily credit limit: {money(customer.credit_daily_limit)}</p>}
     </section>}
+    {customer && <CustomerInsurancePanel customerId={id} customerName={query.data.name} />}
     {tiles.length > 0 && <dl className="grid grid-cols-2 gap-3 lg:grid-cols-4">{tiles.map(t => <div key={t.label} className="min-w-0 rounded-xl border border-border bg-card p-4"><dt className="text-[11px] text-muted">{t.label}</dt><dd className={`mt-1 break-words text-[17px] font-bold tabular-nums ${t.danger ? "text-red-600" : t.warn ? "text-amber-600" : ""}`}>{t.value}</dd></div>)}</dl>}
     {!active ? <p className="rounded-xl border border-border bg-card p-6 text-sm text-muted">You don’t have permission to view this customer’s sales, payments, returns or debts.</p> : <section className="rounded-xl border border-border bg-card">
       <div role="tablist" aria-label="Customer records" className="flex overflow-x-auto border-b border-border" onKeyDown={event => {

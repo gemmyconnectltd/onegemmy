@@ -104,6 +104,10 @@ class Order(UUIDPKMixin, TenantScopedMixin, TimestampMixin, DocumentCurrencyMixi
     salesperson_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL"), nullable=True
     )
+    # Pharmacy: the insurance membership this sale is charged to. None (most sales): the customer pays 100%.
+    insurance_coverage_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("pharmacy_insurance_patient_coverages.id", ondelete="RESTRICT"), nullable=True
+    )
     customer = relationship("Customer", back_populates="orders", lazy="select")
     salesperson = relationship("User", foreign_keys=[salesperson_id], lazy="select")
     deal = relationship("Deal", back_populates="orders", lazy="select")
@@ -132,6 +136,7 @@ class Order(UUIDPKMixin, TenantScopedMixin, TimestampMixin, DocumentCurrencyMixi
         # Platform-wide analytics (super-admin dashboard): period range scans
         # across all tenants.
         Index("ix_sales_orders_ordered_at", "ordered_at"),
+        Index("ix_sales_orders_insurance_coverage", "insurance_coverage_id", postgresql_where="insurance_coverage_id IS NOT NULL"),
     )
 
 

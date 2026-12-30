@@ -24,7 +24,7 @@ from app.modules.audit.models import AuditLog
 from app.modules.audit.service import record_audit
 from app.modules.billing.models import BillingPlan, BillingPrice, BillingSubscription
 from app.modules.tenants.models import FeatureFlag, Tenant
-from app.modules.tenants.service.feature import DEPENDENCIES, dependents_of
+from app.modules.tenants.service.feature import DEPENDENCIES, dependents_of, switched_off
 
 router = APIRouter(prefix="/admin/features", tags=["Super Admin"])
 
@@ -99,7 +99,7 @@ async def _tenant_counts(db: DbSession, flags: list[FeatureFlag], segment: Segme
             if not entitled:
                 continue
             out[f.key]["entitled"] += 1
-            if not platform_off and activation.get(f.key) is not False:
+            if not platform_off and not switched_off(f.key, activation, overrides):
                 out[f.key]["active"] += 1
     return out
 

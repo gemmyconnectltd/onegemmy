@@ -1,9 +1,26 @@
 import uuid
-from datetime import datetime
+from datetime import date, datetime
 from decimal import Decimal
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+
+
+class CustomerInsuranceIn(BaseModel):
+    """The insurance card of a customer who has one (Pharmacy). Leave it out for everyone who pays 100% themselves."""
+    plan_id: uuid.UUID
+    member_number: str = Field(min_length=1, max_length=100)
+    insurance_type: str | None = Field(default=None, max_length=50)
+    policy_number: str | None = Field(default=None, max_length=100)
+    relationship_to_member: str = Field(default="self", min_length=2, max_length=30)
+    valid_from: date | None = None
+    valid_until: date | None = None
+
+    @model_validator(mode="after")
+    def dates_are_ordered(self):
+        if self.valid_from and self.valid_until and self.valid_until < self.valid_from:
+            raise ValueError("The end date must be on or after the start date")
+        return self
 
 
 class CustomerCreate(BaseModel):
@@ -21,6 +38,7 @@ class CustomerCreateStrict(CustomerCreate):
     """A customer entered on the Customers page must carry a TIN, individual or business: receipts and invoices cite it.
     The till (`source="pos"`) may add a buyer without one so a sale is never held up; the TIN can be added later."""
     source: Literal["customers", "pos"] = "customers"
+    insurance: CustomerInsuranceIn | None = None
 
     @model_validator(mode="after")
     def tin_is_filled(self):

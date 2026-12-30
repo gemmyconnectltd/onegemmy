@@ -188,21 +188,24 @@ def build_receipt(order, tenant, paper: str = "80mm", cashier: str | None = None
         totals.append((label if exclusive else f"{label} (included)", money(order.tax)))
     flow.append(_rows(totals, st, width, strong=True))
     settled = not (order.outstanding_balance and order.outstanding_balance > 0)
-    total = Table([[Paragraph("TOTAL PAID" if settled else "TOTAL", st["total"]), Paragraph(escape(money(order.total)), st["totalright"])]],
+    taken = [p for p in order.payments or [] if not p.reversed_at]
+    insured = any(p.payment_method == "insurance" for p in taken)
+    total = Table([[Paragraph("TOTAL PAID" if settled and not insured else "TOTAL", st["total"]), Paragraph(escape(money(order.total)), st["totalright"])]],
                   colWidths=[width * 0.45, width * 0.55])
     total.setStyle(TableStyle([("LEFTPADDING", (0, 0), (-1, -1), 0), ("RIGHTPADDING", (0, 0), (-1, -1), 0), ("TOPPADDING", (0, 0), (-1, -1), 3)]))
     flow += [total, Spacer(1, 2 * mm)]
 
     pay = []
-    taken = [p for p in order.payments or [] if not p.reversed_at]
-    if len(taken) > 1:
+    if insured:  # the insurer's part, then what the customer paid
+        pay += [("Insurance covers" if p.payment_method == "insurance" else f"Customer paid ({_method(p.payment_method)})", money(p.amount)) for p in taken]
+    elif len(taken) > 1:
         for p in taken:
             pay.append((_method(p.payment_method), money(p.amount)))
     else:
         pay.append(("Payment Method", _method(order.payment_method)))
         if order.amount_tendered and Decimal(str(order.amount_tendered)) > Decimal(str(order.total or 0)):  # only when change was given
             pay.append(("Tendered", money(order.amount_tendered)))
-    if not settled:
+    if not settled and not insured:
         pay.append(("Paid", money(order.amount_paid)))
     if order.outstanding_balance and order.outstanding_balance > 0:
         pay.append(("Balance due", money(order.outstanding_balance)))

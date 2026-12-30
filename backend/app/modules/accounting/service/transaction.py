@@ -294,6 +294,8 @@ _PAYMENT_METHOD_ACCOUNTS: dict[str, tuple[str, str]] = {
     "mobile money": ("1020", "Mobile Money"),
     "bank transfer": ("1010", "Bank"),
     "bank_transfer": ("1010", "Bank"),
+    # The insurer's share of a pharmacy sale: owed by the insurer until its claim is paid, never cash. Only claims create it.
+    "insurance": ("1110", "Insurance Receivable"),
 }
 
 
@@ -543,6 +545,7 @@ async def create_return_transaction(
     if order is not None and order.base_total and Decimal(str(order.base_total)) > 0:
         vat_share = Decimal(str(order.base_tax or 0)) / Decimal(str(order.base_total))
     refund = to_decimal(refund_amount)
+    insured = to_decimal(getattr(ret, "insurance_refund_amount", None) or 0)
     vat = (refund * vat_share).quantize(Decimal("0.01"))
     # Returns of lines sold with line-level VAT reverse exactly the VAT those lines carried (an exempt or zero-rated line
     # reverses none). The return's own currency share is kept by working from the ratio of VAT to refund on its lines.
@@ -596,7 +599,8 @@ async def create_return_transaction(
         client_reference=f"return:{return_id}",
         lines=[("4000", "Sales Revenue", "debit", refund - vat, "Revenue Reversal"),
                (vat_code, "VAT Payable", "debit", vat, "VAT Reversal"),
-               ("1100", "Accounts Receivable", "credit", refund, "Accounts Receivable"),
+               ("1100", "Accounts Receivable", "credit", refund - insured, "Accounts Receivable"),
+               ("1110", "Insurance Receivable", "credit", insured, "Insurer's share of the return taken off its claim"),
                ("1200", "Inventory", "debit", cost, "Inventory returned to stock"),
                ("1230", "Finished Goods on Hold (QC)", "debit", held, "Returned goods in quarantine"),
                *_signed("1210", "Raw Materials & Packaging Inventory", "debit", raw.quantize(Decimal("0.01")),
@@ -604,6 +608,7 @@ async def create_return_transaction(
                *_signed("5000", "Cost of Goods Sold", "credit", cost + held + raw.quantize(Decimal("0.01")), "Cost of Goods Sold reversed")],
     )
     method = getattr(ret, "refund_method", "credit_note")
+    refund -= insured  # the customer gets back only what they paid
     if method in {"cash", "bank", "mobile"} and refund > 0:
         # Paying the customer back: the credit just created on their account is settled from the chosen till or account.
         code, label = {"cash": ("1000", "Cash"), "bank": ("1010", "Bank"), "mobile": ("1020", "Mobile Money")}[method]

@@ -105,6 +105,8 @@ export type HeldOrder = {
   cart: CartItem[];
   customerName: string;
   customerId?: string | null;
+  /** Pharmacy: the insurance card chosen for the sale. */
+  coverageId?: string | null;
   payment?: PaymentMethod;
   cashGiven?: string;
   dueDate?: string;

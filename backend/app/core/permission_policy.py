@@ -9,7 +9,7 @@ OPERATIONAL_RESOURCES = frozenset({
     "rfq", "purchase_orders", "goods_receipt", "contracts", "leads", "accounts", "contacts",
     "opportunities", "activities", "campaigns", "tickets", "bom", "routing", "mrp",
     "work_orders", "shop_floor", "quality", "costing", "services", "appointments", "queue",
-    "service_commissions",
+    "service_commissions", "pharmacy",
 })
 OPERATIONAL_VIEW_EDIT = frozenset(
     f"{resource}:{action}" for resource in OPERATIONAL_RESOURCES for action in ("read", "update")
@@ -48,11 +48,13 @@ def permissions_for_method(
         held.update(set(effective) & {"orders:create"})
     elif path.startswith("/sales/quotations/"):
         held.update(set(effective) & {"orders:update"})
-    elif path.rstrip("/") == "/sales/customers":
+    elif path.rstrip("/") in ("/sales/customers", "/pharmacy/insurance/patient-coverages"):
         held.update(set(effective) & {"contacts:create"})
     elif path.startswith("/sales/orders/") and path.rstrip("/").endswith("/invoice/email"):
         # sharing a sale's invoice or receipt with the customer is part of serving them
         held.update(set(effective) & {"orders:create", "pos:create"})
+    elif path.startswith("/pharmacy/insurance/claims/") and path.rstrip("/").endswith("/submit"):
+        held.update(set(effective) & {"pharmacy:update"})
     elif path.rstrip("/") == "/sales/returns":
         held.update(set(effective) & {"returns:create"})
     elif path.rstrip("/") == "/sales/discounts/approvals":

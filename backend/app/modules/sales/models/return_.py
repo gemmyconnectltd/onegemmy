@@ -20,6 +20,8 @@ class Return(UUIDPKMixin, TenantScopedMixin, TimestampMixin, DocumentCurrencyMix
     # A return reverses a historical sale, so it carries the ORIGINAL order's currency and frozen
     # rate (never today's); this is the refund's base-currency value at that rate.
     base_refund_amount: Mapped[Decimal | None] = mapped_column(Numeric(14, 2), nullable=True)
+    # Pharmacy: the insurer's part of refund_amount. It comes off the claim and is never paid out to the customer.
+    insurance_refund_amount: Mapped[Decimal] = mapped_column(Numeric(14, 2), nullable=False, default=0, server_default="0")
     status: Mapped[str] = mapped_column(String(20), nullable=False, default="Pending")
     return_date: Mapped[date] = mapped_column(Date, nullable=False)
     # credit_note: the value stays as credit on the customer's account. cash / bank / mobile: it is also paid out from that account.

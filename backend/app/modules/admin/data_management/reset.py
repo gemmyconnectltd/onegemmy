@@ -41,22 +41,24 @@ class Group:
 
 
 GROUPS: tuple[Group, ...] = (
-    Group("customers", "Customers", "master", ("sales_customers",)),
+    Group("customers", "Customers", "master", ("sales_customers", "pharmacy_insurance_patient_coverages")),
     Group("suppliers", "Suppliers", "master", ("inventory_suppliers",)),
     Group("products", "Products & inventory items", "master", ("inventory_products", "inventory_product_variants", "inventory_product_images",
                                                                      "inventory_prices", "inventory_price_changes", "inventory_product_packaging",
                                                                      "inventory_product_branch_settings", "inventory_variant_branch_settings",
-                                                                     "inventory_branch_reorder_levels")),
+                                                                     "inventory_branch_reorder_levels", "pharmacy_insurance_coverage_rules")),
     Group("categories", "Product categories, brands & units", "master", ("inventory_categories", "inventory_brands", "inventory_units")),
     Group("promotions", "Promotions & discount rules", "master", ("discount_campaigns", "discount_coupons", "discount_rules")),
     Group("expense_categories", "Expense categories", "master", ("accounting_expense_categories",)),
     Group("chart_of_accounts", "Chart of accounts", "master", ("accounting_accounts",), "Accounting cannot post without accounts: the business must set them up again if they are deleted."),
+    Group("insurance", "Insurance providers & plans (pharmacy)", "master", ("pharmacy_insurance_providers", "pharmacy_insurance_plans")),
     Group("warehouses", "Warehouses", "master", ("inventory_warehouses",)),
     Group("shop_customers", "Online shop customer accounts (sign-ins, saved addresses, login codes)", "master",
           ("shop_customer_accounts", "shop_customer_addresses", "shop_login_codes")),
     Group("sales", "Sales & POS (orders, lines, payments, returns, quotations, deliveries, containers)", "transactional",
           ("sales_orders", "sales_order_items", "sales_order_payments", "sales_returns", "sales_return_items", "sales_quotations", "sales_quotation_items",
            "sales_deliveries", "sales_delivery_lines", "sales_container_ledger", "sales_targets", "discount_applied", "discount_coupon_redemptions",
+           "pharmacy_insurance_claims", "pharmacy_insurance_claim_items",
            "shop_orders")),  # an online order is its sales order's online details (cascades with it)
     Group("purchases", "Purchases", "transactional",
           ("purchase_orders", "purchase_items", "purchase_returns", "purchase_requisitions", "procurement_goods_receipts", "procurement_goods_receipt_lines",
@@ -126,9 +128,9 @@ ALWAYS_KEPT = (
     {"key": "settings", "label": "Settings, subscription & billing history"}, {"key": "audit", "label": "Audit log and Data Management history"},
 )
 PRESETS = {
-    "customers_suppliers": {"label": "Keep customers & suppliers only", "keep": ["customers", "suppliers", "chart_of_accounts"]},
+    "customers_suppliers": {"label": "Keep customers & suppliers only", "keep": ["customers", "suppliers", "chart_of_accounts", "insurance"]},
     "all_master": {"label": "Keep all master data (customers, suppliers, products, categories)",
-                   "keep": ["customers", "suppliers", "products", "categories", "promotions", "expense_categories", "chart_of_accounts", "warehouses"]},
+                   "keep": ["customers", "suppliers", "products", "categories", "promotions", "expense_categories", "chart_of_accounts", "warehouses", "insurance"]},
     "full_wipe": {"label": "Full wipe (keep only users, branches, settings)", "keep": []},
 }
 DEFAULT_PRESET = "customers_suppliers"
@@ -195,7 +197,7 @@ def label_of(table: str) -> str:
 HEADER_OF = {"sales_return_items": "sales_returns", "procurement_goods_receipt_lines": "procurement_goods_receipts",
              "manufacturing_plan_lines": "manufacturing_plans", "manufacturing_bom_operations": "manufacturing_boms",
              "manufacturing_bom_outputs": "manufacturing_boms", "sales_delivery_lines": "sales_deliveries", "employee_services": "services",
-             "appointment_services": "appointments", "tax_return_lines": "tax_returns"}
+             "pharmacy_insurance_claim_items": "pharmacy_insurance_claims", "appointment_services": "appointments", "tax_return_lines": "tax_returns"}
 
 
 def _parent_fk(table: sa.Table, group_tables: set[str]) -> sa.ForeignKey | None:

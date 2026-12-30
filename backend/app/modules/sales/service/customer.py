@@ -48,8 +48,17 @@ async def create_customer(db: AsyncSession, tenant_id: uuid.UUID, data: Customer
             match = (await db.execute(select(Customer.name).where(Customer.tenant_id == tenant_id, func.lower(column) == value.lower()).limit(1))).scalar_one_or_none()
             if match is not None:
                 raise ConflictError(f"A customer with this {what} already exists: {match}. Select that customer instead.")
-    obj = Customer(tenant_id=tenant_id, **data.model_dump(exclude={"source"}))
+    insurance = getattr(data, "insurance", None)
+    if insurance is not None:
+        from app.modules.pharmacy.service.access import require_insurance
+        await require_insurance(db, tenant_id, actor)
+    obj = Customer(tenant_id=tenant_id, **data.model_dump(exclude={"source", "insurance"}))
     obj = await CustomerRepository(db).save(obj)
+    if insurance is not None:  # the customer and their card are saved together, or not at all
+        from app.modules.pharmacy.schemas import InsurancePatientCoverageCreate
+        from app.modules.pharmacy.service import create_coverage
+        await create_coverage(db, tenant_id, InsurancePatientCoverageCreate(customer_id=obj.id, **insurance.model_dump()), actor=actor,
+                              commit=False, field_prefix="insurance.")
     if actor is not None:
         from app.modules.sales.service.customer_lifecycle import _audit
         await _audit(db, tenant_id, actor, "customer.created", obj, f"Customer {obj.name} created")
@@ -133,9 +142,10 @@ async def update_customer(db: AsyncSession, tenant_id: uuid.UUID, id: uuid.UUID,
     obj = await CustomerRepository(db).get_by_id_for_tenant(tenant_id, id)
     if obj is None:
         raise NotFoundError("Customer not found")
+    values = data.model_dump(exclude_unset=True)
     changes = {f: {"from": str(getattr(obj, f)) if getattr(obj, f) is not None else None, "to": str(v) if v is not None else None}
-               for f, v in data.model_dump(exclude_unset=True).items() if getattr(obj, f) != v}
-    for field, value in data.model_dump(exclude_unset=True).items():
+               for f, v in values.items() if getattr(obj, f) != v}
+    for field, value in values.items():
         setattr(obj, field, value)
     await CustomerRepository(db).save(obj)
     if actor is not None and changes:

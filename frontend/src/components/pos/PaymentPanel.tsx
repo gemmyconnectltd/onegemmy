@@ -45,7 +45,10 @@ interface PaymentPanelProps {
   discount: number;
   discountBreakdown?: { product: number; order: number; coupon: number };
   tax: number;
+  /** What the customer pays: the whole sale, or their part of an insured one. */
   total: number;
+  /** An insured sale: its full total and the insurer's part of it. */
+  insurance?: { saleTotal: number; insurer: number };
   cartCount: number;
   hasCustomer: boolean;
   customerName?: string;
@@ -82,7 +85,7 @@ interface PaymentPanelProps {
 }
 
 export function PaymentPanel({
-  payment, cashGiven, subtotal, discount, discountBreakdown, tax, total, cartCount, hasCustomer, customerName, customerId, customers = [], onCustomerChange, dueDate, vatEnabled, vatRate, vatMode = "inclusive", vatBreakdown, currencySymbol, fmt,
+  payment, cashGiven, subtotal, discount, discountBreakdown, tax, total, insurance, cartCount, hasCustomer, customerName, customerId, customers = [], onCustomerChange, dueDate, vatEnabled, vatRate, vatMode = "inclusive", vatBreakdown, currencySymbol, fmt,
   saving, pricingPending, checkoutBlocked, blockedReason, costWarning, onRetryPricing, approvalPending, saleError, notes, onNotesChange, onPaymentChange, onCashChange, onDueDateChange, onCharge,
 }: PaymentPanelProps) {
   const can = useCan();
@@ -203,7 +206,7 @@ export function PaymentPanel({
       ))}
       {splits.length < 5 && <button type="button" onClick={() => setSplits((all) => [...all, { id: nextId.current++, method: "cash", amount: "", reference: "" }])} className="flex w-full items-center justify-center gap-1.5 rounded-lg border border-dashed border-border px-3 py-2 text-[12px] font-semibold text-accent hover:bg-surface"><Plus size={13} /> Add payment method</button>}
       <dl className="space-y-1 border-t border-border pt-2 text-[12px]">
-        <div className="flex justify-between"><dt className="text-muted">Sale total</dt><dd className="font-mono tabular-nums">{currencySymbol} {fmt(total)}</dd></div>
+        <div className="flex justify-between"><dt className="text-muted">{insurance ? "Customer pays" : "Sale total"}</dt><dd className="font-mono tabular-nums">{currencySymbol} {fmt(total)}</dd></div>
         <div className="flex justify-between"><dt className="text-muted">Payments entered</dt><dd className="font-mono tabular-nums">{currencySymbol} {fmt(paid)}</dd></div>
         <div className="flex justify-between font-bold"><dt>{over ? "Over by" : "Remaining"}</dt><dd className={`font-mono tabular-nums ${over ? "text-red-600" : remaining > 0 ? "text-amber-700 dark:text-amber-300" : "text-emerald-600 dark:text-emerald-400"}`}>{currencySymbol} {fmt(over ? paid - total : remaining)}</dd></div>
       </dl>
@@ -245,9 +248,13 @@ export function PaymentPanel({
           {discount > 0 && <div className="flex justify-between font-medium text-accent"><dt>Total savings</dt><dd>{currencySymbol} {fmt(discount)}</dd></div>}
           {vatEnabled && <div className="flex justify-between"><dt>{vatMode === "exclusive" ? "VAT" : "VAT included"}{vatRate ? ` (${Math.round(vatRate * 1000) / 10}%)` : ""}</dt><dd>{currencySymbol} {fmt(tax)}</dd></div>}
           {vatEnabled && (["zero_rated", "exempt", "out_of_scope"] as const).map(kind => vatBreakdown?.[kind] && <div key={kind} className="flex justify-between"><dt>{VAT_LABELS[kind]} sales</dt><dd className="tabular-nums">{currencySymbol} {fmt(Number(vatBreakdown[kind]!.gross))}</dd></div>)}
+          {insurance && <>
+            <div className="flex justify-between font-medium text-foreground"><dt>Sale total</dt><dd className="tabular-nums">{money(insurance.saleTotal)}</dd></div>
+            <div className="flex justify-between font-medium text-accent"><dt>Insurer pays</dt><dd className="tabular-nums">−{money(insurance.insurer)}</dd></div>
+          </>}
         </dl>
         <div className="mt-1 flex items-center justify-between rounded-xl bg-accent/10 px-3 py-1.5 lg:py-2">
-          <span className="text-[12px] font-bold uppercase tracking-wider text-foreground">Total payable</span>
+          <span className="text-[12px] font-bold uppercase tracking-wider text-foreground">{insurance ? "Customer pays" : "Total payable"}</span>
           <span className="font-mono text-[20px] lg:text-[24px] font-extrabold leading-tight tabular-nums tracking-tight text-accent">{currencySymbol} {fmt(total)}</span>
         </div>
       </div>

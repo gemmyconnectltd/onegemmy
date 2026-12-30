@@ -189,6 +189,10 @@ export interface ApiOrder {
   payment_status: "Unpaid" | "PartiallyPaid" | "Paid";
   is_overdue: boolean;
   payments: ApiOrderPayment[];
+  /** Pharmacy: the insurance card it was sold with, the insurer's share and what the customer pays. The share is 0 without insurance. */
+  insurance_coverage_id?: string | null;
+  insurance_amount?: number;
+  customer_total?: number;
   // Currency context. Amounts are in `currency_code` (null on rows from before multi-currency =
   // the tenant's base currency); `exchange_rate` is base-currency units per 1 unit of it, frozen
   // when the document became financially effective.
@@ -219,6 +223,8 @@ export interface ApiReturn {
   customer_id: string | null;
   reason: string | null;
   refund_amount: number;
+  /** The part that lowers the insurer's claim instead of going back to the customer. */
+  insurance_refund_amount?: number;
   refund_method?: string;
   currency_code?: string | null;
   exchange_rate?: number | null;

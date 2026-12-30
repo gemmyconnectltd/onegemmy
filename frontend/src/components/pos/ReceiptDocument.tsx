@@ -8,11 +8,13 @@ import type { Tenant } from "@/lib/api";
 import type { SaleResult } from "./types";
 import { VAT_LABELS } from "@/lib/api/sales";
 
-export const paymentLabel = (method: string) => ({ cash: "Cash", mobile: "Mobile Money", mobile_money: "Mobile Money", momo: "Mobile Money", card: "Card", split: "Split payment", bank: "Bank", bank_transfer: "Bank" })[method] ?? method;
+export const paymentLabel = (method: string) => ({ cash: "Cash", mobile: "Mobile Money", mobile_money: "Mobile Money", momo: "Mobile Money", card: "Card", split: "Split payment", bank: "Bank", bank_transfer: "Bank", insurance: "Insurance" })[method] ?? method;
 
 /** How a sale was paid, as receipt lines: one method ("Cash"), or "Split" followed by each method and its amount. */
 export function paymentLines(sale: Pick<SaleResult, "payment" | "tenders">, money: (n: number) => string): [string, string][] {
   const tenders = sale.tenders ?? [];
+  // An insured sale: the insurer's part, then what the customer paid.
+  if (tenders.some((t) => t.method === "insurance")) return tenders.map((t): [string, string] => [t.method === "insurance" ? "Insurance covers" : `Customer paid (${paymentLabel(t.method)})`, money(t.amount)]);
   if (tenders.length > 1) return [["Payment Method", "Split"], ...tenders.map((t): [string, string] => [`  ${paymentLabel(t.method)}`, money(t.amount)])];
   return [["Payment Method", paymentLabel(tenders[0]?.method ?? sale.payment)]];
 }
@@ -53,6 +55,7 @@ export function ReceiptDocument({ sale, tenant, currencySymbol, fmt, vatEnabled 
   const rates = [...new Set((sale.vatBreakdown ?? []).filter((g) => g.tax > 0).map((g) => g.rate))];
   const vatLabel = `VAT${rates.length === 1 && rates[0] ? ` ${rates[0]}%` : ""}${sale.vatExclusive ? "" : " (included)"}`;
   const settled = !(sale.balanceDue && sale.balanceDue > 0);
+  const insured = (sale.tenders ?? []).some((t) => t.method === "insurance");
   return <article className="pos-receipt bg-card p-4 text-xs text-foreground" data-pos-receipt>
     <header className="receipt-heading mb-3 border-b border-dashed border-border pb-3 text-center">
       {tenant?.logo_url && <div className="receipt-logo-frame mx-auto mb-2 flex h-16 w-16 items-center justify-center overflow-hidden rounded-xl border border-border bg-white p-1.5">
@@ -92,8 +95,8 @@ export function ReceiptDocument({ sale, tenant, currencySymbol, fmt, vatEnabled 
       {vatEnabled && sale.vatBreakdown && sale.vatBreakdown.length > 1 && <div className="receipt-vat mt-1 border-t border-dashed border-border pt-1 text-[11px]">
         {sale.vatBreakdown.map(group => row(`${VAT_LABELS[group.treatment as keyof typeof VAT_LABELS] ?? group.treatment}${group.rate ? ` ${group.rate}%` : ""}: ${money(group.base)}`, `VAT ${money(group.tax)}`))}
       </div>}
-      <div className="receipt-grand mt-2 border-t border-border pt-2 text-base font-bold">{row(settled ? "Total Paid" : "Total", money(sale.total))}</div>
-      {paymentLines(sale, money).map(([label, value]) => <div key={label}>{row(label, value)}</div>)}{!settled && row("Paid", money(sale.amountPaid ?? sale.total))}
+      <div className="receipt-grand mt-2 border-t border-border pt-2 text-base font-bold">{row(settled && !insured ? "Total Paid" : "Total", money(sale.total))}</div>
+      {paymentLines(sale, money).map(([label, value]) => <div key={label}>{row(label, value)}</div>)}{!settled && !insured && row("Paid", money(sale.amountPaid ?? sale.total))}
       {!!sale.balanceDue && sale.balanceDue > 0 ? <>{row("Balance due", money(sale.balanceDue))}{sale.dueDate && row("Due date", sale.dueDate)}</> : sale.change > 0 ? row("Change", money(sale.change)) : null}
     </section>
     <footer className="receipt-footer mt-4 border-t border-dashed border-border pt-3 text-center">

@@ -33,6 +33,7 @@ from app.modules.manufacturing.routes import manufacturing_router
 from app.modules.marketing.routes import public_router as marketing_public_router
 from app.modules.marketing.routes import router as marketing_router
 from app.modules.notifications.routes import router as notifications_router
+from app.modules.pharmacy.routes import pharmacy_router
 from app.modules.procurement.routes import procurement_router
 from app.modules.repairs.routes import router as repairs_router
 from app.modules.sales.public_receipt import router as public_receipt_router
@@ -90,6 +91,7 @@ api_router.include_router(sales_router, prefix="/tenants", dependencies=[Depends
 api_router.include_router(accounting_router, prefix="/tenants", dependencies=[Depends(require_feature("accounting")), Depends(require_module_write("accounting"))])
 api_router.include_router(hr_router, prefix="/tenants", dependencies=[Depends(require_feature("hr")), Depends(require_module_write("hr"))])
 api_router.include_router(procurement_router, prefix="/tenants", dependencies=[Depends(require_feature("procurement")), Depends(require_module_write("procurement"))])
+api_router.include_router(pharmacy_router, prefix="/tenants", dependencies=[Depends(require_feature("pharmacy")), Depends(require_module_write("pharmacy"))])
 api_router.include_router(crm_router, prefix="/tenants", dependencies=[Depends(require_feature("crm")), Depends(require_module_write("crm"))])
 api_router.include_router(manufacturing_router, prefix="/tenants", dependencies=[Depends(require_feature("manufacturing")), Depends(require_module_write("manufacturing"))])
 api_router.include_router(repairs_router, prefix="/tenants", dependencies=[Depends(require_feature("repairs")), Depends(require_module_write("repairs"))])

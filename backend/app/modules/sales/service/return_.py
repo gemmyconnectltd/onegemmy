@@ -183,6 +183,12 @@ async def _approve_lines(db: AsyncSession, tenant_id: uuid.UUID, ret: Return, us
             await _restock(db, product_id, variant_id, item.quantity, back_to)
 
 
+async def _settle_insurer(db: AsyncSession, tenant_id: uuid.UUID, ret: Return, items: list[ReturnItem]) -> None:
+    """An insured sale: the insurer's part of the refund comes off its claim, so the customer only gets back what they paid."""
+    from app.modules.pharmacy.service.checkout import take_return
+    ret.insurance_refund_amount = await take_return(db, tenant_id, ret.order_id, items, ret.currency_code or await get_base_currency(db, tenant_id))
+
+
 async def _check_approver(db: AsyncSession, tenant_id: uuid.UUID, ret: Return, actor) -> None:
     """Where the business keeps returns under segregation of duties: approving needs returns:approve and must be someone else."""
     from app.core.sod import enforce, is_owner, is_owner_role, rule_on
@@ -243,6 +249,7 @@ async def create_return(db: AsyncSession, tenant_id: uuid.UUID, user_id: uuid.UU
 
     if data.status == "Approved":  # a one-step approved return, where the business allows it
         await db.flush()
+        await _settle_insurer(db, tenant_id, ret, created)
         await _approve_lines(db, tenant_id, ret, user_id, created)
         await create_return_transaction(db, tenant_id, user_id, ret.id, base_refund, return_number)
         order_item_ids = [i.order_item_id for i in data.items if i.order_item_id]
@@ -254,6 +261,8 @@ async def create_return(db: AsyncSession, tenant_id: uuid.UUID, user_id: uuid.UU
 
 
 async def update_return(db: AsyncSession, tenant_id: uuid.UUID, id: uuid.UUID, user_id: uuid.UUID, data: ReturnUpdate, actor=None) -> ReturnRead:
+    from app.modules.sales.repository import OrderRepository
+    await OrderRepository(db).lock_financial_writes(tenant_id)  # approving moves money and an insurance claim: one at a time
     obj = await ReturnRepository(db).get_by_id_for_tenant(tenant_id, id)
     if obj is None:
         raise NotFoundError("Return not found")
@@ -272,6 +281,7 @@ async def update_return(db: AsyncSession, tenant_id: uuid.UUID, id: uuid.UUID, u
     await ReturnRepository(db).save(obj)
     # auto-create accounting transaction + restock inventory when status flips to Approved
     if not was_approved and obj.status == "Approved":
+        await _settle_insurer(db, tenant_id, obj, list(obj.items))
         await _approve_lines(db, tenant_id, obj, user_id, list(obj.items))
         base_refund = await _stamp_return_currency(db, tenant_id, obj)
         await create_return_transaction(

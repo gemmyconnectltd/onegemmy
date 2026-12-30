@@ -295,6 +295,8 @@ def _method(name: str | None) -> str:
     m = (name or "").lower()
     if any(w in m for w in ("momo", "mobile", "mtn", "airtel")):
         return "momo"
+    if m == "insurance":
+        return "insurance"
     if "cash" in m:
         return "cash"
     if "card" in m:
@@ -322,7 +324,7 @@ async def _payment_mix(db: AsyncSession, tenant: Tenant, branches, s: datetime, 
                                      tenant.id, branches, s, e))).scalar_one()
     mix["credit"] += money(owed)
     sales_count = int((await db.execute(_orders(select(func.count(Order.id)), tenant.id, branches, s, e))).scalar_one())
-    order = ("cash", "momo", "bank", "card", "credit", "other")
+    order = ("cash", "momo", "bank", "card", "insurance", "credit", "other")
     return {"sales": sales_count, "methods": [{"method": k, "amount": round(mix[k], 2)} for k in order if mix.get(k, 0) > 0]}
 
 

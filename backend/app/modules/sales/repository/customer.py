@@ -20,6 +20,12 @@ def _with_status(stmt, status: str | None):
     return stmt
 
 
+def _has_card(tenant_id: uuid.UUID, like: str):
+    """Customers found by their insurance card number (Pharmacy memberships)."""
+    from app.modules.pharmacy.models import InsurancePatientCoverage as Membership
+    return Customer.id.in_(select(Membership.customer_id).where(Membership.tenant_id == tenant_id, Membership.member_number.ilike(like)))
+
+
 class CustomerRepository(BaseRepository[Customer]):
     model = Customer
 
@@ -36,7 +42,7 @@ class CustomerRepository(BaseRepository[Customer]):
         stmt = select(Customer).where(Customer.tenant_id == tenant_id)
         if search:
             like = f"%{search}%"
-            stmt = stmt.where(or_(Customer.name.ilike(like), Customer.email.ilike(like), Customer.phone.ilike(like), Customer.tin.ilike(like)))
+            stmt = stmt.where(or_(Customer.name.ilike(like), Customer.email.ilike(like), Customer.phone.ilike(like), Customer.tin.ilike(like), _has_card(tenant_id, like)))
         stmt = _with_status(stmt, status)
         if customer_type:
             stmt = stmt.where(Customer.customer_type == customer_type)
@@ -51,7 +57,7 @@ class CustomerRepository(BaseRepository[Customer]):
         stmt = select(func.count()).select_from(Customer).where(Customer.tenant_id == tenant_id)
         if search:
             like = f"%{search}%"
-            stmt = stmt.where(or_(Customer.name.ilike(like), Customer.email.ilike(like), Customer.phone.ilike(like), Customer.tin.ilike(like)))
+            stmt = stmt.where(or_(Customer.name.ilike(like), Customer.email.ilike(like), Customer.phone.ilike(like), Customer.tin.ilike(like), _has_card(tenant_id, like)))
         stmt = _with_status(stmt, status)
         if customer_type:
             stmt = stmt.where(Customer.customer_type == customer_type)

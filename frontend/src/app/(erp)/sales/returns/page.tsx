@@ -242,7 +242,7 @@ export default function SalesReturnsPage() {
                       </span>
                       {r.self_approved && <span className="ml-1"><SelfApprovedBadge show /></span>}
                     </td>
-                    <td className="p-4 text-right text-sm font-bold text-foreground tabular-nums">{fmt(r.refund_amount)}</td>
+                    <td className="p-4 text-right text-sm font-bold text-foreground tabular-nums">{fmt(r.refund_amount)}{Number(r.insurance_refund_amount) > 0 && <span className="block text-xs font-normal text-muted">Insurer {fmt(Number(r.insurance_refund_amount))}</span>}</td>
                     <td className="p-4">
                       <div className="flex items-center justify-end gap-1.5">
                         <button onClick={() => openEdit(r)} aria-label="Edit return" className="flex items-center gap-1.5 px-2.5 h-7 rounded-lg bg-surface text-muted hover:text-accent hover:bg-accent/10 transition-colors text-[12px] font-semibold disabled:opacity-50"><Edit2 size={13} /> Edit</button>
@@ -289,6 +289,7 @@ export default function SalesReturnsPage() {
                 </div>
               ))}
               <div className="flex justify-between border-t border-border pt-2 text-sm"><span className="text-muted">Refund</span><span className="font-semibold tabular-nums">{fmt(refundTotal)}</span></div>
+              {Number(chosenOrder.insurance_amount) > 0 && <p className="text-xs text-muted">This sale has insurance. The insurer&apos;s part lowers its claim; only the customer&apos;s part is refunded to them.</p>}
               {overReturn && <p role="alert" className="text-xs text-red-600">A quantity is more than can still be returned from this sale.</p>}
             </section>
           )}

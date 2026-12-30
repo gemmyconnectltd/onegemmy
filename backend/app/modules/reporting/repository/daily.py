@@ -24,6 +24,7 @@ METRICS = ("sales", "other_income", "customer_credit", "expenses", "deposits", "
 # How a customer payment's method is read: cash stays out; mobile money (MTN MoMo, Airtel Money, ...) is MoMo; any other
 # non-cash method (bank transfer, card, cheque) lands in the bank.
 CASH_METHODS = ("cash",)
+INSURANCE = "insurance"  # the insurer's share of a sale: owed on a claim, not money received
 MOMO_PATTERNS = ("%mobile%", "%momo%", "%mtn%", "%airtel%")
 
 
@@ -75,7 +76,7 @@ class DailyRepository:
                   extra=(TransactionLine.account_id.in_(select(Account.id).where(Account.tenant_id == tenant_id, section_sql(Account) == OTHER_INCOME)),)),
             # Bank and MoMo: customer payments received by bank transfer or card, and by mobile money, kept apart.
             event(OrderPayment, OrderPayment.paid_at, "bank", paid, OrderPayment.status == "Completed",
-                  extra=(OrderPayment.payment_method.is_not(None), func.lower(OrderPayment.payment_method).not_in(CASH_METHODS),
+                  extra=(OrderPayment.payment_method.is_not(None), func.lower(OrderPayment.payment_method).not_in((*CASH_METHODS, INSURANCE)),
                          *(func.lower(OrderPayment.payment_method).not_like(p) for p in MOMO_PATTERNS))),
             event(OrderPayment, OrderPayment.paid_at, "momo", paid, OrderPayment.status == "Completed",
                   extra=(or_(*(func.lower(OrderPayment.payment_method).like(p) for p in MOMO_PATTERNS)),)),
@@ -137,7 +138,11 @@ class DailyRepository:
         """Undeposited funds at the close of each day, per branch: cash collected (Cash management's collections, from its
         tracking start) up to that day, less what confirmed deposits dated up to that day banked of it. The same subledger
         and rules as Cash management, so the last day agrees with its Undeposited cash. Read only: no policy yet, nothing tracked."""
-        from app.modules.accounting.models.cash_control import CashDeposit, CashDepositAllocation, CashPolicy
+        from app.modules.accounting.models.cash_control import (
+            CashDeposit,
+            CashDepositAllocation,
+            CashPolicy,
+        )
         tracking = (await self.db.execute(select(CashPolicy.tracking_from).where(CashPolicy.tenant_id == tenant_id))).scalar_one_or_none()
         if tracking is None or not days:
             return {}

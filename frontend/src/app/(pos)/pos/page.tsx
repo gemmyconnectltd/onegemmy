@@ -10,6 +10,8 @@ import { Boxes, RefreshCw, Search, ShoppingBag, Store, X } from "lucide-react";
 import { CartPanel } from "@/components/pos/CartPanel";
 import { timeLabel } from "@/components/pos/constants";
 import { POSHeader } from "@/components/pos/POSHeader";
+import { SaleInsurance } from "@/components/pos/SaleInsurance";
+import { useInsuranceOn } from "@/lib/insurance";
 import { PaymentPanel, type Checkout } from "@/components/pos/PaymentPanel";
 import { ConfirmSaleDialog } from "@/components/pos/ConfirmSaleDialog";
 import { ProductCard } from "@/components/pos/ProductCard";
@@ -28,7 +30,7 @@ import { saleAtLabel } from "@/components/pos/SaleDate";
 import { useBackdating } from "@/lib/backdating";
 import { CalendarClock, UserRound, UserPlus } from "lucide-react";
 import { saveSale } from "@/lib/invoices";
-import { useCategories, useCatalogPrices, useDiscountSettings, useDiscountPrice, useRequestDiscountApproval, useProducts, useCustomers, useCreateOrder, useCurrentTenant, useVatRate, useTaxPreview, useCreateQuotation, useMyEntitlements, useSkuProfiles, useSalesTeam, useMyBranches } from "@/lib/api/hooks";
+import { useCategories, useCatalogPrices, useDiscountSettings, useDiscountPrice, useRequestDiscountApproval, useProducts, useCustomers, useCreateOrder, useCurrentTenant, useVatRate, useTaxPreview, useInsurancePreview, useCreateQuotation, useMyEntitlements, useSkuProfiles, useSalesTeam, useMyBranches } from "@/lib/api/hooks";
 import { QuotationDetails } from "@/components/sales/QuotationDetails";
 import type { ApiProduct } from "@/lib/api";
 import { usePageTitle } from "@/lib/pageTitles";
@@ -162,6 +164,9 @@ export default function POSPage() {
   const [cart, setCart] = useState<CartItem[]>([]);
   const [customerName, setCustomerName] = useState("");
   const [customerId, setCustomerId] = useState<string | null>(null);
+  // Pharmacy: the insurance card this sale uses. None unless the cashier chooses one: the customer then pays 100%.
+  const insuranceOn = useInsuranceOn();
+  const [coverageId, setCoverageId] = useState<string | null>(null);
   // Retail or wholesale: one catalogue and one stock, two price lists. The server checks the customer and minimums again.
   const wholesaleOn = useWholesaleEnabled();  // Pesaa switches wholesale on per business; off = retail only
   const [channel, setChannel] = useState<"retail" | "wholesale">("retail");
@@ -577,6 +582,7 @@ export default function POSPage() {
     setEmpties(""); setDeposit("");
     setCouponCode(""); setManualValue(""); setDiscountReason(""); setApprovalId(undefined);
     setCustomerId(null);
+    setCoverageId(null);
     setSaleAt(null);
     setBackdateReason("");
     setSalespersonId("");
@@ -682,11 +688,29 @@ export default function POSPage() {
   const tax = livePricing ? Number(livePricing.tax) : vatLines ? Number(vatLines.tax) : Math.round((gross - taxable) * 100) / 100;
   const total = livePricing ? Number(livePricing.total) : vatLines ? Number(vatLines.gross) : gross;
 
+  // ── insurance: the insurer's part is claimed from it later; the customer pays the rest now ─────────────
+  const withCard = insuranceOn && !!coverageId && !!customerId && cart.length > 0;
+  const insurancePreview = useInsurancePreview(withCard ? {
+    coverage_id: coverageId, customer_id: customerId, ...(saleAt ? { sold_at: fromBusinessInput(saleAt) } : {}),
+    items: cart.map((i, index) => ({ product_id: i.product_id ?? null, variant_id: i.variant_id ?? null, product_name: i.name,
+      line_total: Math.round((livePricing ? Number(livePricing.lines[index]?.net ?? 0) : i.price * i.qty - pricingInput.items[index].discount) * 100) / 100 })),
+  } : null);
+  const insurance = withCard && !insurancePreview.isFetching && !insurancePreview.isError ? insurancePreview.data : undefined;
+  const insurerPays = insurance ? Number(insurance.insurer_amount) : 0;
+  const customerTotal = Math.round((total - insurerPays) * 100) / 100;
+  const insuranceBlocked = withCard && !insurance;
+  const insuranceReason = !insuranceBlocked ? null : insurancePreview.isError ? "The insurer's share could not be calculated. Try again, or choose No insurance." : "Calculating the insurer's share…";
+  const chooseCard = (id: string | null) => { setCoverageId(id); setCashGiven(""); setSaleError(null); };
+  const chooseCustomer = (id: string, name: string) => {
+    if ((id || null) !== customerId && coverageId) chooseCard(null);  // a card belongs to one customer
+    setCustomerId(id || null); setCustomerName(name);
+  };
+
   // ── hold / resume ────────────────────────────────────────────────────────
   const holdSale = () => {
     if (saleInFlight.current || cart.length === 0) return;
     setHeldOrders((prev) => [
-      { id: `H-${Date.now()}`, label: customerName.trim() || `Held at ${timeLabel()}`, time: timeLabel(), channel, cart, customerName, customerId, notes, payment, cashGiven, dueDate, discountContext: { couponCode, manualValue, manualKind, discountReason, approvalId } },
+      { id: `H-${Date.now()}`, label: customerName.trim() || `Held at ${timeLabel()}`, time: timeLabel(), channel, cart, customerName, customerId, coverageId, notes, payment, cashGiven, dueDate, discountContext: { couponCode, manualValue, manualKind, discountReason, approvalId } },
       ...prev,
     ]);
     clearCart();
@@ -726,6 +750,7 @@ export default function POSPage() {
     setDiscountReason(held.discountContext?.discountReason ?? "");
     setApprovalId(held.discountContext?.approvalId);
     setCustomerId(held.customerId ?? null);
+    setCoverageId(held.coverageId ?? null);
     setChannel(held.channel === "wholesale" && wholesaleOn ? "wholesale" : "retail");
     setPayment(held.payment ?? "cash");
     setCashGiven(held.cashGiven ?? "");
@@ -742,7 +767,7 @@ export default function POSPage() {
   // Simple full payments are charged straight away. Anything with a split, a debt or a past date is reviewed first.
   const requestCharge = (checkout: Checkout) => {
     if (saleInFlight.current || saving || cart.length === 0) return;
-    if (pricingBlocked) return;
+    if (pricingBlocked || insuranceBlocked) return;
     confirmedPricing.current = livePricing?.pricing_hash;
     if (checkout.kind !== "single" || checkout.outstanding > 0 || saleAt) setReview(checkout);
     else void completeSale(checkout);
@@ -766,6 +791,7 @@ export default function POSPage() {
     try {
       // order-level discount is 0 — item discounts are already baked into each line_total
       if (pricingBlocked) throw new Error("Please wait while the price is confirmed.");
+      if (insuranceBlocked) throw new Error("Please wait while the insurer's share is calculated.");
       if (discountSettings.data?.enabled && confirmedPricing.current !== livePricing?.pricing_hash) throw new Error("The price has changed. Check the new total and complete the sale again.");
       if (!checkoutReference.current) checkoutReference.current = crypto.randomUUID();
       const created = await createOrder.mutateAsync({
@@ -778,6 +804,8 @@ export default function POSPage() {
         client_order_id: checkoutReference.current,
         ...(discountSettings.data?.enabled ? { coupon_codes: pricingInput.coupon_codes, manual_discount: pricingInput.manual_discount, manual_discount_reason: discountReason || undefined, discount_approval_id: approvalId } : {}),
         customer_id: customerId,
+        // The insurer's share as shown: if a rule changed meanwhile the server refuses, so nobody is charged a different amount.
+        ...(insurance ? { insurance_coverage_id: coverageId, expected_insurance_amount: insurerPays } : {}),
         ...(canPickSeller && salespersonId ? { salesperson_id: salespersonId } : {}),
         ...(saleAt ? { ordered_at: fromBusinessInput(saleAt), ...(backdateReason.trim() ? { backdate_reason: backdateReason.trim() } : {}) } : {}),  // a time on the business's clock
         notes: `POS — ${checkout.kind === "split" ? "split" : checkout.kind === "credit" ? "credit" : payment}${customerName.trim() ? ` — ${customerName.trim()}` : ""}${notes.trim() ? ` | ${notes.trim()}` : ""}`,
@@ -832,6 +860,12 @@ export default function POSPage() {
         setCart((prev) => prev.map((line, index) => ({ ...line, price: Number(corrected[index].unit_price) })));
         setCashGiven("");
         checkoutReference.current = "";
+      }
+      // The insurer's share changed (or the card can't be used any more): show the new amounts before charging again.
+      if (withCard && isApiError(e) && (e.status === 409 || e.status === 422)) {
+        setCashGiven("");
+        checkoutReference.current = "";
+        void queryClient.invalidateQueries({ queryKey: ["pharmacy", "insurance"] });
       }
       setSaleError(
         (e as { detail?: string })?.detail ??
@@ -924,7 +958,7 @@ export default function POSPage() {
               notes={notes}
               currencySymbol={currencySymbol}
               fmt={fmt}
-              onCustomerChange={(id, name) => { setCustomerId(id || null); setCustomerName(name); }}
+              onCustomerChange={chooseCustomer} onInsuranceCard={chooseCard}
               saleAt={saleAt}
               onSaleAtChange={setSaleAt}
               team={canPickSeller ? team.data ?? [] : []}
@@ -954,6 +988,8 @@ export default function POSPage() {
                 onRemoveManual={() => { setManualValue(""); setCart(items => items.map(item => ({ ...item, discount: 0 }))); setApprovalId(undefined); setCashGiven(""); }}
                 money={amount => `${currencySymbol} ${fmt(amount)}`} approvalId={approvalId} onApprovalId={setApprovalId} requesting={requestDiscountApproval.isPending}
                 onRequestApproval={() => requestDiscountApproval.mutate({ ...pricingInput, reason: discountReason }, { onSuccess: result => setSaleError(`Approval requested. When the manager approves it, enter this approval code: ${result.data.id}`), onError: error => setSaleError(error.message) })} />}
+              {insuranceOn && customerId && cart.length > 0 && <SaleInsurance key={customerId} customerId={customerId} customerName={customerName} value={coverageId} onChange={chooseCard} preview={insurance}
+                checking={insurancePreview.isFetching} error={insurancePreview.isError ? insurancePreview.error : undefined} onRetry={() => void insurancePreview.refetch()} money={amount => `${currencySymbol} ${fmt(amount)}`} disabled={saving} />}
               <PaymentPanel
                 payment={payment}
                 cashGiven={cashGiven}
@@ -961,21 +997,22 @@ export default function POSPage() {
                 discount={discount}
                 discountBreakdown={livePricing ? { product: Number(livePricing.product_discount_total), order: Number(livePricing.order_discount_total), coupon: Number(livePricing.coupon_discount_total) } : undefined}
                 tax={tax}
-                total={total}
+                total={customerTotal}
+                insurance={insurance ? { saleTotal: total, insurer: insurerPays } : undefined}
                 cartCount={cart.length}
                 hasCustomer={!!customerId}
                 customerName={customerName}
                 customerId={customerId}
                 customers={customers}
-                onCustomerChange={(id, name) => { setCustomerId(id || null); setCustomerName(name); }}
+                onCustomerChange={chooseCustomer}
                 dueDate={dueDate}
                 currencySymbol={currencySymbol}
                 fmt={fmt}
                 saving={saving}
                 pricingPending={(discountSettings.isPending && !discountSettings.isError) || (discountSettings.data?.enabled && discountPricing.isFetching && cart.length > 0)}
-                checkoutBlocked={!!pricingBlocked}
-                blockedReason={pricingReason}
-                onRetryPricing={retryPricing}
+                checkoutBlocked={!!pricingBlocked || insuranceBlocked}
+                blockedReason={pricingReason ?? insuranceReason}
+                onRetryPricing={pricingBlocked ? retryPricing : () => void insurancePreview.refetch()}
                 approvalPending={!!livePricing?.approval_required && livePricing.approval_status !== "approved"}
                 saleError={saleError}
                 costWarning={costWarning}
@@ -1006,7 +1043,7 @@ export default function POSPage() {
     <div className="h-dvh min-w-0 flex flex-col overflow-hidden bg-background">
       {/* Review before confirming anything other than a simple full payment */}
       {review && (
-        <ConfirmSaleDialog checkout={review} cart={cart.map((item, index) => ({ ...item, discount: Number(livePricing?.lines[index]?.discount ?? pricingInput.items[index].discount) }))} total={total} customerName={customerName} saleAt={saleAt} reasonRequired={backdating.reasonRequired} reason={backdateReason} onReason={setBackdateReason} currencySymbol={currencySymbol} fmt={fmt} saving={saving || !!pricingBlocked}
+        <ConfirmSaleDialog checkout={review} cart={cart.map((item, index) => ({ ...item, discount: Number(livePricing?.lines[index]?.discount ?? pricingInput.items[index].discount) }))} total={total} insurer={insurerPays} customerName={customerName} saleAt={saleAt} reasonRequired={backdating.reasonRequired} reason={backdateReason} onReason={setBackdateReason} currencySymbol={currencySymbol} fmt={fmt} saving={saving || !!pricingBlocked}
           onCancel={() => setReview(null)} onConfirm={() => { const c = review; setReview(null); void completeSale(c); }} />
       )}
       {quoteId && <QuotationDetails id={quoteId} onClose={() => setQuoteId(null)} />}

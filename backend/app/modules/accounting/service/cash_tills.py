@@ -73,7 +73,7 @@ async def figures(db: AsyncSession, s: CashTillSession) -> dict:
     sales = (await db.execute(select(func.coalesce(func.sum(_collected()), 0), func.count()).where(
         OrderPayment.tenant_id == t, func.lower(OrderPayment.payment_method) == "cash", OrderPayment.received_by == s.cashier_id,
         branch(OrderPayment.branch_id), OrderPayment.created_at >= start, OrderPayment.created_at <= end))).one()
-    refunds = (await db.execute(select(func.coalesce(func.sum(func.coalesce(Return.base_refund_amount, Return.refund_amount)), 0), func.count())
+    refunds = (await db.execute(select(func.coalesce(func.sum(func.coalesce(Return.base_refund_amount, Return.refund_amount) - Return.insurance_refund_amount), 0), func.count())
                                 .select_from(Return).join(Order, Order.id == Return.order_id).where(
         Return.tenant_id == t, Return.refund_method == "cash", Return.status == "Approved", Return.processed_by == s.cashier_id,
         branch(Order.branch_id), Return.created_at >= start, Return.created_at <= end))).one()

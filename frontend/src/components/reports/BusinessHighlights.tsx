@@ -15,7 +15,7 @@ type Money = (n: number | string | null | undefined) => string;
 type Receivable = { outstanding: number | string; overdue: number | string } | null;
 
 const compact = (v: number) => (Math.abs(v) >= 1e6 ? `${Math.round(v / 1e5) / 10}M` : Math.abs(v) >= 1e3 ? `${Math.round(v / 100) / 10}k` : String(v));
-const METHOD_NAMES: Record<string, string> = { cash: "Cash", bank: "Bank", bank_transfer: "Bank transfer", card: "Card", momo: "Mobile money", mobile_money: "Mobile money", credit: "On credit", cheque: "Cheque" };
+const METHOD_NAMES: Record<string, string> = { cash: "Cash", bank: "Bank", bank_transfer: "Bank transfer", card: "Card", momo: "Mobile money", mobile_money: "Mobile money", credit: "On credit", cheque: "Cheque", insurance: "Insurance" };
 const methodName = (m: string) => METHOD_NAMES[m.toLowerCase()] ?? m.replace(/_/g, " ").replace(/^\w/, (s) => s.toUpperCase());
 
 function Panel({ title, sub, href, children, className }: { title: string; sub?: string; href?: string; children: ReactNode; className?: string }) {

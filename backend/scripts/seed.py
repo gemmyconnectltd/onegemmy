@@ -7,10 +7,12 @@ Usage:
 
 import asyncio
 from dataclasses import dataclass
+from decimal import Decimal
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+import app.main  # noqa: F401  (registers every ORM model)
 from app.core.config import settings
 from app.core.database import AsyncSessionLocal
 from app.core.logging import get_logger
@@ -20,6 +22,11 @@ from app.modules.inventory.models.category import Category
 from app.modules.inventory.models.product import Product
 from app.modules.inventory.models.supplier import Supplier
 from app.modules.inventory.models.unit import Unit
+from app.modules.pharmacy.models import (
+    InsuranceCoverageRule,
+    InsurancePlan,
+    InsuranceProvider,
+)
 from app.modules.tenants.models import Permission, Role, Tenant, User
 from app.modules.tenants.repository import TenantRepository
 
@@ -38,11 +45,12 @@ RESOURCES = [
     "vendors", "requisitions", "rfq", "purchase_orders", "goods_receipt", "contracts",
     "leads", "accounts", "contacts", "opportunities", "activities", "campaigns", "tickets",
     "bom", "routing", "mrp", "work_orders", "shop_floor", "quality", "costing",
+    "pharmacy",
 ]
 ACTIONS = ["create", "read", "update", "delete", "approve"]
 
 ROLE_RESOURCES: dict[str, list[str]] = {
-    "Inventory Manager":   ["items", "warehouses", "stock", "orders", "pricing", "returns"],
+    "Inventory Manager":   ["items", "warehouses", "stock", "orders", "pricing", "returns", "pharmacy"],
     "Accounting Manager":     ["invoices", "chart_of_accounts", "journal_entries", "accounts_payable",
                             "accounts_receivable", "banking", "fixed_assets", "budgeting", "expenses", "tax"],
     "HR Manager":          ["employees", "organization", "recruitment", "attendance", "leave",
@@ -157,6 +165,45 @@ TENANTS: list[TenantDef] = [
             {"name": "Eggs Tray (30 pcs)",        "sku": "EGG-TRY30",  "category": "Dairy & Eggs",       "brand": "Inyange",   "unit": "Carton",  "price": 4500,  "cost": 3200,  "stock": 3,   "min_stock": 10},  # low stock
         ],
     ),
+
+    # ── Tenant 3: Kigali Care Pharmacy ───────────────────────────────────────
+    # Pharmacy uses the existing Inventory, Procurement, Sales and POS foundation.
+    # The insurance configuration seeded below gives this tenant a realistic
+    # pharmacy workflow without creating artificial sales or claims.
+    TenantDef(
+        name="Kigali Care Pharmacy",
+        slug="kigali-care-pharmacy",
+        plan="professional",
+        admin_email="admin@kigalicarepharmacy.rw",
+        admin_name="Kigali Care Pharmacy Admin",
+        business_users=[
+            ("inventory.manager@kigalicarepharmacy.rw", "Pharmacy Inventory Manager", "Inventory Manager"),
+            ("purchasing.manager@kigalicarepharmacy.rw", "Pharmacy Purchasing Manager", "Purchases Manager"),
+            ("sales.manager@kigalicarepharmacy.rw", "Pharmacy Sales Manager", "Sales Manager"),
+        ],
+        categories=["Prescription Medicines", "Over-the-Counter Medicines", "Medical Supplies", "Baby Care", "Personal Care"],
+        brands=["GSK", "Sanofi", "Pfizer", "Johnson & Johnson", "Bayer", "Roche"],
+        units=[("Piece", "pcs"), ("Box", "box"), ("Bottle", "btl"), ("Pack", "pack"), ("Tube", "tube")],
+        suppliers=[
+            ("MedSupply Rwanda", "orders@medsupply.rw", "+250788300001"),
+            ("Kigali Medical Distributors", "supply@kigalimedical.rw", "+250788300002"),
+            ("East Africa Pharma Imports", "orders@eapharma.rw", "+250788300003"),
+        ],
+        products=[
+            {"name": "Paracetamol 500mg Tablets", "sku": "PHR-PAR500", "category": "Over-the-Counter Medicines", "brand": "GSK", "unit": "Box", "price": 2500, "cost": 1500, "stock": 120, "min_stock": 30},
+            {"name": "Amoxicillin 500mg Capsules", "sku": "PHR-AMX500", "category": "Prescription Medicines", "brand": "Pfizer", "unit": "Box", "price": 6500, "cost": 4200, "stock": 80, "min_stock": 20},
+            {"name": "Metformin 500mg Tablets", "sku": "PHR-MET500", "category": "Prescription Medicines", "brand": "Sanofi", "unit": "Box", "price": 4800, "cost": 3000, "stock": 65, "min_stock": 15},
+            {"name": "ORS Sachets", "sku": "PHR-ORS001", "category": "Over-the-Counter Medicines", "brand": "Roche", "unit": "Pack", "price": 1800, "cost": 900, "stock": 95, "min_stock": 25},
+            {"name": "Cough Syrup 100ml", "sku": "PHR-COUGH100", "category": "Over-the-Counter Medicines", "brand": "Johnson & Johnson", "unit": "Bottle", "price": 4200, "cost": 2600, "stock": 42, "min_stock": 10},
+            {"name": "Insulin Glargine 100U/ml", "sku": "PHR-INS100", "category": "Prescription Medicines", "brand": "Sanofi", "unit": "Box", "price": 38000, "cost": 27000, "stock": 12, "min_stock": 5},
+            {"name": "Salbutamol 100mcg Inhaler", "sku": "PHR-SAL100", "category": "Prescription Medicines", "brand": "GSK", "unit": "Piece", "price": 8500, "cost": 5200, "stock": 24, "min_stock": 8},
+            {"name": "Antiseptic Solution 500ml", "sku": "PHR-ANT500", "category": "Personal Care", "brand": "Bayer", "unit": "Bottle", "price": 3500, "cost": 2100, "stock": 36, "min_stock": 10},
+            {"name": "Sterile Examination Gloves", "sku": "PHR-GLV100", "category": "Medical Supplies", "brand": "Johnson & Johnson", "unit": "Box", "price": 7500, "cost": 4800, "stock": 28, "min_stock": 8},
+            {"name": "Baby Diapers Medium", "sku": "PHR-DIA-M", "category": "Baby Care", "brand": "Johnson & Johnson", "unit": "Pack", "price": 9200, "cost": 6500, "stock": 18, "min_stock": 6},
+            {"name": "Vitamin C 1000mg", "sku": "PHR-VITC1000", "category": "Over-the-Counter Medicines", "brand": "Bayer", "unit": "Box", "price": 6000, "cost": 3800, "stock": 5, "min_stock": 12},  # low stock
+            {"name": "Digital Thermometer", "sku": "PHR-THERMO01", "category": "Medical Supplies", "brand": "Roche", "unit": "Piece", "price": 12000, "cost": 7500, "stock": 3, "min_stock": 8},  # low stock
+        ],
+    ),
 ]
 
 
@@ -227,6 +274,7 @@ async def seed_tenant(session: AsyncSession, td: TenantDef, all_permissions: lis
             full_name=full_name, role="member",
             role_id=business_roles[role_name].id,
             is_active=True, is_superuser=False,
+            disabled_modules=["pharmacy"],
         ))
     await session.flush()
 
@@ -284,6 +332,127 @@ async def seed_superadmin(session: AsyncSession) -> None:
     log.info("seed.platform_superadmins_complete", extra={"_extra_fields": {"count": len(admins)}})
 
 
+async def seed_pharmacy_insurance(session: AsyncSession) -> None:
+    """Seed an idempotent insurance catalogue for the pharmacy demo tenant.
+
+    These are configuration records only. Claims stay empty until a real sale is
+    linked to a patient coverage; the insurance module does not create POS data.
+    """
+    tenant = await TenantRepository(session).get_by_slug("kigali-care-pharmacy")
+    if tenant is None:
+        return
+    if "pharmacy" not in (tenant.module_activation or {}):  # an opt-in module: this demo business uses it
+        tenant.module_activation = {**(tenant.module_activation or {}), "pharmacy": True}
+
+    provider_specs = [
+        ("RCH", "Rwanda Community Health", "Member Services", "+250788900100", "claims@rch.example"),
+        ("MMI", "MMI Health Insurance", "Provider Relations", "+250788900110", "claims@mmi.example"),
+        ("RADIANT", "Radiant Health Assurance", "Corporate Desk", "+250788900120", "claims@radiant.example"),
+    ]
+    providers: dict[str, InsuranceProvider] = {}
+    for code, name, contact_name, phone, email in provider_specs:
+        provider = (await session.execute(
+            select(InsuranceProvider).where(
+                InsuranceProvider.tenant_id == tenant.id,
+                InsuranceProvider.code == code,
+            )
+        )).scalar_one_or_none()
+        if provider is None:
+            provider = InsuranceProvider(
+                tenant_id=tenant.id,
+                name=name,
+                code=code,
+                contact_name=contact_name,
+                phone=phone,
+                email=email,
+                notes="Demo payer for the pharmacy insurance workflow.",
+            )
+            session.add(provider)
+            await session.flush()
+        providers[code] = provider
+
+    plan_specs = [
+        ("RCH-OUTPATIENT", "RCH", "Standard outpatient", Decimal(80), None,
+         "Default cover: insurer pays 80%; patient pays the remaining 20%."),
+        ("MMI-FAMILY", "MMI", "Family outpatient", Decimal(70), Decimal(150000),
+         "Family plan with a 150,000 RWF insurer cap per covered record."),
+        ("RADIANT-CORPORATE", "RADIANT", "Corporate health plan", Decimal(90), Decimal(300000),
+         "Corporate plan with 90% default cover and a 300,000 RWF cap."),
+    ]
+    plans: dict[str, InsurancePlan] = {}
+    for code, provider_code, name, insurer_percent, maximum_amount, notes in plan_specs:
+        plan = (await session.execute(
+            select(InsurancePlan).where(
+                InsurancePlan.tenant_id == tenant.id,
+                InsurancePlan.code == code,
+            )
+        )).scalar_one_or_none()
+        if plan is None:
+            plan = InsurancePlan(
+                tenant_id=tenant.id,
+                provider_id=providers[provider_code].id,
+                name=name,
+                code=code,
+                default_insurer_percent=insurer_percent,
+                maximum_insurer_amount=maximum_amount,
+                notes=notes,
+            )
+            session.add(plan)
+            await session.flush()
+        plans[code] = plan
+
+    categories = {
+        name: category_id for name, category_id in (await session.execute(
+            select(Category.name, Category.id).where(Category.tenant_id == tenant.id)
+        )).all()
+    }
+    products = {
+        sku: product_id for sku, product_id in (await session.execute(
+            select(Product.sku, Product.id).where(Product.tenant_id == tenant.id)
+        )).all() if sku
+    }
+    rule_specs = [
+        ("RCH-OUTPATIENT", None, "Over-the-Counter Medicines", Decimal(50), None,
+         "OTC medicines are covered at 50% under this plan."),
+        ("MMI-FAMILY", None, "Prescription Medicines", Decimal(70), None,
+         "Prescription medicines follow the family plan default cover."),
+        ("RADIANT-CORPORATE", None, "Medical Supplies", Decimal(60), None,
+         "Medical supplies are covered at 60% under this plan."),
+        ("RADIANT-CORPORATE", "PHR-GLV100", None, Decimal(90), Decimal(20000),
+         "Sterile examination gloves receive a product-specific override."),
+    ]
+    for plan_code, product_sku, category_name, insurer_percent, maximum_amount, notes in rule_specs:
+        product_id = products.get(product_sku) if product_sku else None
+        category_id = categories.get(category_name) if category_name else None
+        if (product_sku and product_id is None) or (category_name and category_id is None):
+            continue
+        rule = (await session.execute(
+            select(InsuranceCoverageRule).where(
+                InsuranceCoverageRule.tenant_id == tenant.id,
+                InsuranceCoverageRule.plan_id == plans[plan_code].id,
+                InsuranceCoverageRule.product_id == product_id,
+                InsuranceCoverageRule.category_id == category_id,
+            )
+        )).scalar_one_or_none()
+        if rule is None:
+            session.add(InsuranceCoverageRule(
+                tenant_id=tenant.id,
+                plan_id=plans[plan_code].id,
+                product_id=product_id,
+                category_id=category_id,
+                insurer_percent=insurer_percent,
+                maximum_insurer_amount=maximum_amount,
+                notes=notes,
+                is_active=True,
+            ))
+
+    await session.commit()
+    log.info(
+        "seed.pharmacy_insurance_complete",
+        extra={"_extra_fields": {"tenant": tenant.slug, "providers": len(providers), "plans": len(plans)}},
+    )
+
+
 async def main() -> None:
     async with AsyncSessionLocal() as session:
         await seed_permissions(session)
@@ -293,6 +462,9 @@ async def main() -> None:
             # Re-fetch permissions in this session
             perms = (await session.execute(select(Permission))).scalars().all()
             await seed_tenant(session, td, list(perms))
+
+    async with AsyncSessionLocal() as session:
+        await seed_pharmacy_insurance(session)
 
     async with AsyncSessionLocal() as session:
         await seed_superadmin(session)

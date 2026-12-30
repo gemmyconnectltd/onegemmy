@@ -41,7 +41,7 @@ _PERMISSION_RESOURCES = [
     "vendors", "requisitions", "rfq", "purchase_orders", "goods_receipt", "contracts",
     "leads", "accounts", "contacts", "opportunities", "activities", "campaigns", "tickets",
     "bom", "routing", "mrp", "work_orders", "shop_floor", "quality", "costing",
-    "services", "appointments", "queue", "service_commissions",
+    "services", "appointments", "queue", "service_commissions", "pharmacy",
     # Discounts & promotions: create/update = manage rules, campaigns and coupons; approve = decide discount requests; read = see them and the reports.
     "discounts",
     # Customer credit control: credit:approve = approve credit sales over the daily limit and set that limit.

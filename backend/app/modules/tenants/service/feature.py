@@ -66,6 +66,17 @@ def plan_modules(modules: list[str] | None, priced_at: datetime | None) -> set[s
     return out
 
 
+# Modules for one trade only: off until the business (or Pesaa, for it) switches them on. Every other module starts switched on.
+OPT_IN_MODULES = frozenset({"pharmacy"})
+
+
+def switched_off(key: str, activation: dict, overrides: dict) -> bool:
+    """The business's own switch: turned off, or an opt-in module nobody has turned on yet."""
+    if key in OPT_IN_MODULES and key not in activation:
+        return overrides.get(key) is not True
+    return activation.get(key) is False
+
+
 ENABLED, AVAILABLE, NOT_INCLUDED, RESTRICTED = "enabled", "available", "not_included", "restricted"
 
 
@@ -151,7 +162,7 @@ async def _resolve_modules(db: AsyncSession, tenant_id: uuid.UUID) -> dict[str, 
             states[f.key] = NOT_INCLUDED
         elif platform_off:
             states[f.key] = RESTRICTED
-        elif activation.get(f.key) is False:
+        elif switched_off(f.key, activation, overrides):
             states[f.key] = AVAILABLE
         else:
             states[f.key] = ENABLED
@@ -234,7 +245,9 @@ async def set_module_activation(db: AsyncSession, tenant_id: uuid.UUID, key: str
         if blocking:
             raise ConflictError(f"Turn off {', '.join(blocking)} first: it relies on {label}.")
     current = dict(getattr(tenant, "module_activation", None) or {})
-    if enabled:
+    if enabled and key in OPT_IN_MODULES:
+        current[key] = True
+    elif enabled:
         current.pop(key, None)
     else:
         current[key] = False
@@ -266,7 +279,7 @@ async def get_tenant_feature_state(db: AsyncSession, tenant_id: uuid.UUID) -> li
             status=states[f.key],
             included=states[f.key] != NOT_INCLUDED,
             restricted=overrides.get(f.key) is False,
-            business_off=activation.get(f.key) is False,
+            business_off=switched_off(f.key, activation, overrides),
         )
         for f in flags
     ]

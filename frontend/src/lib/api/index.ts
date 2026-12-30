@@ -22,6 +22,15 @@ export { authApi } from "./auth";
 export type { ApiProduct, ApiVariant, ApiVariantListItem, ApiCategory, ApiCategoryTemplate, ApiCategoryTemplateGroup, ApiCategoryTemplates, ApiCategoryImportResult, ApiBrand, ApiUnit, ApiUnitSuggestion, ApiUnitSuggestions, ApiUnitImportResult, ApiSupplier, InventoryValuationReport, ProductGallery, PictureImportResult, ApiBranchSetting, ApiProductBranches, BranchSettingInput, ApiBranchPriceRow, ApiBranchPriceList, BranchPriceShow, BranchPricingStatus, ApiVariantBranches, ApiVariantBranchCell, VariantBranchInput, BulkPriceAction, BulkPriceInput, BulkPriceResult, ApiPriceHistoryItem, ProductMoreFilters } from "./inventory";
 export { inventoryApi } from "./inventory";
 
+// Pharmacy insurance
+export type {
+  ApiInsuranceProvider, ApiInsurancePlan, ApiInsuranceRule,
+  ApiInsuranceClaimItem, ApiInsuranceClaim, ApiInsuranceOverview,
+  ApiInsuranceCoverage, InsurancePreview, InsurancePreviewInput, InsuranceCoverageInput,
+  InsuranceProviderInput, InsurancePlanInput, InsuranceRuleInput, InsuranceClaimStatus, InsuranceClaimAction, InsuranceClaimFilters, InsuranceClaimDecision, InsuranceClaimPayment,
+} from "./pharmacy";
+export { pharmacyApi } from "./pharmacy";
+
 // Sales
 export type { ApiCustomer, ApiDeal, ApiOrderItem, ApiOrder, ApiSalesSummary, ApiOrderPayment, ApiReturnItem, ApiReturn, ApiTarget, ApiQuotation, QuotationInput, QuotationItem, QuotationStatus, QuotationActivity, TeamMember, SalespersonReport, SalespersonRow, SalespersonOrder, SalespersonTarget, SalespersonFilters } from "./sales";
 export { salesApi } from "./sales";

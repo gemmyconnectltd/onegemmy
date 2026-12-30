@@ -47,6 +47,7 @@ async def dependencies(db: AsyncSession, tenant_id: uuid.UUID, customer_id: uuid
     from app.modules.accounting.models.debt import ManualDebt
     from app.modules.crm.models.activity import Activity
     from app.modules.discounts.models import AppliedDiscount, Coupon, CouponRedemption
+    from app.modules.pharmacy.models import InsurancePatientCoverage
     from app.modules.repairs.models.job import RepairJob
     from app.modules.sales.models.deal import Deal
     from app.modules.sales.models.order import Order
@@ -60,6 +61,7 @@ async def dependencies(db: AsyncSession, tenant_id: uuid.UUID, customer_id: uuid
         "sales": Order, "payments": OrderPayment, "quotations": Quotation, "returns": Return, "debts": ManualDebt,
         "deals": Deal, "crm_activities": Activity, "repair_jobs": RepairJob, "appointments": Appointment,
         "queue_entries": QueueEntry, "coupons": Coupon, "coupon_redemptions": CouponRedemption, "discounts_applied": AppliedDiscount,
+        "insurance_memberships": InsurancePatientCoverage,
     }
     counts: dict[str, int] = {}
     for label, model in kinds.items():

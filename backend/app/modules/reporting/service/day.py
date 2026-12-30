@@ -76,7 +76,7 @@ async def day_report(db: AsyncSession, user: User, day: date | None, branch_id: 
     method = func.coalesce(OrderPayment.payment_method, "other")  # one expression object, so SELECT and GROUP BY bind the same parameter
     deposits = (await db.execute(
         select(method, func.coalesce(func.sum(amount), 0), func.count())
-        .where(OrderPayment.tenant_id == tenant_id, OrderPayment.status == "Completed", OrderPayment.paid_at >= begin, OrderPayment.paid_at < finish, *scope(OrderPayment.branch_id))
+        .where(OrderPayment.tenant_id == tenant_id, OrderPayment.status == "Completed", method != "insurance", OrderPayment.paid_at >= begin, OrderPayment.paid_at < finish, *scope(OrderPayment.branch_id))
         .group_by(method)
     )).all()
 

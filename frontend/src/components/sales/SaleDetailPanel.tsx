@@ -24,7 +24,7 @@ export function SaleStateBadge({ order }: { order: ApiOrder }) {
   return <span className={`pesaa-badge pesaa-badge-${s.tone}`}>{s.label}</span>;
 }
 
-const METHOD: Record<string, string> = { cash: "Cash", mobile: "Mobile money", momo: "Mobile money", mobile_money: "Mobile money", card: "Card", bank: "Bank transfer", credit: "On credit", split: "Split" };
+const METHOD: Record<string, string> = { cash: "Cash", mobile: "Mobile money", momo: "Mobile money", mobile_money: "Mobile money", card: "Card", bank: "Bank transfer", credit: "On credit", split: "Split", insurance: "Insurance" };
 /** How a sale was paid, in words ("On credit" when nothing was paid yet on a completed sale). */
 export function paidWith(o: ApiOrder): string {
   const methods = new Set((o.payments ?? []).filter((p) => p.status !== "Reversed").map((p) => (p.payment_method ?? "").toLowerCase()).filter(Boolean));
@@ -71,7 +71,8 @@ export function SaleDetailPanel({ order, branchName, fmt, onClose, onRecordPayme
         <dl className="space-y-1.5 border-t border-border pt-3">
           <div className="flex justify-between gap-3 font-semibold"><dt>Total</dt><dd className="tabular-nums">{fmt(Number(o.total))}</dd></div>
           {Number(o.tax) > 0 && <div className="flex justify-between gap-3 text-xs text-muted"><dt>VAT included</dt><dd className="tabular-nums">{fmt(Number(o.tax))}</dd></div>}
-          {o.status === "Completed" && <div className="flex justify-between gap-3 text-muted"><dt>Paid</dt><dd className="tabular-nums">{fmt(Number(o.amount_paid))}</dd></div>}
+          {Number(o.insurance_amount) > 0 && <div className="flex justify-between gap-3 text-muted"><dt>Insurer&apos;s share</dt><dd className="tabular-nums">{fmt(Number(o.insurance_amount))}</dd></div>}
+          {o.status === "Completed" && <div className="flex justify-between gap-3 text-muted"><dt>{Number(o.insurance_amount) > 0 ? "Paid by the customer" : "Paid"}</dt><dd className="tabular-nums">{fmt(Number(o.amount_paid) - Number(o.insurance_amount ?? 0))}</dd></div>}
           {owed > 0 && <div className="flex justify-between gap-3 font-semibold text-destructive"><dt>Balance due</dt><dd className="tabular-nums">{fmt(owed)}</dd></div>}
         </dl>
         <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1.5 border-t border-border pt-3 text-xs">

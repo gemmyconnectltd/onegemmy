@@ -8,8 +8,8 @@ import type { CartItem } from "./types";
 import { paymentLabel } from "./ReceiptDocument";
 
 /** One last look before a split, a debt or a past-dated sale is recorded. Nothing is saved until Confirm. */
-export function ConfirmSaleDialog({ checkout, cart, total, customerName, saleAt, currencySymbol, fmt, saving, onCancel, onConfirm, reasonRequired = false, reason = "", onReason }: {
-  checkout: Checkout; cart: CartItem[]; total: number; customerName: string; saleAt: string | null; currencySymbol: string; fmt: (v: number) => string;
+export function ConfirmSaleDialog({ checkout, cart, total, insurer = 0, customerName, saleAt, currencySymbol, fmt, saving, onCancel, onConfirm, reasonRequired = false, reason = "", onReason }: {
+  checkout: Checkout; cart: CartItem[]; total: number; /** The insurer's part of an insured sale. */ insurer?: number; customerName: string; saleAt: string | null; currencySymbol: string; fmt: (v: number) => string;
   saving: boolean; onCancel: () => void; onConfirm: () => void;
   /** A sale for an earlier date, where the business requires a reason (kept in the audit log). */
   reasonRequired?: boolean; reason?: string; onReason?: (v: string) => void;
@@ -32,6 +32,8 @@ export function ConfirmSaleDialog({ checkout, cart, total, customerName, saleAt,
         </ul>
         <dl className="space-y-1.5 rounded-lg bg-surface p-3">
           <div className="flex justify-between font-bold"><dt>Total</dt><dd className="font-mono tabular-nums">{money(total)}</dd></div>
+          {insurer > 0 && <div className="flex justify-between text-[13px]"><dt className="text-muted">Insurer pays (claimed later)</dt><dd className="font-mono tabular-nums">{money(insurer)}</dd></div>}
+          {insurer > 0 && <div className="flex justify-between text-[13px] font-semibold"><dt>Customer pays</dt><dd className="font-mono tabular-nums">{money(total - insurer)}</dd></div>}
           {checkout.payments.map((p, i) => <div key={i} className="flex justify-between text-[13px]"><dt className="text-muted">{paymentLabel(p.method)}{p.reference ? ` · ${p.reference}` : ""}</dt><dd className="font-mono tabular-nums">{money(p.amount)}</dd></div>)}
           {checkout.change > 0 && <div className="flex justify-between text-[13px]"><dt className="text-muted">Change given</dt><dd className="font-mono tabular-nums">{money(checkout.change)}</dd></div>}
           {checkout.outstanding > 0 && <div className="flex justify-between border-t border-border pt-1.5 font-bold text-amber-700 dark:text-amber-300"><dt>Customer will owe</dt><dd className="font-mono tabular-nums">{money(checkout.outstanding)}</dd></div>}

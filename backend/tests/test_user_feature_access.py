@@ -38,6 +38,34 @@ def test_access_view_marks_the_module_off_even_when_the_role_allows_it():
     assert not rows["sales"]["blocked"] and rows["sales"]["effective_view"]
 
 
+def test_pharmacy_is_an_independent_employee_switch():
+    rows = {
+        m["key"]: m
+        for m in module_access(
+            {"pharmacy:read", "pharmacy:update"},
+            False,
+            {"pharmacy": "enabled"},
+            {"pharmacy": "Pharmacy"},
+            {"pharmacy"},
+        )
+    }
+    assert rows["pharmacy"]["name"] == "Pharmacy"
+    assert rows["pharmacy"]["blocked"]
+    assert not rows["pharmacy"]["effective_view"]
+
+    restored = {
+        m["key"]: m
+        for m in module_access(
+            {"pharmacy:read", "pharmacy:update"},
+            False,
+            {"pharmacy": "enabled"},
+            {"pharmacy": "Pharmacy"},
+            set(),
+        )
+    }
+    assert restored["pharmacy"]["effective_view"]
+
+
 async def test_member_cannot_manage_employee_or_business_features_without_a_grant():
     from app.core.deps import require_permission
 

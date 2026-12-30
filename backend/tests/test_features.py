@@ -19,7 +19,7 @@ def legacy_billing_dependencies(monkeypatch):
 
 
 FLAG_KEYS = ["inventory", "sales", "accounting", "hr", "procurement", "crm", "manufacturing",
-    "services", "appointments", "queue", "pos", "discounts", "reports",
+    "services", "appointments", "queue", "pos", "discounts", "reports", "pharmacy",
 ]
 
 
@@ -69,7 +69,21 @@ async def test_effective_features_defaults_when_no_overrides(monkeypatch):
     tenant = _FakeTenant()
     monkeypatch.setattr(service.feature.TenantRepository, "get", _FakeRepo(tenant).get)
     result = await service.get_effective_features(_FakeDB(tenant), tenant.id)
-    assert result == {k: True for k in FLAG_KEYS}  # the Discounts page is reachable so a business can switch it on
+    # The Discounts page is reachable so a business can switch it on; Pharmacy is for one trade and waits to be switched on.
+    assert result == {k: k != "pharmacy" for k in FLAG_KEYS}
+
+
+@pytest.mark.asyncio
+async def test_pharmacy_starts_off_and_is_switched_on_by_the_business_or_by_pesaa(monkeypatch):
+    for tenant in (_FakeTenant(features={"pharmacy": True}), _FakeTenant()):
+        if not tenant.features:
+            tenant.module_activation = {"pharmacy": True}
+        monkeypatch.setattr(service.feature.TenantRepository, "get", _FakeRepo(tenant).get)
+        assert (await service.get_effective_features(_FakeDB(tenant), tenant.id))["pharmacy"] is True
+    tenant = _FakeTenant(features={"pharmacy": False})
+    tenant.module_activation = {"pharmacy": True}
+    monkeypatch.setattr(service.feature.TenantRepository, "get", _FakeRepo(tenant).get)
+    assert (await service.get_effective_features(_FakeDB(tenant), tenant.id))["pharmacy"] is False
 
 
 @pytest.mark.asyncio
@@ -107,7 +121,7 @@ async def test_set_tenant_features_empty_clears_all_overrides(monkeypatch):
     db = _FakeDB(tenant)
     states = await service.set_tenant_features(db, tenant.id, FeatureOverrideUpdate(features={}))
     assert repo.saved.features == {}
-    assert all(s.enabled is s.default_enabled for s in states)
+    assert all(s.enabled is (s.default_enabled and s.key != "pharmacy") for s in states)
     assert all(s.overridden is False for s in states)
 
 
@@ -121,7 +135,7 @@ async def test_reset_tenant_features_clears_overrides(monkeypatch):
     states = await service.reset_tenant_features(db, tenant.id)
     assert repo.saved.features == {}
     assert all(s.overridden is False for s in states)
-    assert all(s.enabled is s.default_enabled for s in states)
+    assert all(s.enabled is (s.default_enabled and s.key != "pharmacy") for s in states)
 
 
 @pytest.mark.asyncio

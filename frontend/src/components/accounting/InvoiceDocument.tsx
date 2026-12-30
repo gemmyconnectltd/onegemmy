@@ -62,7 +62,7 @@ export function PaymentStatusBadge({ paymentStatus, isOverdue }: { paymentStatus
 // Empty fields leave no line.
 
 const TREATMENT: Record<string, string> = { standard: "Standard", zero_rated: "Zero-rated", exempt: "Exempt", out_of_scope: "Out of scope" };
-const METHOD: Record<string, string> = { cash: "Cash", mobile: "Mobile money", momo: "Mobile money", mobile_money: "Mobile money", card: "Card", bank: "Bank transfer", bank_transfer: "Bank transfer", credit: "On credit", split: "Split" };
+const METHOD: Record<string, string> = { cash: "Cash", mobile: "Mobile money", momo: "Mobile money", mobile_money: "Mobile money", card: "Card", bank: "Bank transfer", bank_transfer: "Bank transfer", credit: "On credit", split: "Split", insurance: "Insurance" };
 const method = (v?: string | null) => (v ? METHOD[v.toLowerCase()] ?? v : "");
 const day = (v?: string | null) => (v ? fmtDate(v) : "");  // a timestamp reads in the business's time zone; a plain date as written
 const initials = (name?: string | null) => (name ?? "").split(/\W+/).filter(Boolean).slice(0, 2).map((w) => w[0]).join("").toUpperCase() || "•";
@@ -302,7 +302,7 @@ export function InvoiceDocument({ order, tenant, onReversePayment }: {
                   return (
                     <div key={p.id} className={`flex items-start justify-between gap-3 py-1 ${reversed ? "print:hidden" : ""}`}>
                       <span className={reversed ? "text-muted/70 line-through" : "text-muted"}>{label}{reversed ? ` — reversed${p.reversal_reason ? `: ${p.reversal_reason}` : ""}` : ""}</span>
-                      <span className="flex shrink-0 items-center gap-2 tabular-nums">{!reversed && p.status === "Completed" && onReversePayment && <button type="button" onClick={() => onReversePayment(p.id)} className="font-semibold text-destructive hover:underline print:hidden">Reverse</button>}{m(p.amount)}</span>
+                      <span className="flex shrink-0 items-center gap-2 tabular-nums">{!reversed && p.status === "Completed" && p.payment_method !== "insurance" && onReversePayment && <button type="button" onClick={() => onReversePayment(p.id)} className="font-semibold text-destructive hover:underline print:hidden">Reverse</button>}{m(p.amount)}</span>
                     </div>
                   );
                 })}

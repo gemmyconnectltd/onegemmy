@@ -53,7 +53,11 @@ async def record_payment(
     order_id: uuid.UUID,
     data: OrderPaymentCreate,
     commit: bool = True,
+    from_claim: bool = False,
 ) -> OrderRead:
+    if not from_claim and (data.payment_method or "").strip().lower() == "insurance":
+        raise ValidationError("The insurer's share comes from the sale's insurance claim. Choose how the customer paid.",
+                              field_errors={"payment_method": ["Choose cash, mobile money, card or bank"]})
     from app.modules.accounting.repository.reporting import ReportingRepository
     await ReportingRepository(db).lock_tenant(tenant_id)
     order_repo = OrderRepository(db)
@@ -173,6 +177,8 @@ async def reverse_payment(
     user_name: str | None,
     payment_id: uuid.UUID,
     data: OrderPaymentReverse,
+    commit: bool = True,
+    from_claim: bool = False,
 ) -> OrderRead:
     payment_repo = OrderPaymentRepository(db)
     payment = await payment_repo.get_by_id_for_tenant(tenant_id, payment_id)
@@ -180,6 +186,8 @@ async def reverse_payment(
         raise NotFoundError("Payment not found")
     if payment.status != _REVERSIBLE_ONLY:
         raise ValidationError("This payment has already been reversed")
+    if not from_claim and payment.payment_method == "insurance":
+        raise ValidationError("This is the insurer's share of the sale. Reject or cancel its claim in Pharmacy › Insurance claims instead.")
 
     from app.modules.accounting.repository.reporting import ReportingRepository
     await ReportingRepository(db).lock_tenant(tenant_id)
@@ -219,6 +227,6 @@ async def reverse_payment(
         summary=f"Reversed payment {payment.reference} ({payment.amount}) on order {order.order_number}",
         changes={"order_id": str(order.id), "amount": float(payment.amount), "reason": data.reason},
     )
-    await db.commit()
+    await (db.commit() if commit else db.flush())
     obj = await order_repo.get_by_id_for_tenant(tenant_id, order.id)
     return _to_order_read(obj)
