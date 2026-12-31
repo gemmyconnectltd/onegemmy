@@ -23,6 +23,7 @@ from app.modules.inventory.models.category import Category
 from app.modules.inventory.models.product import Product
 from app.modules.inventory.models.supplier import Supplier
 from app.modules.inventory.models.unit import Unit
+from app.modules.tenants.industry_rules import apply_changes, plan_changes
 from app.modules.tenants.models import Permission, Role, Tenant, User
 from app.modules.tenants.repository import TenantRepository
 
@@ -62,6 +63,9 @@ ROLE_RESOURCES: dict[str, list[str]] = {
 class TenantDef:
     name: str
     slug: str
+    # Decides its modules, as set in Super Admin › Modules by industry (values: tenants/onboarding.py).
+    industry: str
+    business_kind: str
     plan: str
     admin_email: str
     admin_name: str
@@ -78,6 +82,8 @@ TENANTS: list[TenantDef] = [
     TenantDef(
         name="OneGemmy Electronics",
         slug="onegemmy",
+        industry="Technology",
+        business_kind="technology-electronics",
         plan="enterprise",
         admin_email="admin@onegemmy.com",
         admin_name="OneGemmy Admin",
@@ -125,6 +131,8 @@ TENANTS: list[TenantDef] = [
     TenantDef(
         name="FreshMart Grocery",
         slug="freshmart",
+        industry="Retail",
+        business_kind="retail-supermarket",
         plan="professional",
         admin_email="admin@freshmart.rw",
         admin_name="FreshMart Admin",
@@ -168,6 +176,8 @@ TENANTS: list[TenantDef] = [
     TenantDef(
         name="Kigali Care Pharmacy",
         slug="kigali-care-pharmacy",
+        industry="Pharmacy",
+        business_kind="pharmacy-retail",
         plan="professional",
         admin_email="admin@kigalicarepharmacy.rw",
         admin_name="Kigali Care Pharmacy Admin",
@@ -233,6 +243,7 @@ async def seed_tenant(session: AsyncSession, td: TenantDef, all_permissions: lis
 
     tenant = Tenant(
         name=td.name, slug=td.slug, is_active=True,
+        industry=td.industry, business_kind=td.business_kind,
         subscription_plan=td.plan, subscription_status="active",
     )
     session.add(tenant)
@@ -246,6 +257,8 @@ async def seed_tenant(session: AsyncSession, td: TenantDef, all_permissions: lis
     business_roles: dict[str, Role] = {}
     for role_name, resources in ROLE_RESOURCES.items():
         role_perms = [p for p in all_permissions if p.resource in resources]
+        if role_name == "Sales Manager" and td.industry == "Pharmacy":  # adds patients' cards at the till and sends claims
+            role_perms += [p for p in all_permissions if p.name in ("insurance:create", "insurance:read", "insurance:update")]
         role = Role(name=role_name, tenant_id=tenant.id,
                     description=f"Manages {', '.join(resources[:2])} and related resources",
                     permissions=role_perms)
@@ -300,6 +313,21 @@ async def seed_tenant(session: AsyncSession, td: TenantDef, all_permissions: lis
         "products": len(td.products),
         "users": len(td.business_users) + 1,
     }})
+
+
+async def seed_industry_modules(session: AsyncSession, td: TenantDef) -> None:
+    """Give a demo business its industry and switch its modules to match Super Admin › Modules by industry. Idempotent: an
+    industry already chosen, a module switched by hand and a module holding data are kept."""
+    tenant = await TenantRepository(session).get_by_slug(td.slug)
+    if tenant is None:
+        return
+    if not tenant.industry:
+        tenant.industry, tenant.business_kind = td.industry, td.business_kind
+        await session.flush()
+    changes, _ = await plan_changes(session, tenant_id=tenant.id)
+    await apply_changes(session, changes, actor_id=None, actor_name="Demo seed")
+    await session.commit()
+    log.info(f"seed.industry_modules_complete: {td.slug}", extra={"_extra_fields": {"industry": tenant.industry, "changed": bool(changes)}})
 
 
 async def seed_superadmin(session: AsyncSession) -> None:
@@ -457,6 +485,8 @@ async def main() -> None:
             # Re-fetch permissions in this session
             perms = (await session.execute(select(Permission))).scalars().all()
             await seed_tenant(session, td, list(perms))
+        async with AsyncSessionLocal() as session:
+            await seed_industry_modules(session, td)
 
     async with AsyncSessionLocal() as session:
         await seed_pharmacy_insurance(session)

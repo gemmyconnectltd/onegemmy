@@ -13,7 +13,7 @@ import { POSHeader } from "@/components/pos/POSHeader";
 import { SaleInsurance } from "@/components/pos/SaleInsurance";
 import { useInsuranceOn } from "@/lib/insurance";
 import { PaymentPanel, type Checkout } from "@/components/pos/PaymentPanel";
-import { useInsurancePreview } from "@/lib/api/insurance";
+import { useCustomerCards, useInsurancePreview } from "@/lib/api/insurance";
 import { ConfirmSaleDialog } from "@/components/pos/ConfirmSaleDialog";
 import { ProductCard } from "@/components/pos/ProductCard";
 import { Receipt } from "@/components/pos/Receipt";
@@ -696,6 +696,7 @@ export default function POSPage() {
 
   // ── insurance: the insurer's part is claimed from it later; the customer pays the rest now ─────────────
   const withCard = insuranceOn && !!insuranceCardId && !!customerId && cart.length > 0;
+  const insurerName = useCustomerCards(customerId, insuranceOn).data?.find((c) => c.id === insuranceCardId)?.provider_name ?? "Insurer";
   const insurancePreview = useInsurancePreview(withCard ? {
     card_id: insuranceCardId, customer_id: customerId, ...(saleAt ? { sold_at: fromBusinessInput(saleAt) } : {}),
     items: cart.map((i, index) => ({ product_id: i.product_id ?? null, variant_id: i.variant_id ?? null, product_name: i.name,
@@ -964,7 +965,8 @@ export default function POSPage() {
               notes={notes}
               currencySymbol={currencySymbol}
               fmt={fmt}
-              onCustomerChange={chooseCustomer} onInsuranceCard={chooseCard}
+              onCustomerChange={chooseCustomer} onInsuranceCard={chooseCard} saleTotal={total}
+              insurance={insurance ? { name: insurerName, lines: insurance.lines } : undefined}
               saleAt={saleAt}
               onSaleAtChange={setSaleAt}
               team={canPickSeller ? team.data ?? [] : []}
@@ -994,8 +996,8 @@ export default function POSPage() {
                 onRemoveManual={() => { setManualValue(""); setCart(items => items.map(item => ({ ...item, discount: 0 }))); setApprovalId(undefined); setCashGiven(""); }}
                 money={amount => `${currencySymbol} ${fmt(amount)}`} approvalId={approvalId} onApprovalId={setApprovalId} requesting={requestDiscountApproval.isPending}
                 onRequestApproval={() => requestDiscountApproval.mutate({ ...pricingInput, reason: discountReason }, { onSuccess: result => setSaleError(`Approval requested. When the manager approves it, enter this approval code: ${result.data.id}`), onError: error => setSaleError(error.message) })} />}
-              {insuranceOn && customerId && cart.length > 0 && <SaleInsurance key={customerId} customerId={customerId} customerName={customerName} value={insuranceCardId} onChange={chooseCard} preview={insurance}
-                checking={insurancePreview.isFetching} error={insurancePreview.isError ? insurancePreview.error : undefined} onRetry={() => void insurancePreview.refetch()} money={amount => `${currencySymbol} ${fmt(amount)}`} disabled={saving} />}
+              {insuranceOn && <SaleInsurance key={customerId ?? "walk-in"} customerId={customerId} customerName={customerName} value={insuranceCardId} onChange={chooseCard} preview={insurance}
+                checking={insurancePreview.isFetching} error={insurancePreview.isError ? insurancePreview.error : undefined} onRetry={() => void insurancePreview.refetch()} onNeedCustomer={() => document.getElementById("pos-customer")?.click()} disabled={saving} />}
               <PaymentPanel
                 payment={payment}
                 cashGiven={cashGiven}
@@ -1004,7 +1006,7 @@ export default function POSPage() {
                 discountBreakdown={livePricing ? { product: Number(livePricing.product_discount_total), order: Number(livePricing.order_discount_total), coupon: Number(livePricing.coupon_discount_total) } : undefined}
                 tax={tax}
                 total={customerTotal}
-                insurance={insurance ? { saleTotal: total, insurer: insurerPays } : undefined}
+                insured={!!insurance}
                 cartCount={cart.length}
                 hasCustomer={!!customerId}
                 customerName={customerName}

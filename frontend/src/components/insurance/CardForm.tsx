@@ -8,7 +8,7 @@ import { FormActions, FormErrorSummary } from "@/components/ui/FormKit";
 import { SearchSelect } from "@/components/ui/SearchSelect";
 import { Toggle } from "@/components/ui/Toggle";
 import { useCustomers } from "@/lib/api/hooks";
-import { insuranceApi, useInsuranceRefresh, useInsurers, usePlans, type CardInput, type InsuranceCard, type Relationship } from "@/lib/api/insurance";
+import { insuranceApi, useInsuranceRefresh, useInsurers, usePlans, type CardInput, type InsuranceCard, type Insurer, type Relationship } from "@/lib/api/insurance";
 import { useDebouncedValue } from "@/lib/useDebouncedValue";
 import { useSubmit } from "@/lib/useSubmit";
 
@@ -39,7 +39,7 @@ export function cardProblems(v: CardValues): Record<string, string> {
 }
 
 /** The fields of one card. `prefix` matches the server's field names when the card is sent inside a customer. */
-export function CardFields({ card, onChange, problems = {}, prefix = "" }: { card: CardValues; onChange: (patch: Partial<CardValues>) => void; problems?: Record<string, string>; prefix?: string }) {
+export function CardFields({ card, onChange, problems = {}, prefix = "", lockInsurer = false }: { card: CardValues; onChange: (patch: Partial<CardValues>) => void; problems?: Record<string, string>; prefix?: string; /** The insurer was chosen before: show it, don't ask again. */ lockInsurer?: boolean }) {
   const insurers = useInsurers(true);
   const plans = usePlans({ provider_id: card.providerId || undefined, active: true }, 1, 200, !!card.providerId);
   const insurer = (insurers.data ?? []).find((p) => p.id === card.providerId);
@@ -48,12 +48,12 @@ export function CardFields({ card, onChange, problems = {}, prefix = "" }: { car
   const hasPlans = !!insurer?.plans;
   return (
     <>
-      <Field label="Insurer" required name={`${prefix}provider_id`} error={problems.provider_id}>
+      {!lockInsurer && <Field label="Insurer" required name={`${prefix}provider_id`} error={problems.provider_id}>
         <Select value={card.providerId} onChange={(e) => onChange({ providerId: e.target.value, planId: "", needsPlan: !!insurers.data?.find((p) => p.id === e.target.value)?.plans })}>
           <option value="">{insurers.isLoading ? "Loading…" : "Select…"}</option>
           {(insurers.data ?? []).map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
         </Select>
-      </Field>
+      </Field>}
       {hasPlans && (
         <Field label="Plan" required name={`${prefix}plan_id`} error={problems.plan_id}>
           <Select value={card.planId} onChange={(e) => onChange({ planId: e.target.value })}>
@@ -89,8 +89,8 @@ export function CardFields({ card, onChange, problems = {}, prefix = "" }: { car
 }
 
 /** Add or change a patient's insurance card. `patient` fixes the patient (used at the till, where the customer is already chosen). */
-export function CardForm({ card, patient, onClose, onSaved }: {
-  card: InsuranceCard | null; patient?: { id: string; name: string }; onClose: () => void; onSaved?: (card: InsuranceCard) => void;
+export function CardForm({ card, patient, insurer, onClose, onSaved }: {
+  card: InsuranceCard | null; patient?: { id: string; name: string }; /** Already chosen for a new card. */ insurer?: Insurer; onClose: () => void; onSaved?: (card: InsuranceCard) => void;
 }) {
   const refresh = useInsuranceRefresh();
   const [search, setSearch] = useState("");
@@ -100,7 +100,7 @@ export function CardForm({ card, patient, onClose, onSaved }: {
     providerId: card.provider_id, planId: card.plan_id ?? "", member: card.member_number, type: card.insurance_type ?? "", relationship: card.relationship_to_holder,
     holder: card.holder_name ?? "", coverage: card.coverage_percent != null ? String(card.coverage_percent) : "", from: card.valid_from ?? "", expires: card.expires_on ?? "",
     needsPlan: !!card.plan_id,
-  } : EMPTY_CARD);
+  } : { ...EMPTY_CARD, providerId: insurer?.id ?? "", needsPlan: !!insurer?.plans });
   const [active, setActive] = useState(card?.is_active ?? true);
   const [primary, setPrimary] = useState(card?.is_primary ?? false);
   const [notes, setNotes] = useState(card?.notes ?? "");

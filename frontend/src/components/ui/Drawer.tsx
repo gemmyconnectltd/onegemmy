@@ -11,7 +11,8 @@ export type DrawerSide = "left" | "right" | "center" | "bottom";
 /** `wide`: big forms (e.g. a product's full edit). Centred, it fills the phone screen and takes up to 56rem (92% of the window)
  *  from tablets up, with the title and the save bar fixed while the fields scroll. */
 /** `full`: the largest centred form (up to 80rem, 96% of the window), for a product's full edit with its packages and branches. */
-export type DrawerSize = "sm" | "md" | "lg" | "xl" | "document" | "wide" | "full";
+/** `page`: centred only; fills the whole window, for a step that needs the full screen (a new customer with insurance at the till). */
+export type DrawerSize = "sm" | "md" | "lg" | "xl" | "document" | "wide" | "full" | "page";
 interface DrawerProps {
   open: boolean; onClose: () => void; title?: string; description?: string;
   side?: DrawerSide; size?: DrawerSize; children?: ReactNode; footer?: ReactNode;
@@ -30,10 +31,10 @@ const serverSnapshot = () => false;
 const overlayStack: string[] = [];
 let originalOverflow = "";
 const SIDE_WIDTHS: Record<DrawerSize, string> = {
-  sm: "sm:w-80", md: "sm:w-96", lg: "sm:w-[420px]", xl: "sm:w-[480px]", document: "sm:w-[480px]", wide: "sm:w-[560px]", full: "sm:w-[640px]",
+  sm: "sm:w-80", md: "sm:w-96", lg: "sm:w-[420px]", xl: "sm:w-[480px]", document: "sm:w-[480px]", wide: "sm:w-[560px]", full: "sm:w-[640px]", page: "sm:w-[640px]",
 };
 const CENTER_WIDTHS: Record<DrawerSize, string> = {
-  sm: "max-w-sm", md: "max-w-md", lg: "max-w-lg", xl: "max-w-xl", document: "max-w-3xl", wide: "sm:max-w-[min(56rem,92vw)]", full: "sm:max-w-[min(80rem,96vw)]",
+  sm: "max-w-sm", md: "max-w-md", lg: "max-w-lg", xl: "max-w-xl", document: "max-w-3xl", wide: "sm:max-w-[min(56rem,92vw)]", full: "sm:max-w-[min(80rem,96vw)]", page: "max-w-none",
 };
 const controls = 'a[href], button:not([disabled]), input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
@@ -70,7 +71,7 @@ export function Drawer({ open, onClose, title, description, side = "right", size
     const fit = () => {
       const height = window.visualViewport?.height ?? window.innerHeight;
       // A wide centred form fills a phone screen; everything else centred keeps a 16px margin around it.
-      const margin = side === "center" && !((size === "wide" || size === "full") && window.innerWidth < 640) ? 32 : 0;
+      const margin = side === "center" && size !== "page" && !((size === "wide" || size === "full") && window.innerWidth < 640) ? 32 : 0;
       if (panel.current) panel.current.style.maxHeight = `${Math.max(160, height - margin)}px`;
       if (panel.current?.contains(document.activeElement)) (document.activeElement as HTMLElement)?.scrollIntoView?.({ block: "nearest" });
     };
@@ -92,8 +93,11 @@ export function Drawer({ open, onClose, title, description, side = "right", size
   if (!open || !isClient) return null;
   const centered = side === "center";
   const fullOnPhone = centered && (size === "wide" || size === "full");
+  const page = centered && size === "page";
   const sheet = side === "bottom";
-  const placement = centered
+  const placement = page
+    ? "relative h-dvh w-full animate-drawer-center"
+    : centered
     ? fullOnPhone
       ? `relative w-full ${CENTER_WIDTHS[size]} h-dvh sm:h-auto sm:max-h-[calc(100dvh-2rem)] sm:rounded-2xl animate-drawer-center`
       : `relative w-full ${CENTER_WIDTHS[size]} max-h-[calc(100dvh-2rem)] rounded-2xl animate-drawer-center`
@@ -101,7 +105,7 @@ export function Drawer({ open, onClose, title, description, side = "right", size
       ? "fixed inset-x-0 bottom-0 max-h-[85dvh] rounded-t-2xl sm:inset-x-auto sm:left-1/2 sm:w-full sm:max-w-md sm:-translate-x-1/2"
       : `fixed inset-y-0 ${side === "left" ? "w-[86vw] max-w-xs" : "w-full"} ${SIDE_WIDTHS[size]} ${side === "left" ? "left-0 animate-drawer-left" : "right-0 animate-drawer-right"}`;
   return <DrawerDepth.Provider value={depth + 1}>{createPortal(
-    <div style={{ zIndex: 100 + depth * 20 }} className={`fixed inset-0 ${centered ? `flex items-center justify-center ${fullOnPhone ? "p-0 sm:p-4" : "p-4"}` : ""}`} data-overlay-root>
+    <div style={{ zIndex: 100 + depth * 20 }} className={`fixed inset-0 ${centered ? `flex items-center justify-center ${page ? "p-0" : fullOnPhone ? "p-0 sm:p-4" : "p-4"}` : ""}`} data-overlay-root>
       <div className="absolute inset-0 bg-black/40 animate-drawer-fade" onClick={dismiss} aria-hidden="true" />
       <div ref={panel} onFocusCapture={(e) => { if (trackChanges && baseline.current === null && e.target.matches("input, select, textarea")) baseline.current = controlSnapshot(e.currentTarget); }} onChangeCapture={(e) => { if (trackChanges && baseline.current !== null) e.currentTarget.dataset.workspaceDirty = String(controlSnapshot(e.currentTarget) !== baseline.current); }} role="dialog" aria-modal="true" aria-labelledby={title ? `${id}-title` : undefined} aria-label={title ? undefined : "Dialog"} aria-describedby={description ? `${id}-description` : undefined} tabIndex={-1}
         className={`${placement} pesaa-dialog flex min-h-0 min-w-0 flex-col border border-border bg-card shadow-2xl outline-none`}>

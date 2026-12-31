@@ -200,6 +200,11 @@ async def test_a_customer_and_their_card_are_saved_together_or_not_at_all(world)
         assert [x["name"] for x in found] == ["New Member"]
         again = await c.post(f"{API}/sales/customers", json={**body, "name": "Copy", "tin": "777888999"})
         assert again.status_code == 409 and "insurance.member_number" in again.json()["field_errors"]
+        born = await c.post(f"{API}/sales/customers", json={"name": "Born", "source": "pos", "birthday": "1990-05-02"})
+        assert born.status_code in (200, 201), born.text
+        assert (await w.db.get(Customer, uuid.UUID(born.json()["data"]["id"]))).birthday.isoformat() == "1990-05-02"
+        unborn = await c.post(f"{API}/sales/customers", json={"name": "Later", "source": "pos", "birthday": "2999-01-01"})
+        assert unborn.status_code == 422 and "birthday" in unborn.json()["field_errors"]
 
 
 @pytest.mark.db

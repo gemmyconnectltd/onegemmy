@@ -1,5 +1,5 @@
 import uuid
-from datetime import datetime
+from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from typing import Literal
 
@@ -23,7 +23,15 @@ class CustomerCreateStrict(CustomerCreate):
     """A customer entered on the Customers page must carry a TIN, individual or business: receipts and invoices cite it.
     The till (`source="pos"`) may add a buyer without one so a sale is never held up; the TIN can be added later."""
     source: Literal["customers", "pos"] = "customers"
+    birthday: date | None = None
     insurance: CardDetails | None = None  # the card of a customer who has one; left out for everyone who pays 100% themselves
+
+    @field_validator("birthday")
+    @classmethod
+    def born_already(cls, value: date | None) -> date | None:
+        if value is not None and value > datetime.now(UTC).date() + timedelta(days=1):  # a day's room for time zones ahead of the server
+            raise ValueError("The date of birth can't be in the future.")
+        return value
 
     @model_validator(mode="after")
     def tin_is_filled(self):
