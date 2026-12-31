@@ -16,8 +16,8 @@ const plural = (n: number) => `${n.toLocaleString()} business${n === 1 ? "" : "e
 type Show = "all" | "ticked" | "unticked";
 
 /**
- * The businesses a rule change would affect, in a large centred window: tick the ones to update
- * (all are ticked to start), find them by name, narrow by industry, then update just those.
+ * The businesses a rule change would affect, in a large centred window. Every one of them is updated unless "Selected
+ * businesses" is picked; then tick any number of them (all are ticked to start), find them by name, narrow by industry.
  */
 export function UpdateBusinesses({ preview, title, description, pending, onClose, onUpdate, name, industryLabel, kindLabel }: {
   preview: IndustryModulesPreview;
@@ -31,6 +31,7 @@ export function UpdateBusinesses({ preview, title, description, pending, onClose
   industryLabel: (value: string | null) => string;
   kindLabel: (value: string | null) => string | undefined;
 }) {
+  const [mode, setMode] = useState<"all" | "choose">("all");  // every business, unless Pesaa chooses
   const [skipped, setSkipped] = useState<Set<string>>(new Set());
   const [search, setSearch] = useState("");
   const [industry, setIndustry] = useState("");
@@ -38,14 +39,15 @@ export function UpdateBusinesses({ preview, title, description, pending, onClose
   const [page, setPage] = useState(1);
 
   const changes = preview.changes;
-  const ticked = (c: IndustryModulesChange) => !skipped.has(c.tenant_id);
+  const choosing = mode === "choose";
+  const ticked = (c: IndustryModulesChange) => !choosing || !skipped.has(c.tenant_id);
   const chosen = changes.filter(ticked);
   const industries = [...new Set(changes.map((c) => c.industry ?? ""))];
   const term = search.trim().toLowerCase();
   const shown = changes.filter((c) =>
     (!term || `${c.name} ${c.slug}`.toLowerCase().includes(term))
     && (!industry || (c.industry ?? "") === industry)
-    && (show === "all" || (show === "ticked") === ticked(c)));
+    && (!choosing || show === "all" || (show === "ticked") === ticked(c)));
   const pages = Math.max(1, Math.ceil(shown.length / PAGE));
   const current = Math.min(page, pages);
   const rows = shown.slice((current - 1) * PAGE, current * PAGE);
@@ -53,7 +55,7 @@ export function UpdateBusinesses({ preview, title, description, pending, onClose
   const someShownTicked = shown.some(ticked);
 
   const filter = <T,>(set: (v: T) => void) => (v: T) => { set(v); setPage(1); };
-  const toggleOne = (id: string) => { const next = new Set(skipped); if (next.has(id)) next.delete(id); else next.add(id); setSkipped(next); };
+  const toggleOne = (id: string) => { if (!choosing) return; const next = new Set(skipped); if (next.has(id)) next.delete(id); else next.add(id); setSkipped(next); };
   const tickShown = (on: boolean) => { const next = new Set(skipped); for (const c of shown) if (on) next.delete(c.tenant_id); else next.add(c.tenant_id); setSkipped(next); };
 
   // What the ticked businesses would get, module by module.
@@ -85,8 +87,17 @@ export function UpdateBusinesses({ preview, title, description, pending, onClose
       </div>
       <p className="flex items-start gap-2 rounded-lg bg-surface px-3 py-2 text-[12.5px] text-muted">
         <Database size={14} className="mt-0.5 shrink-0" aria-hidden />
-        A module a business has data in is never switched off, and every change is recorded in the audit log. Untick any business you want to leave as it is.
+        A module a business has data in is never switched off, and every change is recorded in the audit log.
       </p>
+
+      <div role="radiogroup" aria-label="Which businesses to update" className="grid gap-2 sm:grid-cols-2">
+        {([["all", `All ${plural(changes.length)}`, "Every business listed below gets the change."],
+           ["choose", "Selected businesses", "Tick as many as you want: all are ticked to start; untick the ones to leave as they are."]] as const).map(([value, label, help]) =>
+          <label key={value} className={cn("flex cursor-pointer items-start gap-2.5 rounded-xl border px-3 py-2.5 transition-colors", mode === value ? "border-[var(--primary)] bg-[var(--primary)]/5" : "border-border hover:bg-surface")}>
+            <input type="radio" name="update-mode" value={value} checked={mode === value} onChange={() => { setMode(value); setShow("all"); setPage(1); }} className="mt-0.5 h-4 w-4 accent-[var(--primary)]" />
+            <span><span className="block text-[13px] font-semibold text-foreground">{label}</span><span className="block text-[12px] text-muted">{help}</span></span>
+          </label>)}
+      </div>
 
       <div className="flex flex-wrap items-center gap-2">
         <SearchBox value={search} onChange={filter(setSearch)} placeholder="Find a business by name" />
@@ -94,17 +105,17 @@ export function UpdateBusinesses({ preview, title, description, pending, onClose
           <option value="">Every industry</option>
           {industries.map((i) => <option key={i} value={i}>{industryLabel(i || null)} ({changes.filter((c) => (c.industry ?? "") === i).length})</option>)}
         </Select>}
-        <div role="group" aria-label="Show" className="inline-flex rounded-lg border border-border p-0.5">
+        {choosing && <div role="group" aria-label="Show" className="inline-flex rounded-lg border border-border p-0.5">
           {(["all", "ticked", "unticked"] as const).map((s) => <button key={s} type="button" aria-pressed={show === s} onClick={() => filter(setShow)(s)}
             className={cn("min-h-8 rounded-md px-3 text-[12.5px] font-semibold capitalize transition-colors", show === s ? "bg-[var(--primary)] text-white" : "text-muted hover:text-foreground")}>{s}</button>)}
-        </div>
+        </div>}
       </div>
 
       <DataCard label="Businesses to update">
         <table className="w-full min-w-[720px] text-left text-sm">
           <thead><tr className="border-b border-border">
             <th className={cn(thClass, "w-10")}>
-              <input type="checkbox" aria-label="Tick every business shown" className="h-4 w-4 accent-[var(--primary)]" disabled={!shown.length}
+              <input type="checkbox" aria-label="Tick every business shown" className="h-4 w-4 accent-[var(--primary)]" disabled={!choosing || !shown.length}
                 checked={allShownTicked} ref={(el) => { if (el) el.indeterminate = someShownTicked && !allShownTicked; }} onChange={(e) => tickShown(e.target.checked)} />
             </th>
             <th className={thClass}>Business</th><th className={thClass}>Industry</th><th className={thClass}>Switch on</th><th className={thClass}>Switch off</th><th className={thClass}>Kept as is</th>
@@ -113,9 +124,9 @@ export function UpdateBusinesses({ preview, title, description, pending, onClose
             {!rows.length && <tr><td colSpan={6} className="px-4 py-8 text-center text-[13px] text-muted">No business matches these filters.</td></tr>}
             {rows.map((c) => {
               const on = ticked(c);
-              return <tr key={c.tenant_id} onClick={() => toggleOne(c.tenant_id)} className={cn("cursor-pointer transition-colors hover:bg-surface", !on && "opacity-55")}>
+              return <tr key={c.tenant_id} onClick={() => toggleOne(c.tenant_id)} className={cn("transition-colors", choosing && "cursor-pointer hover:bg-surface", !on && "opacity-55")}>
                 <td className="px-4 py-2.5" onClick={(e) => e.stopPropagation()}>
-                  <input type="checkbox" aria-label={`Update ${c.name}`} className="h-4 w-4 accent-[var(--primary)]" checked={on} onChange={() => toggleOne(c.tenant_id)} />
+                  <input type="checkbox" aria-label={`Update ${c.name}`} className="h-4 w-4 accent-[var(--primary)]" checked={on} disabled={!choosing} onChange={() => toggleOne(c.tenant_id)} />
                 </td>
                 <td className="px-4 py-2.5"><p className="font-semibold">{c.name}</p><p className="font-mono text-[11px] text-muted">{c.slug}</p></td>
                 <td className="px-4 py-2.5 text-[13px]">{industryLabel(c.industry)}{kindLabel(c.business_kind) && <span className="block text-[12px] text-muted">{kindLabel(c.business_kind)}</span>}</td>
@@ -133,7 +144,7 @@ export function UpdateBusinesses({ preview, title, description, pending, onClose
       </DataCard>
       <div className="flex flex-wrap items-center justify-between gap-2">
         <Pagination page={current} pageSize={PAGE} total={shown.length} onPage={setPage} noun="business" />
-        {shown.length > 0 && <div className="flex gap-3 text-[12.5px] font-semibold">
+        {choosing && shown.length > 0 && <div className="flex gap-3 text-[12.5px] font-semibold">
           <button type="button" className="text-[var(--primary)] hover:underline disabled:opacity-40 disabled:no-underline" disabled={allShownTicked} onClick={() => tickShown(true)}>Tick {shown.length === changes.length ? "all" : "these"}</button>
           <button type="button" className="text-muted hover:text-foreground hover:underline disabled:opacity-40 disabled:no-underline" disabled={!someShownTicked} onClick={() => tickShown(false)}>Untick {shown.length === changes.length ? "all" : "these"}</button>
         </div>}

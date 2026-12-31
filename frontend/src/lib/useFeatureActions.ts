@@ -29,17 +29,33 @@ export function useFeatureActions(): { blocked: Set<FeatureActionKey>; reason: s
   return { blocked, reason: notice?.message ?? (blocked.size ? "This action is switched off here by Pesaa." : null) };
 }
 
-const METHOD_PARTS: Record<string, string> = { cash: "pos.cash", mobile: "pos.mobile_money", card: "pos.card" };
+const METHOD_PARTS: Record<string, string> = { cash: "pos.cash", mobile: "pos.mobile_money", card: "pos.card", split: "pos.split" };
 
-/** Payment methods Pesaa has switched off (or not opened to this business) at the till. The server refuses them too. */
-export function useDisabledPayMethods(): Set<string> {
+/** Every switchable part of the till and the section it sits in (see backend feature_tree.TREE). */
+const POS_PARTS: Record<string, string | null> = {
+  "pos.cash": "pos.payments", "pos.mobile_money": "pos.payments", "pos.card": "pos.payments", "pos.split": "pos.payments",
+  "pos.manual_discounts": null,
+  "pos.credit": "pos.paying_later", "pos.partial": "pos.paying_later",
+  "pos.hold": "pos.till_tools", "pos.quotes": "pos.till_tools", "pos.returns": "pos.till_tools",
+  "pos.price_change": "pos.cashier", "pos.backdate": "pos.cashier", "pos.new_customer": "pos.cashier", "pos.notes": "pos.cashier",
+};
+
+/** Parts of the till that are off for this business: switched off by Pesaa, restricted for it (by its industry or by hand)
+ *  or not opened to it. The till hides them; the server refuses the ones a sale carries. */
+export function usePosPartsOff(): Set<string> {
   const { user } = useAuth();
   const { data } = useMyEntitlements({ enabled: !!user?.tenantId });
   const off = new Set<string>();
-  const group = data?.controls?.["pos.payments"];
-  for (const [method, key] of Object.entries(METHOD_PARTS)) {
-    const c = data?.controls?.[key];
-    if ((c && (!c.visible || !c.writable)) || (group && (!group.visible || !group.writable)) || data?.parts?.[key] === "restricted" || data?.parts?.[key] === "switched_off") off.add(method);
+  const closed = (key: string | null) => { const c = key ? data?.controls?.[key] : undefined; return !!c && (!c.visible || !c.writable); };
+  for (const [key, section] of Object.entries(POS_PARTS)) {
+    const status = data?.parts?.[key];
+    if (closed(key) || closed(section) || status === "restricted" || status === "switched_off") off.add(key);
   }
   return off;
+}
+
+/** Payment methods (and split) that are off at the till. The server refuses them too. */
+export function useDisabledPayMethods(): Set<string> {
+  const parts = usePosPartsOff();
+  return new Set(Object.entries(METHOD_PARTS).filter(([, key]) => parts.has(key)).map(([method]) => method));
 }

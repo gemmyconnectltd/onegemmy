@@ -230,6 +230,18 @@ async def _check_feature_item(request: Request, db: DbSession, user: User, modul
     if request.method == "POST" and READ_ONLY_POSTS.search(path):
         return
     blocked = await blocked_feature(db, user.tenant_id, module, path)
+    if blocked is None and module == "sales" and request.method == "POST" and path.rstrip("/") == "/sales/orders":
+        # A till sale also answers to the POS parts it uses (payment method, credit, a typed price...), switched off for
+        # this business by industry or by hand.
+        from app.modules.tenants.feature_tree import sale_paths
+        try:
+            body = await request.json()
+        except Exception:  # noqa: BLE001 — a body that is not JSON is the endpoint's own validation error
+            body = None
+        for p in sale_paths(body)[1:]:
+            blocked = await blocked_feature(db, user.tenant_id, "pos", p)
+            if blocked is not None:
+                break
     if blocked is None:
         return
     why, name = blocked

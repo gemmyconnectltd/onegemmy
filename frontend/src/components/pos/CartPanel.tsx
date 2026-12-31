@@ -22,6 +22,7 @@ import { NewCustomerPage } from "@/components/insurance/NewCustomerPage";
 import { useInsuranceOn } from "@/lib/insurance";
 import { SaleDate } from "./SaleDate";
 import { useBackdating } from "@/lib/backdating";
+import { usePosPartsOff } from "@/lib/useFeatureActions";
 
 interface CartPanelProps {
   cart: CartItem[];
@@ -78,6 +79,7 @@ export function CartPanel({
   const can = useCan();
   const { user } = useAuth();
   const backdating = useBackdating();
+  const partsOff = usePosPartsOff();  // parts of the till switched off for this business
   const createCustomer = useCreateCustomer();
   const [adding, setAdding] = useState(false);
   const owes = Number(useCustomerDebtSnapshot(customerId, true).data?.summary.outstanding ?? 0);
@@ -160,8 +162,8 @@ export function CartPanel({
         <span className="text-[14px] font-bold text-foreground">Current sale</span>
         {totalItems > 0 && <span className="rounded-full bg-accent px-2 py-0.5 text-[11px] font-bold tabular-nums text-white">{totalItems}</span>}
         <div className="ml-auto flex items-center gap-1">
-          <button type="button" onClick={onHold} disabled={cart.length === 0} aria-keyshortcuts="F8" title="Park this sale and serve someone else (F8)" className="flex items-center gap-1 rounded-md px-2 py-1 text-[12px] font-semibold text-muted transition-colors hover:bg-surface hover:text-foreground disabled:opacity-40"><Pause size={12} aria-hidden /> Hold<kbd className="hidden rounded border border-border px-1 font-mono text-[10px] font-normal xl:inline">F8</kbd></button>
-          {onQuote && <button type="button" onClick={onQuote} disabled={cart.length === 0 || quoting} title="Save these products as a quotation to share with the customer" className="flex items-center gap-1 rounded-md px-2 py-1 text-[12px] font-semibold text-muted transition-colors hover:bg-surface hover:text-foreground disabled:opacity-40"><FileText size={12} aria-hidden /> {quoting ? "Saving…" : "Quote"}</button>}
+          {!partsOff.has("pos.hold") && <button type="button" onClick={onHold} disabled={cart.length === 0} aria-keyshortcuts="F8" title="Park this sale and serve someone else (F8)" className="flex items-center gap-1 rounded-md px-2 py-1 text-[12px] font-semibold text-muted transition-colors hover:bg-surface hover:text-foreground disabled:opacity-40"><Pause size={12} aria-hidden /> Hold<kbd className="hidden rounded border border-border px-1 font-mono text-[10px] font-normal xl:inline">F8</kbd></button>}
+          {onQuote && !partsOff.has("pos.quotes") && <button type="button" onClick={onQuote} disabled={cart.length === 0 || quoting} title="Save these products as a quotation to share with the customer" className="flex items-center gap-1 rounded-md px-2 py-1 text-[12px] font-semibold text-muted transition-colors hover:bg-surface hover:text-foreground disabled:opacity-40"><FileText size={12} aria-hidden /> {quoting ? "Saving…" : "Quote"}</button>}
           <button type="button" onClick={onClear} disabled={cart.length === 0} className="rounded-md px-2 py-1 text-[12px] font-semibold text-muted transition-colors hover:bg-red-500/10 hover:text-red-600 disabled:opacity-40">Clear</button>
         </div>
       </div>
@@ -180,7 +182,7 @@ export function CartPanel({
               <kbd className="hidden shrink-0 rounded border border-border px-1 font-mono text-[10px] text-muted xl:inline">F4</kbd>
               <ChevronDown size={14} className="shrink-0 text-muted" aria-hidden />
             </button>
-            {can("contacts", "create") && <button type="button" onClick={() => startAdding()} className="flex h-11 shrink-0 items-center justify-center gap-1.5 rounded-xl bg-accent px-3.5 text-[13px] font-semibold text-white transition-colors hover:bg-accent/90 focus-visible:outline-2 focus-visible:outline-accent"><Plus size={15} aria-hidden />New</button>}
+            {can("contacts", "create") && !partsOff.has("pos.new_customer") && <button type="button" onClick={() => startAdding()} className="flex h-11 shrink-0 items-center justify-center gap-1.5 rounded-xl bg-accent px-3.5 text-[13px] font-semibold text-white transition-colors hover:bg-accent/90 focus-visible:outline-2 focus-visible:outline-accent"><Plus size={15} aria-hidden />New</button>}
             {customerId && can("contacts", "update") && <button type="button" onClick={startEditing} aria-label="Edit this customer" title="Edit this customer" className="flex h-10 lg:h-11 w-10 lg:w-11 shrink-0 items-center justify-center rounded-xl border border-border bg-surface text-muted transition-colors hover:text-accent focus-visible:outline-2 focus-visible:outline-accent"><Pencil size={15} aria-hidden /></button>}
           </div>
           {custOpen && !adding && (
@@ -206,7 +208,7 @@ export function CartPanel({
                 {filteredCustomers.length === 0 && (
                   <p className="px-3 py-3 text-[11px] text-muted text-center">No customers found</p>
                 )}
-                {can("contacts", "create") && (
+                {can("contacts", "create") && !partsOff.has("pos.new_customer") && (
                   <button type="button" onClick={() => startAdding(custQ.trim())} className="flex w-full items-center gap-2 border-b border-border px-3 py-2 text-left text-[12px] font-semibold text-accent hover:bg-surface">
                     <Plus size={12} className="flex-shrink-0" />{custQ.trim() ? `Add "${custQ.trim()}" as a new customer` : "New customer"}
                   </button>
@@ -244,10 +246,10 @@ export function CartPanel({
           </label>
         )}
         <div className="flex items-stretch gap-2">
-          {backdating.allowed && <div className="min-w-0 flex-1"><SaleDate value={saleAt} onChange={onSaleAtChange} /></div>}
-          <button type="button" aria-expanded={notesOpen || !!notes} onClick={() => setNotesOpen((v) => !v)} className={`flex h-9 shrink-0 items-center gap-1.5 rounded-xl border px-3 text-[12.5px] font-semibold transition-colors ${notes ? "border-accent/40 bg-accent/10 text-accent" : "border-border bg-surface text-muted hover:border-accent/50 hover:text-foreground"} ${can("orders", "approve") ? "" : "flex-1 justify-start"}`}><FileText size={13} aria-hidden />{notes ? "Note added" : "Add note"}</button>
+          {backdating.allowed && !partsOff.has("pos.backdate") && <div className="min-w-0 flex-1"><SaleDate value={saleAt} onChange={onSaleAtChange} /></div>}
+          {!partsOff.has("pos.notes") && <button type="button" aria-expanded={notesOpen || !!notes} onClick={() => setNotesOpen((v) => !v)} className={`flex h-9 shrink-0 items-center gap-1.5 rounded-xl border px-3 text-[12.5px] font-semibold transition-colors ${notes ? "border-accent/40 bg-accent/10 text-accent" : "border-border bg-surface text-muted hover:border-accent/50 hover:text-foreground"} ${can("orders", "approve") ? "" : "flex-1 justify-start"}`}><FileText size={13} aria-hidden />{notes ? "Note added" : "Add note"}</button>}
         </div>
-        {(notesOpen || !!notes) && (
+        {(notesOpen || !!notes) && !partsOff.has("pos.notes") && (
           <input value={notes} onChange={(e) => onNotesChange(e.target.value)} placeholder="Note for this sale" aria-label="Sale notes" autoFocus={notesOpen && !notes}
             className="w-full rounded-lg border border-border bg-surface px-3 py-1.5 text-[12px] font-medium text-foreground outline-none placeholder:font-normal placeholder:text-muted focus:border-accent" />
         )}
@@ -309,7 +311,7 @@ export function CartPanel({
                     )}
                     {/* Line 2: unit price, the stepper and remove */}
                     <div className="mt-1 flex items-center justify-between gap-2">
-                      {onUpdatePrice ? <UnitPriceEditor key={`${item.id}:${item.price}:${item.cost ?? 0}`} item={item} currencySymbol={currencySymbol} fmt={fmt} disabled={priceEditingDisabled} onCommit={price => onUpdatePrice(item.id, price)} /> : <p className="min-w-0 truncate font-mono text-[10.5px] text-muted">{currencySymbol} {fmt(item.price)}</p>}
+                      {onUpdatePrice && !partsOff.has("pos.price_change") ? <UnitPriceEditor key={`${item.id}:${item.price}:${item.cost ?? 0}`} item={item} currencySymbol={currencySymbol} fmt={fmt} disabled={priceEditingDisabled} onCommit={price => onUpdatePrice(item.id, price)} /> : <p className="min-w-0 truncate font-mono text-[10.5px] text-muted">{currencySymbol} {fmt(item.price)}</p>}
                       <div className="flex shrink-0 items-center gap-1">
                         <div className="inline-flex h-7 items-center overflow-hidden rounded-lg border border-border bg-card">
                           <button aria-label={`Decrease quantity of ${item.name}`} onClick={() => onUpdateQty(item.id, -1)} className="flex h-7 w-7 items-center justify-center text-foreground/70 transition-colors hover:bg-surface hover:text-foreground focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent"><Minus size={12} /></button>
