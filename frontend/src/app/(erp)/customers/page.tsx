@@ -22,9 +22,8 @@ import {
 } from "lucide-react";
 import { useCustomers, useOrders, useCreateCustomer, useUpdateCustomer, useDeleteCustomer, useBulkCreateCustomers } from "@/lib/api/hooks";
 import type { ApiCustomer, ApiOrder } from "@/lib/api/sales";
-import { CardFields, EMPTY_CARD, cardBody, cardProblems, type CardValues } from "@/components/insurance/CardForm";
+import { NewCustomerPage } from "@/components/insurance/NewCustomerPage";
 import { CustomerInsurancePanel } from "@/components/insurance/CustomerInsurance";
-import { Toggle } from "@/components/ui/Toggle";
 import { useInsuranceOn } from "@/lib/insurance";
 import { PaymentStatusBadge } from "@/components/accounting/InvoiceDocument";
 import { RecordPaymentDrawer } from "@/components/accounting/RecordPaymentDrawer";
@@ -102,9 +101,6 @@ function typeBadge(type: string) {
 export default function CustomersPage() {
   const { hasPermission } = useAuth();
   const insuranceOn = useInsuranceOn();
-  // Off for every new customer: most pay 100% themselves, and only the ones with a card need these fields.
-  const [hasInsurance, setHasInsurance] = useState(false);
-  const [card, setCard] = useState<CardValues>(EMPTY_CARD);
   const wholesaleOn = useWholesaleEnabled();  // the Wholesale customer type only where Pesaa switched wholesale on
   const { currency, currencySymbol, brandColor } = useAppConfig();
   const COLOR = brandColor;
@@ -219,7 +215,7 @@ export default function CustomersPage() {
   }
 
   // form helpers
-  const openAdd = () => { setForm(EMPTY_FORM); setHasInsurance(false); setCard(EMPTY_CARD); setFormError(null); setFormFailure(null); setShowAdd(true); };
+  const openAdd = () => { setForm(EMPTY_FORM); setFormError(null); setFormFailure(null); setShowAdd(true); };
   const openEdit = (c: ApiCustomer) => {
     setEditing(c);
     setForm({ name: c.name, email: c.email ?? "", phone: c.phone ?? "", address: c.address ?? "", tin: c.tin ?? "", customer_type: c.customer_type, is_active: c.is_active, credit_daily_limit: c.credit_daily_limit == null ? "" : String(c.credit_daily_limit) });
@@ -233,9 +229,6 @@ export default function CustomersPage() {
     if (!form.name.trim()) return;
     // Every new customer, individual or business, needs a TIN (older customers without one can be saved until it is added).
     if (!form.tin.trim() && (!editing || editing.tin)) { setFormError("Enter the customer's TIN. It appears on their receipts and invoices."); return; }
-    const withCard = insuranceOn && !editing && hasInsurance;
-    const cardMissing = withCard ? (Object.values(cardProblems(card))[0] ?? null) : null;
-    if (cardMissing) { setFormError(cardMissing); return; }
     const payload = {
       name: form.name.trim(),
       email: form.email.trim() || null,
@@ -243,7 +236,6 @@ export default function CustomersPage() {
       address: form.address.trim() || null,
       ...(form.tin.trim() ? { tin: form.tin.trim() } : {}),
       ...(hasPermission("credit:approve") ? { credit_daily_limit: form.credit_daily_limit.trim() === "" ? null : form.credit_daily_limit } : {}),
-      ...(withCard ? { insurance: cardBody(card) } : {}),
       customer_type: form.customer_type,
       is_active: form.is_active,
     };
@@ -611,8 +603,12 @@ export default function CustomersPage() {
         )}
       </Drawer>
 
+      {/* Add: a full page with the insurance card where the business works with insurers, else the short form below */}
+      {showAdd && insuranceOn && <NewCustomerPage customers={customers} onClose={closeDrawer} onPicked={() => { setError(null); closeDrawer(); }}
+        office={{ types: TYPE_OPTS.filter((t) => wholesaleOn || t !== "wholesale"), creditCurrency: hasPermission("credit:approve") ? currency : undefined, onOpenExisting: (c) => { closeDrawer(); setViewing(c); } }} />}
+
       {/* Add / Edit Drawer */}
-      <Drawer open={showAdd || !!editing} onClose={closeDrawer}
+      <Drawer open={(showAdd && !insuranceOn) || !!editing} onClose={closeDrawer}
         title={editing ? "Edit Customer" : "New Customer"}
         description={editing ? editing.name : "Add a customer to track their orders and spending"}
         size="md">
@@ -643,13 +639,6 @@ export default function CustomersPage() {
             <Field label="TIN" required name="tin" hint="Tax identification number, for individuals and businesses."><Input value={form.tin} maxLength={50} inputMode="numeric" onChange={(e) => setForm({ ...form, tin: e.target.value })} placeholder="e.g. 100200300" /></Field>
             {hasPermission("credit:approve") && <MoneyField id="credit_daily_limit" label="Daily credit limit" aria-label="Customer daily credit limit" currency={currency} value={form.credit_daily_limit} onChange={(value) => setForm((f) => ({ ...f, credit_daily_limit: value }))} hint="Empty uses the business default. Zero requires approval for any credit." />}
           </FormSection>
-          {insuranceOn && !editing && <div className="space-y-3 rounded-xl border border-border p-3">
-            <div className="flex items-center justify-between gap-3">
-              <div><p className="text-[13px] font-semibold">Has insurance</p><p className="text-xs text-muted">{hasInsurance ? "Their insurer pays part of covered purchases." : "Leave off for customers who pay 100% themselves."}</p></div>
-              <Toggle checked={hasInsurance} onChange={setHasInsurance} label="Has insurance" />
-            </div>
-            {hasInsurance && <FormSection variant="plain" title="Insurance card"><CardFields prefix="insurance." card={card} onChange={(patch) => setCard((c) => ({ ...c, ...patch }))} /></FormSection>}
-          </div>}
           {insuranceOn && editing && <p className="text-xs text-muted">Insurance cards are managed in the customer&apos;s details, under Insurance.</p>}
           </FieldErrors>
           <FormActions sticky onCancel={closeDrawer} busy={saving} disabled={!form.name.trim()} submitLabel={editing ? "Save Changes" : "Add Customer"} />

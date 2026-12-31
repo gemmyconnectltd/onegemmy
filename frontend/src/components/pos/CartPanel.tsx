@@ -18,7 +18,7 @@ import { Input } from "@/components/ui/Form";
 import { FormErrorSummary } from "@/components/ui/FormKit";
 import { percent } from "@/components/insurance/shared";
 import type { Preview } from "@/lib/api/insurance";
-import { NewCustomerPage } from "./NewCustomerPage";
+import { NewCustomerPage } from "@/components/insurance/NewCustomerPage";
 import { useInsuranceOn } from "@/lib/insurance";
 import { SaleDate } from "./SaleDate";
 import { useBackdating } from "@/lib/backdating";
@@ -332,8 +332,8 @@ export function CartPanel({
       </div>
 
 
-      {newPage && <NewCustomerPage initialName={newPage.name} customers={customers} total={saleTotal} money={(v) => `${currencySymbol} ${fmt(v)}`}
-        lines={cart.map((item, index) => { const priced = linePricing?.find((line) => line.ref === String(index)); return { id: item.id, name: item.name, note: `${item.qty} × ${currencySymbol} ${fmt(item.price)}`, total: priced ? Number(priced.net) : item.price * item.qty - item.discount }; })}
+      {newPage && <NewCustomerPage initialName={newPage.name} customers={customers} sale={{ total: saleTotal, money: (v) => `${currencySymbol} ${fmt(v)}`,
+        lines: cart.map((item, index) => { const priced = linePricing?.find((line) => line.ref === String(index)); return { id: item.id, name: item.name, note: `${item.qty} × ${currencySymbol} ${fmt(item.price)}`, total: priced ? Number(priced.net) : item.price * item.qty - item.discount }; }) }}
         onClose={() => setNewPage(null)} onPicked={(id, name, cardId) => { setNewPage(null); pickCustomer(id, name); if (cardId) onInsuranceCard?.(cardId); }} />}
       <Drawer open={adding} onClose={() => { if (!savingCust) { setAdding(false); setEditingId(null); } }} side="center" size="md" title={editingId ? "Edit customer" : "New customer"} description={editingId ? "Changes are saved to Customers. Your cart stays as it is." : "Saved to Customers and selected for this sale. Your cart stays as it is."}>
         <form onSubmit={saveCustomer} className="space-y-3 p-5">
