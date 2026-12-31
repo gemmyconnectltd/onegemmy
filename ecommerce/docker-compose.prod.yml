@@ -1,0 +1,16 @@
+# Pesaa Shop in production: {slug}.shop.pesaa.io. Deployed by scripts/deploy-shop.sh (docker compose -p pesaa-shop).
+services:
+  shop:
+    build:
+      context: .
+      args:
+        NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:-https://api.pesaa.io/api/v1}
+        SHOP_DOMAINS: ${SHOP_DOMAINS:-shop.pesaa.io}
+    environment:
+      SHOP_DOMAINS: ${SHOP_DOMAINS:-shop.pesaa.io}
+      # Where this server reaches the API; empty = NEXT_PUBLIC_API_URL.
+      API_URL: ${API_URL:-}
+    restart: unless-stopped
+    # Only the host's Nginx talks to it: bound to localhost, never exposed publicly.
+    ports:
+      - "127.0.0.1:3006:3000"
