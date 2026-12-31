@@ -16,7 +16,8 @@ from app.modules.tenants.service import feature_items
 
 VERSIONS = Path(__file__).resolve().parent.parent / "alembic" / "versions"
 MIGRATIONS = [VERSIONS / "e6a1c9f4b702_module_feature_hierarchy.py", VERSIONS / "a3c8e5f1d907_feature_overrides_activity_more_parts.py",
-              VERSIONS / "b7d4f0a2c613_pos_feature_parts.py", VERSIONS / "f6b2c8a1d430_reports_feature_parts.py"]
+              VERSIONS / "b7d4f0a2c613_pos_feature_parts.py", VERSIONS / "f6b2c8a1d430_reports_feature_parts.py",
+              VERSIONS / "d2e8a4c6f1b3_more_pos_feature_parts.py"]
 
 
 def test_every_feature_path_is_a_real_tenant_route():
@@ -132,7 +133,48 @@ def test_a_till_sale_is_recognised_with_its_payment_methods_and_manual_discount(
     assert sale_paths({"pricing_channel": "sales_order", "payment_method": "cash"}) == []
     assert sale_paths({"pricing_channel": "pos", "payment_method": "cash"}) == ["/pos/sale", "/pos/pay/cash"]
     split = sale_paths({"pricing_channel": "pos", "payments": [{"method": "mobile"}, {"method": "card"}], "manual_discount": {"percent": 5}})
-    assert split == ["/pos/sale", "/pos/pay/mobile", "/pos/pay/card", "/pos/manual-discount"]
+    assert split == ["/pos/sale", "/pos/pay/mobile", "/pos/pay/card", "/pos/pay/split", "/pos/manual-discount"]
     assert feature_for_path("pos", "/pos/pay/mobile") == "pos.mobile_money"
     assert feature_for_path("pos", "/pos/sale") is None  # the module itself
     assert sale_paths(None) == [] and sale_paths("x") == []
+
+
+def test_a_till_sale_is_recognised_with_every_part_it_uses():
+    from app.modules.tenants.feature_tree import sale_paths
+    credit = sale_paths({"pricing_channel": "pos", "payment_method": "cash", "amount_paid": 0})
+    assert credit == ["/pos/sale", "/pos/credit"]  # the method sent with a credit sale is only a placeholder
+    partial = sale_paths({"pricing_channel": "pos", "payment_method": "card", "amount_paid": 500, "due_date": "2027-01-31"})
+    assert partial == ["/pos/sale", "/pos/pay/card", "/pos/partial"]
+    split = sale_paths({"pricing_channel": "pos", "payments": [{"method": "cash"}, {"method": "card"}], "ordered_at": "2026-12-30T10:00:00",
+                        "items": [{"manual_price": True}]})
+    assert split == ["/pos/sale", "/pos/pay/cash", "/pos/pay/card", "/pos/pay/split", "/pos/price", "/pos/backdate"]
+    for path, key in [("/pos/credit", "pos.credit"), ("/pos/partial", "pos.partial"), ("/pos/pay/split", "pos.split"),
+                      ("/pos/price", "pos.price_change"), ("/pos/backdate", "pos.backdate")]:
+        assert feature_for_path("pos", path) == key
+    assert chain("pos.credit") == ["pos.credit", "pos.paying_later"]
+
+
+class _Sale:
+    """A till sale request as the feature check sees it."""
+
+    def __init__(self, body: dict):
+        self.method, self.url, self._body = "POST", SimpleNamespace(path="/api/v1/tenants/sales/orders"), body
+
+    async def json(self):
+        return self._body
+
+
+@pytest.mark.db
+async def test_a_pos_part_restricted_for_one_business_refuses_its_till_sales(db):
+    tenant, other = await _tenant(db), await _tenant(db)
+    await feature_items.set_restriction(db, tenant.id, "pos.paying_later", True, "Cash and carry only", None)
+    credit = {"pricing_channel": "pos", "payment_method": "cash", "amount_paid": 0}
+    with pytest.raises(ForbiddenError, match="On credit"):
+        await _check_feature_item(_Sale(credit), db, SimpleNamespace(tenant_id=tenant.id), "sales")
+    await _check_feature_item(_Sale(credit), db, SimpleNamespace(tenant_id=other.id), "sales")  # another business sells on credit
+    paid = {"pricing_channel": "pos", "payment_method": "cash", "amount_paid": 100}
+    await _check_feature_item(_Sale(paid), db, SimpleNamespace(tenant_id=tenant.id), "sales")  # paying now still works
+    await feature_items.set_restriction(db, tenant.id, "pos.card", True, "No card machine", None)
+    with pytest.raises(ForbiddenError, match="Card"):
+        await _check_feature_item(_Sale({"pricing_channel": "pos", "payment_method": "card", "amount_paid": 100}), db,
+                                  SimpleNamespace(tenant_id=tenant.id), "sales")

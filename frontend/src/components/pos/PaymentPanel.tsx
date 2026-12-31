@@ -11,7 +11,7 @@ import type { ApiCustomer } from "@/lib/api";
 import { DebtCustomer } from "./DebtCustomer";
 import { useCustomerDebtSnapshot } from "@/lib/api/hooks";
 import { useCan } from "@/lib/can";
-import { useDisabledPayMethods } from "@/lib/useFeatureActions";
+import { useDisabledPayMethods, usePosPartsOff } from "@/lib/useFeatureActions";
 
 /** What the cashier confirmed for this sale: the payments taken now and any balance left as a debt. */
 export interface Checkout {
@@ -166,6 +166,10 @@ export function PaymentPanel({
     if (hasCustomer) setTimeout(() => amountInput.current?.focus(), 0);
   };
   const payOff = useDisabledPayMethods();
+  const partsOff = usePosPartsOff();
+  // Paid in full always; partial payment and credit only where they are on for this business.
+  const arrangements = ([["full", "Paid in full"], ["partial", "Partial payment"], ["credit", "On credit"]] as const)
+    .filter(([k]) => k === "full" || !partsOff.has(k === "partial" ? "pos.partial" : "pos.credit"));
   const chooseMethod = (m: "cash" | "mobile" | "card" | "split") => {
     setMethod(m); setReference(""); setDialog(null);
     if (m === "split") { startSplit(); setDialog("split"); onCashChange(""); return; }
@@ -260,16 +264,16 @@ export function PaymentPanel({
       </div>
 
       {/* How much is paid now? (the arrangement) */}
-      <div role="group" aria-label="Payment arrangement" className="grid grid-cols-3 gap-0.5 rounded-xl bg-surface p-0.5">
-        {([["full", "Paid in full"], ["partial", "Partial payment"], ["credit", "On credit"]] as const).map(([k, l]) => {
+      {arrangements.length > 1 && <div role="group" aria-label="Payment arrangement" className={`grid gap-0.5 rounded-xl bg-surface p-0.5 ${arrangements.length === 3 ? "grid-cols-3" : "grid-cols-2"}`}>
+        {arrangements.map(([k, l]) => {
           const locked = k !== "full" && !canCredit;
           return (
             <button key={k} type="button" aria-pressed={arr === k} disabled={locked} title={locked ? "You don't have permission to sell on credit" : undefined} onClick={() => chooseArr(k)}
               className={`h-8 lg:h-9 rounded-[10px] px-1 text-[12px] font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-accent disabled:cursor-not-allowed disabled:opacity-50 ${arr === k ? (k === "full" ? "bg-card text-accent shadow-sm" : "bg-card text-amber-700 shadow-sm dark:text-amber-300") : "text-muted hover:text-foreground"}`}>{l}</button>
           );
         })}
-      </div>
-      {!canCredit && <p className="-mt-1 text-[11px] text-muted">Partial payment and credit sales are turned off for your account. Ask the owner to turn them on.</p>}
+      </div>}
+      {!canCredit && arrangements.length > 1 && <p className="-mt-1 text-[11px] text-muted">Partial payment and credit sales are turned off for your account. Ask the owner to turn them on.</p>}
 
       {/* Partial or credit: first who owes the balance — picked or added right here */}
       {debtAccepted && canCredit && cartCount > 0 && (

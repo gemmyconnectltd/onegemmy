@@ -87,8 +87,31 @@ TREE: tuple[Node, ...] = (
     Node("pos.cash", "pos", "Cash", "Take cash at the till", "pos.payments", ("/pos/pay/cash",), virtual=True),
     Node("pos.mobile_money", "pos", "Mobile Money", "Take mobile money at the till", "pos.payments", ("/pos/pay/mobile",), virtual=True),
     Node("pos.card", "pos", "Card", "Take card payments at the till", "pos.payments", ("/pos/pay/card",), virtual=True),
+    Node("pos.split", "pos", "Split payment", "Take one sale in several payment methods", "pos.payments", ("/pos/pay/split",),
+         virtual=True),
     Node("pos.manual_discounts", "pos", "Manual discounts", "Discounts the cashier types in at the till",
          paths=("/pos/manual-discount",), virtual=True),
+    # The rest of the till, so every part of it can be switched per industry or per business. Credit, partial payment, a sale
+    # date and a typed price are recognised from the sale itself; holding, quoting, returns, adding a customer and the note are
+    # actions the till offers that the same screens elsewhere in the ERP also do, so switching them off hides them at the till.
+    Node("pos.paying_later", "pos", "Paying later", "Sales the customer settles later"),
+    Node("pos.credit", "pos", "On credit", "Sell now; the customer pays all of it later", "pos.paying_later", ("/pos/credit",),
+         virtual=True),
+    Node("pos.partial", "pos", "Partial payment", "Take part of the total now and the rest later", "pos.paying_later",
+         ("/pos/partial",), virtual=True),
+    Node("pos.till_tools", "pos", "Till tools", "Holding, quoting and returns at the till"),
+    Node("pos.hold", "pos", "Hold sales", "Park a sale and pick it up again later", "pos.till_tools", ("/pos/hold",), virtual=True),
+    Node("pos.quotes", "pos", "Quotations", "Give the customer a quotation from the cart", "pos.till_tools", ("/pos/quote",),
+         virtual=True),
+    Node("pos.returns", "pos", "Returns", "Take goods back at the till", "pos.till_tools", ("/pos/returns",), virtual=True),
+    Node("pos.cashier", "pos", "Cashier controls", "What the cashier may change on a sale"),
+    Node("pos.price_change", "pos", "Change the price", "Type a different unit price on a line", "pos.cashier", ("/pos/price",),
+         virtual=True),
+    Node("pos.backdate", "pos", "Sale date", "Record a sale for an earlier date and time", "pos.cashier", ("/pos/backdate",),
+         virtual=True),
+    Node("pos.new_customer", "pos", "Add a customer", "Create a new customer at the till", "pos.cashier", ("/pos/new-customer",),
+         virtual=True),
+    Node("pos.notes", "pos", "Sale notes", "Add a note to the sale", "pos.cashier", ("/pos/note",), virtual=True),
     # Business reports: each tab can be switched off on its own. Stock, purchases and customers share the operations
     # API, so those three are told apart by the tab the person opened (virtual), like the till's payment methods.
     Node("reports.overview", "reports", "Overview", "Business-wide performance for the chosen period",
@@ -109,19 +132,39 @@ METHOD_PATHS = {"cash": "/pos/pay/cash", "mobile": "/pos/pay/mobile", "mobile_mo
                 "card": "/pos/pay/card"}
 
 
+def _zero(value: object) -> bool:
+    try:
+        return value is not None and float(value) == 0  # type: ignore[arg-type]
+    except (TypeError, ValueError):
+        return False
+
+
 def sale_paths(body: object) -> list[str]:
-    """For a sale rung up at the till, the POS paths it touches: the module, each payment method used and a manual
-    discount. Empty for any other sale. ``body`` is the JSON sent to POST /sales/orders."""
+    """For a sale rung up at the till, the POS paths it touches: the module, each payment method used, a split, credit or a
+    partial payment, a manual discount, a typed price and an earlier sale date. Empty for any other sale. ``body`` is the
+    JSON sent to POST /sales/orders."""
     if not isinstance(body, dict) or body.get("pricing_channel") != "pos":
         return []
-    methods = [body.get("payment_method")] + [p.get("method") for p in body.get("payments") or [] if isinstance(p, dict)]
+    payments = [p for p in body.get("payments") or [] if isinstance(p, dict)]
+    credit = not payments and _zero(body.get("amount_paid"))  # nothing taken now: the method sent is only a placeholder
+    methods = [] if credit else [body.get("payment_method")] + [p.get("method") for p in payments]
     out = [POS_SALE]
     for m in methods:
         path = METHOD_PATHS.get(str(m or "").strip().lower())
         if path and path not in out:
             out.append(path)
+    if len(payments) > 1:
+        out.append("/pos/pay/split")
+    if credit:
+        out.append("/pos/credit")
+    elif body.get("due_date"):  # some paid now, the rest due later
+        out.append("/pos/partial")
     if body.get("manual_discount"):
         out.append("/pos/manual-discount")
+    if any(isinstance(i, dict) and i.get("manual_price") for i in body.get("items") or []):
+        out.append("/pos/price")
+    if body.get("ordered_at"):
+        out.append("/pos/backdate")
     return out
 
 # A part that cannot work while another one is off: it stops taking changes too, and the controls warn first.

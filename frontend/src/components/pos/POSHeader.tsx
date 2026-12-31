@@ -1,6 +1,8 @@
 import { ArrowLeft, ChevronDown, Globe, History, Moon, RotateCcw, Sun, TrendingUp } from "lucide-react";
 import Link from "next/link";
 
+import { usePosPartsOff } from "@/lib/useFeatureActions";
+
 import { HeldSalesDrawer } from "./HeldSalesDrawer";
 import type { HeldOrder } from "./types";
 
@@ -34,6 +36,7 @@ export function POSHeader({
   onToggleHeld, onResumeHeld, onDeleteHeld,
   onToggleLang, showLang, onSetLocale, onToggleTheme, controls,
 }: POSHeaderProps) {
+  const partsOff = usePosPartsOff();
   return (
     <header className="flex-shrink-0 z-20 bg-card border-b border-border ">
       <div className="min-h-14 flex flex-wrap items-center px-2 sm:px-3 gap-1 sm:gap-3 py-1">
@@ -64,12 +67,12 @@ export function POSHeader({
         {controls && <div className="flex flex-wrap items-center gap-2">{controls}</div>}
 
         <div className="ml-auto flex items-center gap-2">
-          {/* Returns: take back one or two items from an earlier sale */}
-          <Link href="/sales/returns" aria-label="Sales returns" className="flex items-center gap-1.5 rounded-lg border border-border px-3 py-2 text-[12px] font-semibold text-foreground transition-colors hover:bg-surface">
+          {/* Returns: take back one or two items from an earlier sale (unless returns at the till are switched off) */}
+          {!partsOff.has("pos.returns") && <Link href="/sales/returns" aria-label="Sales returns" className="flex items-center gap-1.5 rounded-lg border border-border px-3 py-2 text-[12px] font-semibold text-foreground transition-colors hover:bg-surface">
             <RotateCcw size={14} /><span className="hidden sm:inline">Returns</span>
-          </Link>
-          {/* Held orders */}
-          <button
+          </Link>}
+          {/* Held orders (with holding switched off, only while some are still held) */}
+          {(heldCount > 0 || !partsOff.has("pos.hold")) && <button
             onClick={onToggleHeld}
             aria-label="Held sales" aria-expanded={showHeld}
             className={`relative flex items-center gap-1.5 px-3 py-2 border rounded-lg text-[12px] font-semibold transition-colors ${
@@ -83,7 +86,7 @@ export function POSHeader({
                 {heldCount}
               </span>
             )}
-          </button>
+          </button>}
 
           {/* Language */}
           <div className="relative">

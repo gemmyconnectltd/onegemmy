@@ -41,6 +41,7 @@ import { CONTENTS_KINDS, type TillSaleOption, useTillSaleOptions } from "@/lib/a
 import { useMfgTerms } from "@/lib/manufacturing/terms";
 import { Select } from "@/components/ui/Form";
 import { useWholesaleEnabled } from "@/lib/wholesale";
+import { usePosPartsOff } from "@/lib/useFeatureActions";
 import { currencyPlaces, legacyRows, linesTotal, priceLines, quote, rulePrice, type PriceContext, type PriceOrigin, type PriceSource } from "@/lib/pricing";
 import { isApiError } from "@/lib/api/errors";
 
@@ -148,6 +149,7 @@ export default function POSPage() {
   const myBranches = useMyBranches();
   const priceCtx = (mode: "retail" | "wholesale"): PriceContext => ({ mode, places, branchId: activeBranchId });
   const backdating = useBackdating();
+  const posPartsOff = usePosPartsOff();  // parts of the till switched off for this business
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
 
   const toggleExpanded = (id: string) =>
@@ -714,7 +716,7 @@ export default function POSPage() {
 
   // ── hold / resume ────────────────────────────────────────────────────────
   const holdSale = () => {
-    if (saleInFlight.current || cart.length === 0) return;
+    if (saleInFlight.current || cart.length === 0 || posPartsOff.has("pos.hold")) return;  // F8 too
     setHeldOrders((prev) => [
       { id: `H-${Date.now()}`, label: customerName.trim() || `Held at ${timeLabel()}`, time: timeLabel(), channel, cart, customerName, customerId, insuranceCardId, notes, payment, cashGiven, dueDate, discountContext: { couponCode, manualValue, manualKind, discountReason, approvalId } },
       ...prev,
@@ -1252,7 +1254,7 @@ export default function POSPage() {
           <span className="min-w-0 flex-1 truncate font-medium">{customerName || "Walk-in customer"}</span>
           <span className="flex shrink-0 items-center gap-1 text-[12px] font-semibold text-accent">{customerName ? "Change" : <><UserPlus size={13} aria-hidden />Add</>}</span>
         </button>
-        {backdating.allowed && <button type="button" onClick={() => setCartOpen(true)} aria-label="Sale date: change" className={`flex h-9 shrink-0 items-center gap-1.5 rounded-xl border px-3 text-[13px] font-medium ${saleAt ? "border-amber-500/40 bg-amber-500/10 text-amber-800 dark:text-amber-300" : "border-border bg-surface"}`}>
+        {backdating.allowed && !posPartsOff.has("pos.backdate") && <button type="button" onClick={() => setCartOpen(true)} aria-label="Sale date: change" className={`flex h-9 shrink-0 items-center gap-1.5 rounded-xl border px-3 text-[13px] font-medium ${saleAt ? "border-amber-500/40 bg-amber-500/10 text-amber-800 dark:text-amber-300" : "border-border bg-surface"}`}>
           <CalendarClock size={14} aria-hidden /><span className="max-w-[7.5rem] truncate">{saleAt ? saleAtLabel(saleAt) : "Now"}</span>
         </button>}
       </div>
