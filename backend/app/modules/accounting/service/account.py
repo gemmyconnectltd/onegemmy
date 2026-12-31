@@ -20,7 +20,6 @@ DEFAULT_ACCOUNTS = [
     ("5500", "Depreciation Expense", "Expense", "debit"),
     ("4950", "Asset Disposal Gain", "Revenue", "credit"),
     ("5960", "Asset Disposal Loss", "Expense", "debit"),
-    ("1110", "Insurance Receivable", "Assets", "debit"),
     ("1150", "Input VAT Recoverable", "Assets", "debit"),
     ("2160", "PAYE Payable", "Liabilities", "credit"),
     ("2170", "Social Security / RSSB Payable", "Liabilities", "credit"),
@@ -34,6 +33,7 @@ DEFAULT_ACCOUNTS = [
     ("5650", "Non-recoverable Tax", "Expense", "debit"),
     ("3100", "Retained Earnings", "Equity", "credit"),
     ("1100", "Accounts Receivable",     "Assets",      "debit"),
+    ("1110", "Insurance Receivable",    "Assets",      "debit"),  # insurers' share of sales, until they pay (Insurance module)
     ("1190", "Supplier Returns Pending", "Assets", "debit"),
     ("1200", "Inventory",               "Assets",      "debit"),
     # Manufacturing: materials, work in progress, finished goods waiting for quality release, losses, and deposits held for containers.
@@ -68,9 +68,6 @@ DEFAULT_ACCOUNTS = [
 # production loss). A business that makes nothing never gets them; they are created when it sets up its first SKU profile.
 MANUFACTURING_ACCOUNT_CODES = frozenset({"1220", "1230", "2300", "5850"})
 
-# Created by the first posting that needs them: only a pharmacy that sells on insurance ever sees Insurance Receivable.
-ON_FIRST_USE_ACCOUNT_CODES = frozenset({"1110"})
-
 
 async def seed_default_accounts(db: AsyncSession, tenant_id: uuid.UUID) -> None:
     from app.core.sod import is_manufacturer
@@ -79,7 +76,7 @@ async def seed_default_accounts(db: AsyncSession, tenant_id: uuid.UUID) -> None:
     repo = AccountRepository(db)
     maker = await is_manufacturer(db, tenant_id)
     for code, name, type_, normal_balance in DEFAULT_ACCOUNTS:
-        if code in ON_FIRST_USE_ACCOUNT_CODES or (code in MANUFACTURING_ACCOUNT_CODES and not maker):
+        if code in MANUFACTURING_ACCOUNT_CODES and not maker:
             continue
         existing = await repo.get_by_code(tenant_id, code)
         if not existing:

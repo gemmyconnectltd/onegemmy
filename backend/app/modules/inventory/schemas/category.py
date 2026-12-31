@@ -39,6 +39,8 @@ class CategoryTemplateRead(BaseModel):
 
 class CategoryTemplatesRead(BaseModel):
     tenant_industry: str | None
+    # The template to start from, by id: from the business kind chosen in onboarding (tenants/onboarding.py).
+    suggested_template_id: str | None = None
     existing: list[str]
     templates: list[CategoryTemplateRead]
 

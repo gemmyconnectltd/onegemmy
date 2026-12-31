@@ -7,7 +7,7 @@ import { Button } from "@/components/ui/Button";
 import { Building2, ShieldCheck, Store } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Field, Input, Select } from "@/components/ui/Form";
-import { useCurrentTenant, useMyEntitlements, useUpdateMyTenant } from "@/lib/api/hooks";
+import { useCurrentTenant, useMyEntitlements, useOnboarding, useUpdateMyTenant } from "@/lib/api/hooks";
 import type { Tenant } from "@/lib/api";
 import { PageLoader } from "@/components/ui/PageLoader";
 import { NotAvailable, SaveBar, SettingsCard } from "@/components/settings/parts";
@@ -73,6 +73,7 @@ function BusinessInfoForm({ tenant }: { tenant: Tenant }) {
       </div>
       </SettingsCard>
       <SettingsCard title="Business Type & Operations" description="Configure your business type and operational preferences." icon={Store}>
+        <IndustryInfo tenant={tenant} />
         <div className="py-3"><Field label="Business type"><Input value={form.business_type} onChange={(e) => set("business_type", e.target.value)} placeholder="e.g. Retail" /></Field></div>
         <NotAvailable label="Business registration number (TIN)" hint="Registration details cannot be stored yet." />
         <NotAvailable label="Default branch" hint="Manage your locations in Settings → Branches." />
@@ -83,6 +84,29 @@ function BusinessInfoForm({ tenant }: { tenant: Tenant }) {
       <SaveBar dirty={dirty} invalid={!!nameErr || !!webErr} saving={updateTenant.isPending} saved={saved} error={error} onSave={() => void save()} onReset={() => { setForm(initial); setError(null); }} />
       </div>
     </form>
+  );
+}
+
+/** The industry and kind of business, as chosen at sign-up. Read-only: changing them also changes which modules the business
+ *  uses, so Pesaa does it (Super Admin › Modules by industry › Move a business). */
+function IndustryInfo({ tenant }: { tenant: Tenant }) {
+  const options = useOnboarding().data?.options;
+  const industry = options?.industries.find((i) => i.value === tenant.industry);
+  const kinds = tenant.industry ? options?.business_kinds[tenant.industry] ?? [] : [];
+  const kind = kinds.find((k) => k.value === tenant.business_kind);
+  const label = (text?: string) => text?.replace(/\s*\(.*\)\s*$/, "");  // "Pharmacy (chemist, drug shop)" → "Pharmacy"
+  return (
+    <div className="grid gap-4 border-b border-border py-3 sm:grid-cols-2">
+      <div>
+        <p className="mb-1 text-[12px] font-semibold text-foreground">Industry</p>
+        <p className="text-sm">{label(industry?.label) ?? tenant.industry ?? "Not set"}</p>
+      </div>
+      <div>
+        <p className="mb-1 text-[12px] font-semibold text-foreground">Kind of business</p>
+        <p className="text-sm">{kind?.label ?? (kinds.length ? "Not chosen yet" : "—")}</p>
+      </div>
+      <p className="text-[11px] text-muted sm:col-span-2">Your industry decides which modules your business starts with. To change it, contact Pesaa support.</p>
+    </div>
   );
 }
 

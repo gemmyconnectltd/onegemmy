@@ -9,9 +9,9 @@ Usage:
 import argparse
 import asyncio
 
-import app.main  # noqa: F401  registers every model before the session is used
 from sqlalchemy import select
 
+import app.main  # noqa: F401  registers every model before the session is used
 from app.core.database import AsyncSessionLocal
 from app.modules.tenants.models import Role, Tenant
 from app.modules.tenants.service.role import FOCUSED_ROLES, seed_default_roles

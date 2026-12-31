@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useState, type ElementType } from "react";
 import { usePathname } from "next/navigation";
-import { ArrowUpRight, Boxes, ChevronRight, CreditCard, GitBranch, History, LayoutGrid, MousePointerClick, ShieldCheck, SlidersHorizontal } from "lucide-react";
+import { ArrowUpRight, Boxes, Building2, ChevronRight, CreditCard, Factory, GitBranch, History, LayoutGrid, MousePointerClick, ShieldCheck, SlidersHorizontal } from "lucide-react";
 import type { FeatureItemNode, FeatureTreeModule } from "@/lib/api/admin";
 import { useFeatureTree } from "@/lib/api/hooks";
 import { cn } from "@/lib/utils";
@@ -14,6 +14,8 @@ export const PRODUCT_CONTROL_PAGES = [
   { href: "/features", label: "Modules", icon: LayoutGrid, exact: true },
   { href: "/features/parts", label: "Submodules & features", icon: GitBranch },
   { href: "/features/access", label: "Access by business", icon: ShieldCheck },
+  { href: "/features/industry-list", label: "Industries", icon: Building2 },
+  { href: "/features/industries", label: "Modules by industry", icon: Factory },
   { href: "/features/changes", label: "Change log", icon: History },
 ] as const;
 

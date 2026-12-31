@@ -91,6 +91,8 @@ from app.modules.admin.data_management import models as data_management_models  
 from app.modules.traffic.models import ErpActivity, WebsiteVisit  # noqa: F401
 from app.modules.tax import models as tax_models  # noqa: F401
 from app.modules.website import models as website_models  # noqa: F401
+from app.modules.hospitality import models as hospitality_models  # noqa: F401
+from app.modules.insurance import models as insurance_models  # noqa: F401
 from app.modules.support.models import (  # noqa: F401
     SupportChannel,
     SupportConversation,

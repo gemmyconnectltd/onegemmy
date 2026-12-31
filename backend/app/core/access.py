@@ -17,7 +17,7 @@ from fastapi import Request
 from app.core.deps import CurrentUser, may_delete
 from app.core.exceptions import ForbiddenError
 from app.core.logging import get_logger
-from app.core.permission_policy import permissions_for_method
+from app.core.permission_policy import _RECORD_ID, permissions_for_method
 
 log = get_logger("access")
 
@@ -25,11 +25,10 @@ log = get_logger("access")
 MODULE_RESOURCES: dict[str, tuple[str, ...]] = {
     "sales": ("orders", "pos", "invoices", "returns", "pricing", "contacts", "accounts", "leads", "opportunities", "activities"),
     "pos": ("pos",),
+    "insurance": ("insurance",),
+    "hospitality": ("hospitality",),
     "discounts": ("discounts",),
     "inventory": ("items", "warehouses", "stock", "pricing", "returns"),
-    # Pharmacy has its own stable resource so Super Admin can switch the module
-    # per user and the insurance backend can use the same permission namespace.
-    "pharmacy": ("pharmacy",),
     "accounting": ("invoices", "chart_of_accounts", "journal_entries", "accounts_payable", "accounts_receivable", "banking", "fixed_assets",
                    "budgeting", "tax", "expenses", "payroll"),
     "expenses": ("expenses",),
@@ -69,6 +68,23 @@ PATH_RESOURCES: list[tuple[re.Pattern[str], tuple[str, ...]]] = [
 
 # Exact permission(s) (any one of) for specific endpoints — evaluated before the coarse module rule.
 EXACT: list[tuple[str, re.Pattern[str], tuple[str, ...]]] = [
+    # Importing sales or customers in bulk is for managers, not every till user who may create one at a time.
+    ("POST", re.compile(r"^/sales/orders/bulk$"), ("orders:approve",)),
+    ("POST", re.compile(r"^/sales/customers/bulk$"), ("contacts:approve", "orders:approve")),
+    # Hospitality: setting up the floor, stations, choices and the menu needs hospitality:approve; paying a bill makes a sale.
+    *((m, re.compile(r"^/hospitality/(areas|stations|modifier-groups|menu-items)(/[^/]+)?$"), ("hospitality:approve",)) for m in ("POST", "PATCH", "PUT", "DELETE")),
+    *((m, re.compile(r"^/hospitality/tables(/bulk|/[^/]+)?$"), ("hospitality:approve",)) for m in ("POST", "PATCH")),
+    ("POST", re.compile(r"^/hospitality/orders/[^/]+/pay$"), ("pos:create", "orders:create")),
+    # Recipes (they change what a sale takes from stock), the starter stations and the sales figures are for managers.
+    ("PUT", re.compile(r"^/hospitality/recipes/[^/]+$"), ("hospitality:approve",)),
+    ("POST", re.compile(r"^/hospitality/starter$"), ("hospitality:approve",)),
+    *(("GET", re.compile(rf"^/hospitality/{p}$"), ("hospitality:approve",)) for p in ("dashboard", "reports")),
+    # Insurance: insurers, their plans and rules, claim decisions and insurers' payments are recorded by whoever holds insurance:approve.
+    ("POST", re.compile(r"^/insurance/(providers|plans|rules)$"), ("insurance:approve",)),
+    ("PATCH", re.compile(r"^/insurance/(providers|plans|rules)/[^/]+$"), ("insurance:approve",)),
+    ("POST", re.compile(r"^/insurance/claims/[^/]+/decision$"), ("insurance:approve",)),
+    ("POST", re.compile(r"^/insurance/remittances(/[^/]+/reverse)?$"), ("insurance:approve",)),
+    ("POST", re.compile(r"^/insurance/preview$"), ("insurance:read", "orders:create", "pos:create")),  # whoever may take the sale sees its split
     ("PATCH", re.compile(r"^/sales/discounts/settings$"), ("discounts:settings",)),
     ("POST", re.compile(r"^/sales/discounts/rules/[^/]+/status$"), ("discounts:activate",)),
     ("POST", re.compile(r"^/sales/discounts/campaigns"), ("discounts:promotions",)),
@@ -124,11 +140,6 @@ EXACT: list[tuple[str, re.Pattern[str], tuple[str, ...]]] = [
     ("POST", re.compile(r"^/crm/emails$"), ("campaigns:create",)),
     ("PATCH", re.compile(r"^/crm/emails/[^/]+$"), ("campaigns:update",)),
     ("DELETE", re.compile(r"^/crm/emails/[^/]+$"), ("campaigns:delete",)),
-    # Insurance: a card is recorded by whoever serves the customer; the insurer's answer and money need approval authority.
-    ("POST", re.compile(r"^/pharmacy/insurance/patient-coverages$"), ("pharmacy:create", "contacts:create")),
-    ("POST", re.compile(r"^/pharmacy/insurance/claims/[^/]+/submit$"), ("pharmacy:update",)),
-    ("POST", re.compile(r"^/pharmacy/insurance/claims/[^/]+/(decision|payment(/reverse)?)$"), ("pharmacy:approve",)),
-    ("POST", re.compile(r"^/pharmacy/insurance/(providers|plans|rules)$"), ("pharmacy:create",)),
     # Tax Management: every route checks its exact tax_* permission itself; here any tax write permission opens the door.
     *((m, re.compile(r"^/tax/"), _TAX_WRITES) for m in ("POST", "PUT", "PATCH")),
 ]
@@ -136,6 +147,7 @@ EXACT: list[tuple[str, re.Pattern[str], tuple[str, ...]]] = [
 # Lookups other modules' screens legitimately read (staff pickers, customer pickers, VAT rates at the till). A read of these paths is
 # also allowed to people holding any permission in the listed resources, so hiding a module never breaks the screen that borrows from it.
 READ_ALSO: list[tuple[re.Pattern[str], tuple[str, ...]]] = [
+    (re.compile(r"^/insurance/(cards|providers|plans)"), ("pos", "orders")),  # the till looks up a patient's insurance card
     (re.compile(r"^/hr/employees"), ("services", "appointments", "queue", "service_commissions", "orders", "pos")),
     (re.compile(r"^/sales/customers"), ("services", "appointments", "queue", "accounts_receivable", "accounts_payable", "repairs", "items")),
     (re.compile(r"^/accounting/tax/rates"), ("orders", "pos", "invoices", "items")),
@@ -149,8 +161,8 @@ READ_ALSO: list[tuple[re.Pattern[str], tuple[str, ...]]] = [
     (re.compile(r"^/tax/"), ("tax_rules", "tax_returns", "tax_payments", "tax_reconciliation", "tax_adjustments", "tax_settings", "tax_ledger")),
 ]
 
-# POSTs that only compute or look something up and change nothing.
-READ_ONLY_POSTS = re.compile(r"(/calculate/|/search$|/preview$)")
+# POSTs that only compute or look something up and change nothing. An insurance split tells what a patient's card covers, so it has its own rule.
+READ_ONLY_POSTS = re.compile(r"(/calculate/|/search$|(?<!/insurance)/preview$)")
 
 _PREFIX = re.compile(r"^/api/v\d+/tenants")
 
@@ -170,6 +182,10 @@ def decide(module: str, method: str, path: str, permissions: Iterable[str]) -> t
             return bool(held & set(needed)), " or ".join(needed)
     resources = next((r for p, r in PATH_RESOURCES if p.match(path)), MODULE_RESOURCES[module])
     actions = WRITE_ACTIONS[method]
+    if method == "POST" and not _RECORD_ID.search(path):
+        # A POST that names no existing record makes new ones: that needs Create (or Approve), never just Edit. Edit only
+        # covers actions on a record that exists (receive, cancel, close…), so the everyday Edit tick can't create things.
+        actions = frozenset({"create", "approve"})
     allowed = any(f"{r}:{a}" in held for r in resources for a in actions)
     return allowed, f"a {'/'.join(sorted(actions))} permission in {module}"
 
@@ -213,7 +229,8 @@ def require_module_write(module: str) -> Callable[..., Awaitable[None]]:
                 log.warning("access.denied", extra={"_extra_fields": {"user_id": str(user.id), "module": module, "method": request.method, "path": request.url.path}})
                 raise ForbiddenError(f"You don't have access to this. Ask an administrator for {needed}.")
             return
-        allowed, needed = decide(module, request.method, tenant_path(request.url.path),
+        # Expenses and Debt Management sit under /accounting but are checked against their own areas.
+        allowed, needed = decide(child if child in MODULE_RESOURCES else module, request.method, tenant_path(request.url.path),
                                  permissions_for_method(request.method, user.permissions_names, getattr(user, "role_permissions_names", user.permissions_names), path=tenant_path(request.url.path)))
         if not allowed:
             log.warning("access.denied", extra={"_extra_fields": {"user_id": str(user.id), "module": module, "method": request.method, "path": request.url.path}})

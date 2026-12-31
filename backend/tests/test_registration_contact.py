@@ -20,11 +20,9 @@ def _req(**kw):
 
 
 async def test_preferred_contact_is_stored_and_defaults_to_email(db):
-    await auth_service.register(db, _req(preferred_contact="all"))
-    await auth_service.register(db, _req(preferred_contact="phone"))
-    await auth_service.register(db, _req(preferred_contact="whatsapp"))
-    await auth_service.register(db, _req())
-    rows = (await db.execute(select(Tenant).where(Tenant.subscription_status == "pending").order_by(Tenant.created_at.desc()).limit(4))).scalars().all()
+    slugs = [(await auth_service.register(db, _req(**kw))).tenant_slug
+             for kw in ({"preferred_contact": "all"}, {"preferred_contact": "phone"}, {"preferred_contact": "whatsapp"}, {})]
+    rows = (await db.execute(select(Tenant).where(Tenant.slug.in_(slugs)))).scalars().all()
     assert sorted(t.preferred_contact for t in rows) == ["all", "email", "phone", "whatsapp"]
 
 
@@ -42,11 +40,24 @@ def test_admin_email_tells_the_reviewer_how_to_reach_the_business():
     assert "Prefers" not in email_mod._pending_signup_body("Old", "old", "https://x")      # callers that don't pass it are unchanged
 
 
-async def test_existing_register_flow_still_pending_and_inactive(db):
+async def test_register_activates_the_business_and_signs_the_owner_in(db):
+    """No approval step: the business is active at once, the owner gets tokens, and must still choose a plan."""
+    from app.core.security import decode_token
+    from app.modules.billing.service import overview
+
     res = await auth_service.register(db, _req())
-    assert res.pending_approval is True
+    assert res.pending_approval is False and res.access_token and res.refresh_token and res.user
     t = (await db.execute(select(Tenant).where(Tenant.slug == res.tenant_slug))).scalars().one()
-    assert t.is_active is False and (await db.execute(select(User).where(User.tenant_id == t.id))).scalars().one().role == "owner"
+    owner = (await db.execute(select(User).where(User.tenant_id == t.id))).scalars().one()
+    assert t.is_active is True and t.subscription_status == "active" and t.billing_required is True
+    assert owner.role == "owner" and decode_token(res.access_token)["sub"] == str(owner.id)
+    info = await overview(db, owner, t.id)
+    assert info["subscription"] is None and info["onboarding_required"] is True
+
+
+def test_admin_email_for_an_active_signup_asks_for_no_approval():
+    body = email_mod._pending_signup_body("Business", "business", "https://example.com", approval=False)
+    assert "waiting for approval" not in body and "Its account is active" in body and "Open in admin portal" in body
 
 
 async def test_admin_tenant_list_and_detail_return_the_preferred_contact(db):
@@ -82,3 +93,10 @@ async def test_admin_tenant_list_and_detail_return_the_preferred_contact(db):
 def test_all_contact_preference_is_described_in_admin_email():
     body = email_mod._pending_signup_body("Business", "business", "https://example.com", preferred_contact="all")
     assert "WhatsApp, phone call and email" in body
+
+
+async def test_register_needs_only_the_person_the_business_is_named_in_onboarding(db):
+    n = uuid.uuid4().hex[:8]
+    res = await auth_service.register(db, RegisterRequest(email=f"{n}@example.com", full_name="Aline Uwase", password="Passw0rd!x"))
+    t = (await db.execute(select(Tenant).where(Tenant.slug == res.tenant_slug))).scalars().one()
+    assert t.name == "Aline's business" and t.is_active and res.access_token

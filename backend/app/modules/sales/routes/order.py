@@ -141,8 +141,8 @@ async def create_order(data: OrderCreate, db: DbSession, current_user: CurrentUs
     _require_tenant(current_user.tenant_id)
     from app.modules.sales.service.customer_lifecycle import require_usable
     await require_usable(db, current_user.tenant_id, data.customer_id)  # new sales only name active customers; history is untouched
-    if data.insurance_coverage_id is not None:
-        from app.modules.pharmacy.service.access import require_insurance
+    if data.insurance_card_id is not None:
+        from app.modules.insurance.checkout import require_insurance
         await require_insurance(db, current_user.tenant_id, current_user)
     if data.pricing_channel == "pos":  # a till sale needs the POS module for the business and for this person
         from app.modules.tenants import service as tenant_service

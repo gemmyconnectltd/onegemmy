@@ -50,15 +50,14 @@ async def create_customer(db: AsyncSession, tenant_id: uuid.UUID, data: Customer
                 raise ConflictError(f"A customer with this {what} already exists: {match}. Select that customer instead.")
     insurance = getattr(data, "insurance", None)
     if insurance is not None:
-        from app.modules.pharmacy.service.access import require_insurance
+        from app.modules.insurance.checkout import require_insurance
         await require_insurance(db, tenant_id, actor)
     obj = Customer(tenant_id=tenant_id, **data.model_dump(exclude={"source", "insurance"}))
     obj = await CustomerRepository(db).save(obj)
     if insurance is not None:  # the customer and their card are saved together, or not at all
-        from app.modules.pharmacy.schemas import InsurancePatientCoverageCreate
-        from app.modules.pharmacy.service import create_coverage
-        await create_coverage(db, tenant_id, InsurancePatientCoverageCreate(customer_id=obj.id, **insurance.model_dump()), actor=actor,
-                              commit=False, field_prefix="insurance.")
+        from app.modules.insurance.schemas import CardIn
+        from app.modules.insurance.service import save_card
+        await save_card(db, tenant_id, actor, CardIn(customer_id=obj.id, **insurance.model_dump()), commit=False, prefix="insurance.")
     if actor is not None:
         from app.modules.sales.service.customer_lifecycle import _audit
         await _audit(db, tenant_id, actor, "customer.created", obj, f"Customer {obj.name} created")

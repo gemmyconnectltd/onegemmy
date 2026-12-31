@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { apiErrorMessage, errorCategory, fieldErrorsOf, type ErrorCategory } from "@/lib/api/errors";
-import { toast } from "@/lib/feedback";
+import { toast, wasPresented } from "@/lib/feedback";
 
 /** The submission lifecycle every save follows (docs/ERROR_HANDLING.md): idle → submitting → success | failure.
  *
@@ -39,7 +39,7 @@ export function useSubmit<A extends unknown[], R>(
     } catch (caught) {
       setErrorState(caught);
       const { errorToast, onError } = optionsRef.current;
-      if (errorToast) toast(apiErrorMessage(caught), errorCategory(caught) === "TRANSACTION_STATE" ? "warning" : "error");
+      if (errorToast && !wasPresented(caught)) toast(apiErrorMessage(caught), errorCategory(caught) === "TRANSACTION_STATE" ? "warning" : "error");
       onError?.(caught);
       return undefined;
     } finally {

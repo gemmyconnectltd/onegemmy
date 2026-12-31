@@ -12,7 +12,6 @@ import uuid
 from sqlalchemy import select
 
 import app.main  # noqa: F401  (registers every ORM model)
-
 from app.core.database import AsyncSessionLocal
 from app.modules.manufacturing.service.backfill import backfill_tenant
 from app.modules.tenants.models import Tenant

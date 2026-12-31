@@ -83,6 +83,7 @@ export interface Tenant {
   preferred_contact?: "email" | "phone" | "whatsapp" | "all";
   business_type: string | null;
   industry: string | null;
+  business_kind?: string | null;
   business_category: string | null;
   employee_count: string | null;
   business_location: string | null;
@@ -115,11 +116,24 @@ export interface TenantUpdateInput {
   country?: string | null;
   business_type?: string | null;
   industry?: string | null;
+  business_kind?: string | null;
   business_category?: string | null;
   employee_count?: string | null;
   business_location?: string | null;
   heard_about?: string | null;
   referral_code?: string | null;
+}
+
+/** GET /tenants/me/onboarding: the Business details choices and where this business stands, read from its data. */
+export interface OnboardingTask { key: string; title: string; body: string; href: string; done: boolean; count: number; group: "data" | "ready" }
+export interface Onboarding {
+  business_name: string;
+  steps: { welcome: boolean; business: boolean; plan: boolean; setup: boolean };
+  tasks: OnboardingTask[];
+  options: {
+    business_types: { value: string; label: string; description: string }[];
+    industries: { value: string; label: string }[]; business_kinds: Record<string, { value: string; label: string; template: string }[]>; business_categories: string[]; employee_counts: string[]; heard_about: string[];
+  };
 }
 
 const T = "/tenants";
@@ -131,6 +145,7 @@ export const tenantsApi = {
     request<SingleResponse<TenantModules>>(`${T}/me/modules`),
   setModule: (key: string, enabled: boolean) =>
     request<SingleResponse<TenantModules>>(`${T}/me/modules/${key}`, { method: "PATCH", body: JSON.stringify({ enabled }) }),
+  onboarding: () => request<SingleResponse<Onboarding>>(`${T}/me/onboarding`),
   getCurrent: () =>
     request<SingleResponse<Tenant>>(`${T}/me/current`),
   update: (id: string, data: TenantUpdateInput) =>

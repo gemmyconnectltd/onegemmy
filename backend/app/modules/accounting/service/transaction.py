@@ -294,7 +294,7 @@ _PAYMENT_METHOD_ACCOUNTS: dict[str, tuple[str, str]] = {
     "mobile money": ("1020", "Mobile Money"),
     "bank transfer": ("1010", "Bank"),
     "bank_transfer": ("1010", "Bank"),
-    # The insurer's share of a pharmacy sale: owed by the insurer until its claim is paid, never cash. Only claims create it.
+    # The insurer's share of a sale (Insurance module): owed by the insurer until its claim is paid, never cash. Only claims create it.
     "insurance": ("1110", "Insurance Receivable"),
 }
 

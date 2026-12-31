@@ -4,6 +4,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.exceptions import ConflictError, NotFoundError
+from app.core.permission_policy import CHECKOUT_CREATION, DEFAULT_VIEW_PERMISSIONS
 from app.modules.tenants.models import Permission, Role
 from app.modules.tenants.repository import RoleRepository
 from app.modules.tenants.schemas import RoleCreate, RoleRead, RoleUpdate
@@ -41,9 +42,15 @@ _PERMISSION_RESOURCES = [
     "vendors", "requisitions", "rfq", "purchase_orders", "goods_receipt", "contracts",
     "leads", "accounts", "contacts", "opportunities", "activities", "campaigns", "tickets",
     "bom", "routing", "mrp", "work_orders", "shop_floor", "quality", "costing",
-    "services", "appointments", "queue", "service_commissions", "pharmacy",
+    "services", "appointments", "queue", "service_commissions",
     # Discounts & promotions: create/update = manage rules, campaigns and coupons; approve = decide discount requests; read = see them and the reports.
     "discounts",
+    # Insurance: create = add a patient's insurance card (at the till too); read/update = see and send claims;
+    # approve = manage insurers, record the insurer's decision and record what insurers pay.
+    "insurance",
+    # Hospitality: create/read/update = take orders, send them, move tables, mark kitchen and bar items; approve = set up the floor,
+    # stations, choices and menu, and cancel items the kitchen or bar already received.
+    "hospitality",
     # Customer credit control: credit:approve = approve credit sales over the daily limit and set that limit.
     "credit",
     "reports",
@@ -300,8 +307,8 @@ FOCUSED_ROLES: dict[str, tuple[str, dict[str, tuple[str, ...]]]] = {
     # ── Administration, IT and compliance ──
     "Operations Manager": ("Coordinates operations across sales, stock, purchasing, production and business reports, and manages cost prices. Approves operational requests; no finance books, HR or user management.", {
         "cash_deposits": ("read", "approve"),
-        "orders": ("read", "update", "approve"), "returns": ("read", "approve"), "stock": ("read", "approve"), "purchase_orders": ("read", "approve"),
-        "requisitions": ("read", "approve"), "work_orders": ("read", "approve"), "items": ("read",), "warehouses": ("read",), "goods_receipt": ("read",),
+        "orders": ("read", "update", "approve"), "returns": ("read", "approve"), "stock": ("read", "approve"), "purchase_orders": ("read", "update", "approve"),
+        "requisitions": ("read", "approve"), "work_orders": ("read", "approve"), "items": ("read",), "warehouses": ("read",), "goods_receipt": ("read", "create", "update"),
         "contacts": ("read",), "services": ("read",), "tickets": ("read",), "reports": ("read",),
         "cost_prices": ("read", "update"),  # purchase prices are managed centrally by operations
     }),
@@ -356,7 +363,14 @@ def default_role_permissions(permissions: list[Permission]) -> dict[str, list[Pe
     }
     for name, (_, grants) in FOCUSED_ROLES.items():
         templates[name] = [p for p in permissions if p.action in grants.get(p.resource, ())]
-    return templates
+    # A role that sells also gets every selling feature at the till, stored as ticks so they can be unticked. Otherwise a
+    # template is exactly its grants (least privilege). Businesses that existed before keep the wider everyday access they
+    # already had, as ticks (migration c7e1a3f5b9d2).
+    selling = [p for p in permissions if p.name in CHECKOUT_CREATION]
+    def start(grants: list[Permission]) -> list[Permission]:
+        sells = any(p.name in ("pos:create", "orders:create") for p in grants)
+        return list({p.name: p for p in [*grants, *(selling if sells else [])]}.values())
+    return {name: start(grants) for name, grants in templates.items()}
 
 
 async def get_role(db: AsyncSession, tenant_id: uuid.UUID, role_id: uuid.UUID) -> RoleRead:
@@ -374,7 +388,8 @@ async def create_role(db: AsyncSession, tenant_id: uuid.UUID, data: RoleCreate) 
     existing = await get_role_by_name(db, tenant_id, data.name)
     if existing:
         raise ConflictError("Role with this name already exists")
-    role = Role(tenant_id=tenant_id, name=data.name, description=data.description)
+    starting = [p for p in await ensure_permissions_seeded(db) if p.name in DEFAULT_VIEW_PERMISSIONS]  # a new role starts able to look
+    role = Role(tenant_id=tenant_id, name=data.name, description=data.description, permissions=starting)
     role = await RoleRepository(db).save(role)
     await db.commit()
     return RoleRead.model_validate(role)

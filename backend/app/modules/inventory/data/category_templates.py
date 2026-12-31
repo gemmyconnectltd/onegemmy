@@ -156,6 +156,47 @@ CATEGORY_TEMPLATES: list[dict] = [
         ],
     },
     {
+        "id": "restaurant", "name": "Restaurant", "industry": "Hospitality",
+        "groups": [
+            {"name": "Food", "items": ["Starters", "Main Courses", "Grills", "Burgers", "Pizza", "Sides", "Desserts"]},
+            {"name": "Drinks", "items": ["Soft Drinks", "Juices", "Hot Drinks", "Water"]},
+            {"name": "Ingredients", "items": ["Meat & Fish", "Vegetables & Fruit", "Dairy & Eggs", "Dry Goods", "Oils & Spices"]},
+            {"name": "Packaging & Supplies", "items": ["Takeaway Packaging", "Cleaning Supplies"]},
+        ],
+    },
+    {
+        "id": "cafe", "name": "Café", "industry": "Hospitality",
+        "groups": [
+            {"name": "Coffee & Tea", "items": ["Espresso Drinks", "Filter Coffee", "Tea", "Iced Drinks"]},
+            {"name": "Food", "items": ["Breakfast", "Pastries & Cakes", "Sandwiches", "Salads"]},
+            {"name": "Drinks", "items": ["Juices & Smoothies", "Soft Drinks", "Water"]},
+            {"name": "Ingredients", "items": ["Coffee Beans", "Milk & Dairy", "Syrups", "Bakery Supplies"]},
+            {"name": "Packaging & Supplies", "items": ["Cups & Lids", "Takeaway Packaging", "Cleaning Supplies"]},
+        ],
+    },
+    {
+        "id": "bar", "name": "Bar", "industry": "Hospitality",
+        "groups": [
+            {"name": "Beer", "items": ["Bottled Beer", "Draught Beer", "Ciders"]},
+            {"name": "Spirits", "items": ["Whisky", "Vodka", "Gin", "Rum", "Liqueurs"]},
+            {"name": "Wine", "items": ["Red Wine", "White Wine", "Sparkling Wine"]},
+            {"name": "Cocktails", "items": ["Classic Cocktails", "Mocktails"]},
+            {"name": "Soft Drinks & Mixers", "items": ["Soft Drinks", "Mixers", "Water", "Energy Drinks"]},
+            {"name": "Bar Snacks", "items": ["Snacks", "Grills"]},
+        ],
+    },
+    {
+        "id": "bar-restaurant", "name": "Bar & Restaurant", "industry": "Hospitality",
+        "groups": [
+            {"name": "Food", "items": ["Starters", "Main Courses", "Grills", "Burgers", "Pizza", "Sides", "Desserts"]},
+            {"name": "Beer", "items": ["Bottled Beer", "Draught Beer"]},
+            {"name": "Spirits & Wine", "items": ["Whisky", "Vodka", "Gin", "Rum", "Red Wine", "White Wine"]},
+            {"name": "Cocktails", "items": ["Classic Cocktails", "Mocktails"]},
+            {"name": "Soft Drinks", "items": ["Soft Drinks", "Juices", "Hot Drinks", "Water"]},
+            {"name": "Ingredients", "items": ["Meat & Fish", "Vegetables & Fruit", "Dairy & Eggs", "Dry Goods", "Oils & Spices"]},
+        ],
+    },
+    {
         "id": "farm-supply", "name": "Farm Supply Store", "industry": "Agriculture",
         "groups": [
             {"name": "Seeds & Seedlings", "items": ["Vegetable Seeds", "Grain Seeds", "Seedlings"]},

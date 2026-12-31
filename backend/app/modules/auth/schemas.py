@@ -7,15 +7,15 @@ from app.shared.schemas import TrimmedModel
 
 
 class RegisterRequest(TrimmedModel):
-    tenant_name: str
-    tenant_slug: str
+    # The business is named in onboarding (Business details), so signup needs only the person. Without a name the
+    # business is called "<first name>'s business" until then.
+    tenant_name: str | None = None
+    tenant_slug: str | None = None
     email: EmailStr
     full_name: str
     password: str
 
-    # Business information — collected on the register form's second step.
-    # All optional, so the endpoint keeps working if the frontend ever
-    # trims this step down or a field is left blank.
+    # Business information: asked in onboarding now; still accepted here so older clients keep working.
     country: str | None = None
     # Derived from the selected country on the frontend (only for countries
     # whose real currency this platform actually supports end-to-end) and
@@ -80,12 +80,16 @@ class TokenResponse(BaseModel):
 
 
 class RegisterResponse(BaseModel):
-    """Self-service signups land inactive until a platform admin approves
-    them — see auth.service.register — so no tokens are issued yet."""
+    """Self-service signups are active at once and signed in (see auth.service.register); the owner then
+    chooses a plan in onboarding. pending_approval stays for older clients and is always False."""
 
-    pending_approval: bool = True
+    pending_approval: bool = False
     tenant_slug: str
     business_code: str | None = None  # the PESAA Business Identification Code issued at sign-up
+    access_token: str | None = None
+    refresh_token: str | None = None
+    token_type: str = "bearer"
+    user: TokenUserInfo | None = None
 
 
 class ForgotPasswordRequest(TrimmedModel):

@@ -1,13 +1,14 @@
 "use client";
 
 import { useSyncExternalStore } from "react";
-import { AlertTriangle, CheckCircle2, Info, Loader2, X, XCircle } from "lucide-react";
+import { AlertTriangle, CheckCircle2, Info, Loader2, ShieldAlert, X, XCircle } from "lucide-react";
+import { Button } from "./Button";
 import { ConfirmDialog } from "./ConfirmDialog";
-import { DrawerLayer } from "./Drawer";
-import { dismissToast, feedbackStore, type Toast } from "@/lib/feedback";
+import { Drawer, DrawerLayer } from "./Drawer";
+import { closeBlocked, dismissToast, feedbackStore, type Toast } from "@/lib/feedback";
 import { cn } from "@/lib/utils";
 
-const empty = { confirm: null, toasts: [] };
+const empty = { confirm: null, toasts: [], blocked: null };
 
 const TONES: Record<Toast["tone"], { Icon: typeof Info; color: string }> = {
   success: { Icon: CheckCircle2, color: "text-(--success)" },
@@ -19,9 +20,21 @@ const TONES: Record<Toast["tone"], { Icon: typeof Info; color: string }> = {
 
 /** Renders the app's confirm dialog (above any open drawer) and its toasts. Mounted once in the providers. */
 export function FeedbackHost() {
-  const { confirm, toasts } = useSyncExternalStore(feedbackStore.subscribe, feedbackStore.get, () => empty);
+  const { confirm, toasts, blocked } = useSyncExternalStore(feedbackStore.subscribe, feedbackStore.get, () => empty);
   return (
     <>
+      {/* Why an action was refused, the same way everywhere in the ERP. */}
+      {blocked && (
+        <DrawerLayer depth={19}>
+          <Drawer open side="center" size="sm" title={blocked.title} onClose={closeBlocked} trackChanges={false}
+            footer={<div className="flex justify-end"><Button onClick={closeBlocked} autoFocus>OK</Button></div>}>
+            <div role="alert" className="flex items-start gap-3 p-5 text-sm text-foreground">
+              <ShieldAlert size={20} aria-hidden className="mt-0.5 shrink-0 text-(--warning)" />
+              <p className="min-w-0">{blocked.message}</p>
+            </div>
+          </Drawer>
+        </DrawerLayer>
+      )}
       {confirm && (
         <DrawerLayer depth={20}>
           <ConfirmDialog open title={confirm.title} message={confirm.message} confirmLabel={confirm.confirmLabel} cancelLabel={confirm.cancelLabel}

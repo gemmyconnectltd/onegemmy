@@ -35,7 +35,7 @@ from app.core.currency import format_money
 PAPERS = {"80mm": 80 * mm, "58mm": 58 * mm, "A4": A4[0]}
 A4_COLUMN = 120 * mm  # on A4 the receipt keeps a readable column, centred, instead of stretching across the sheet
 METHODS = {"cash": "Cash", "mobile": "Mobile Money", "mobile_money": "Mobile Money", "momo": "Mobile Money", "card": "Card", "bank": "Bank Transfer",
-           "bank_transfer": "Bank Transfer", "credit": "Credit", "cheque": "Cheque"}
+           "bank_transfer": "Bank Transfer", "credit": "Credit", "cheque": "Cheque", "insurance": "Insurance"}
 
 
 def _method(value: str | None) -> str:

@@ -1,8 +1,9 @@
 "use client";
+import { useUrlFlag } from "@/lib/useUrlFlag";
 import { Input } from "@/components/ui/Form";
 import { useAppConfig } from "@/lib/appConfig";
 
-import { useState } from "react";
+import { useCallback, useState } from "react";
 import { Layers, Plus, Search, Edit2, Trash2, Package, Check, X, Sparkles } from "lucide-react";
 import { useCategories, useCreateCategory, useUpdateCategory, useDeleteCategory } from "@/lib/api/hooks";
 import { Button } from "@/components/ui/Button";
@@ -35,6 +36,7 @@ export function CategoriesManager({ embedded = false }: AttributeManagerProps) {
   const [editName, setEditName] = useState("");
   const [editDesc, setEditDesc] = useState("");
   const [showImport, setShowImport] = useState(false);
+  useUrlFlag("templates", useCallback(() => setShowImport(true), []));
 
   const categoriesQ = useCategories();
   const { data, isLoading } = categoriesQ;

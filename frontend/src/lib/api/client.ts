@@ -1,4 +1,5 @@
 import { errorFromBody, FILE_TIMEOUT_MS, REQUEST_TIMEOUT_MS, toRequestError, type ApiError } from "./errors";
+import { showBlocked } from "../feedback";
 import { clearApiQueryCache } from "./queryClient";
 
 // The backend now runs on a VPS, not Render — there's no fixed production
@@ -48,6 +49,20 @@ async function fetchWithTimeout(url: string, options: RequestInit, timeoutMs: nu
     clearTimeout(id);
     outer?.removeEventListener("abort", forward);
   }
+}
+
+/** A save or action the server refused for a reason the person must act on (a rule such as "settle the bill first", a missing
+ *  permission, a clash, a record that is gone) pops up the same way everywhere. Field problems stay under their fields; reads,
+ *  look-ups and flows that handle their own answer (approval, changed prices, sign-in) are left alone. */
+function presentRefusal(error: ApiError, method: string | undefined, path: string) {
+  if (!method || method.toUpperCase() === "GET" || /\/(search|preview|calculate)(\/|$|\?)|^\/(auth|ai)\//.test(path)) return;
+  if (error.code === "APPROVAL_REQUIRED" || error.code === "PRICE_CHANGED" || error.kind === "session") return;
+  if (Object.keys(error.fieldErrors ?? {}).some((key) => key !== "__all__")) return;
+  const title = error.status === 403 ? "You don't have permission for this"
+    : error.status === 404 ? "This record is no longer available"
+    : error.status === 409 ? "This can't be done right now"
+    : error.status === 400 || error.status === 422 ? "This can't be done yet" : null;
+  if (title && error.detail) showBlocked(error, { title, message: error.detail });
 }
 
 async function httpError(res: Response): Promise<ApiError> {
@@ -193,7 +208,11 @@ export async function request<T>(path: string, options: RequestInit = {}, timeou
     throw { status: 401, detail: "Your session has expired. Please sign in again.", kind: "session" } satisfies ApiError;
   }
 
-  if (!res.ok) throw await httpError(res);
+  if (!res.ok) {
+    const error = await httpError(res);
+    presentRefusal(error, options.method, path);
+    throw error;
+  }
   return res.json();
 }
 

@@ -1,5 +1,6 @@
 "use client";
 
+import { wasPresented } from "@/lib/feedback";
 import { useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import Link from "next/link";
@@ -38,7 +39,7 @@ export function FormRow({ children, className = "" }: { children: ReactNode; cla
 export function FormErrorSummary({ errors, error, title }: { errors?: string[] | string | null | undefined; error?: unknown; title?: string }) {
   const items: { message: string; field?: string }[] = [];
   for (const text of (Array.isArray(errors) ? errors : errors ? [errors] : []).filter(Boolean)) items.push({ message: text });
-  if (error) {
+  if (error && !wasPresented(error)) {  // a refusal already explained in the app-wide pop-up isn't repeated here
     const fields = fieldErrorsOf(error);
     const entries = Object.entries(fields).filter(([key]) => key !== "__all__");
     if (entries.length) for (const [field, message] of entries) items.push({ field, message });

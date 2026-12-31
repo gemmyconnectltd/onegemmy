@@ -98,7 +98,7 @@ async def test_branch_staff_without_receivables_get_a_clear_refusal_not_a_server
     tenant, _ann, _ben, _owner, client, sale = await team(db, monkeypatch)
     ju = Branch(tenant_id=tenant.id, name="QA-ju")
     catalog = {p.name: p for p in await ensure_permissions_seeded(db)}
-    role = Role(tenant_id=tenant.id, name="QA-Seller", permissions=[catalog[n] for n in ("orders:create", "orders:read", "pos:create", "pos:read", "contacts:create")])
+    role = Role(tenant_id=tenant.id, name="QA-Seller", permissions=[catalog[n] for n in ("orders:create", "orders:read", "pos:create", "pos:read", "contacts:create", "credit:create")])
     db.add_all([ju, role])
     await db.flush()
     seller = User(tenant_id=tenant.id, full_name="QA-Seller ju", email=f"{uuid.uuid4().hex}@example.test", hashed_password="x", is_active=True,

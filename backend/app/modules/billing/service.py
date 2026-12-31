@@ -4,6 +4,7 @@ import uuid
 from datetime import UTC, datetime, timedelta
 
 from fastapi.encoders import jsonable_encoder
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.exceptions import ConflictError, ForbiddenError, ValidationError
@@ -148,12 +149,16 @@ async def preview_change(
     repo = BillingRepository(db)
     await repo.tenant(tenant_id, lock=True)
     sub = await repo.subscription(tenant_id)
-    if sub and sub.status in {"past_due", "suspended"}:
-        raise ValidationError("Settle outstanding invoices before changing plans")
-    if sub and await repo.pending_invoice(tenant_id):
+    # A platform admin may move a business that owes money: its never-paid invoices are cancelled on confirm and the new plan
+    # starts a fresh period today. A business itself must settle first; part-paid invoices always block.
+    restart = own is None and sub is not None and (
+        sub.status in {"past_due", "suspended"} or await repo.pending_invoice(tenant_id) or sub.period_end <= now_utc())
+    if restart:
+        await unpaid_to_cancel(repo, tenant_id)
+    elif sub and sub.status in {"past_due", "suspended"} or sub and await repo.pending_invoice(tenant_id):
         raise ValidationError("Settle outstanding invoices before changing plans")
     plan = await repo.plan(data.plan_id)
-    if sub and sub.status not in {"canceled", "expired"} and sub.period_end <= now_utc():
+    if not restart and sub and sub.status not in {"canceled", "expired"} and sub.period_end <= now_utc():
         raise ValidationError(
             "Your billing period ended. Settle the renewal invoice before changing plans"
         )
@@ -176,7 +181,10 @@ async def preview_change(
     )
     trial = not sub and price.terms["trial_days"] > 0
     adjustment_tax = amounts["tax"]
-    if sub and sub.status == "trialing":
+    if restart:
+        end = next_period(now, data.cycle)
+        due = amounts["total"]
+    elif sub and sub.status == "trialing":
         due = 0
         adjustment_tax = 0
     elif sub and sub.status not in {"canceled", "expired"}:
@@ -218,6 +226,7 @@ async def preview_change(
         "period_end": end.isoformat(),
         "revision": sub.revision if sub else 0,
         "trial": trial,
+        "restart": restart,
     }
     quote = BillingQuote(
         tenant_id=tenant_id,
@@ -231,11 +240,27 @@ async def preview_change(
     return {"quote_id": str(quote.id), "expires_at": quote.expires_at, **preview}
 
 
+async def unpaid_to_cancel(repo: BillingRepository, tenant_id: uuid.UUID) -> list[BillingInvoice]:
+    """The business's outstanding invoices, all never paid and with no payment under way; otherwise refuses."""
+    invoices = list((await repo.db.execute(select(BillingInvoice).where(
+        BillingInvoice.tenant_id == tenant_id, BillingInvoice.status.in_(["open", "partially_paid", "overdue"])).with_for_update())).scalars())
+    for invoice in invoices:
+        if invoice.paid > 0:
+            raise ValidationError(f"Invoice {invoice.number} is partly paid. Settle or refund it before changing the plan")
+        if await repo.payment_in_flight(invoice.id):
+            raise ValidationError(f"A payment for invoice {invoice.number} is being processed. Try again once it finishes")
+    return invoices
+
+
 def validate_usage(terms: dict, usage: dict) -> None:
     for resource, field in (("users", "max_users"), ("branches", "max_branches")):
         maximum = terms.get(field)
         if maximum is not None and usage[resource] > maximum:
-            raise ValidationError(f"Current {resource} exceed this plan's allowance")
+            noun = resource[:-1] if usage[resource] == 1 else resource
+            allowed = f"{maximum} {resource[:-1] if maximum == 1 else resource}"
+            raise ValidationError(
+                f"This business has {usage[resource]} active {noun} but this plan allows {allowed}. "
+                f"Choose a bigger plan, or deactivate {usage[resource] - maximum} first")
 
 
 async def sync_tenant(repo: BillingRepository, sub: BillingSubscription) -> None:
@@ -323,7 +348,16 @@ async def confirm_change(
     usage = await repo.usage(tenant_id)
     if usage != {"users": quote.preview["seats"], "branches": quote.preview["branches"]}:
         raise ConflictError("Usage changed; request a new preview")
-    if sub and await repo.pending_invoice(tenant_id):
+    restart = bool(quote.preview.get("restart"))
+    cancelled: list[str] = []
+    if restart:
+        authorize(actor, "update", platform=True)
+        for invoice in await unpaid_to_cancel(repo, tenant_id):
+            invoice.status = "void"
+            cancelled.append(invoice.number)
+            await audit(db, actor, tenant_id, "invoice_voided", invoice,
+                        {"status": "void", "reason": f"Plan changed by a platform admin (quote {quote.id})"})
+    elif sub and await repo.pending_invoice(tenant_id):
         raise ConflictError("An outstanding invoice must be settled first")
     before = serialize(sub) if sub else {}
     new = sub is None
@@ -337,6 +371,7 @@ async def confirm_change(
     sub.recurring_net = p["subtotal"]
     if (
         new
+        or restart
         or (before["cycle"] != sub.cycle and before["status"] != "trialing")
         or before.get("status") in {"canceled", "expired"}
     ):
@@ -373,7 +408,7 @@ async def confirm_change(
         tenant_id,
         "plan_changed",
         sub,
-        {"before": before, "after": serialize(sub), "quote": p},
+        {"before": before, "after": serialize(sub), "quote": p, "cancelled_invoices": cancelled},
     )
     await notice(
         db,
@@ -465,6 +500,8 @@ async def overview(db: AsyncSession, actor: User, tenant_id: uuid.UUID) -> dict:
     return {
         "subscription": serialize(sub) if sub else None,
         "enrollment_required": enrollment_required,
+        # A business that must be billed and has never chosen a plan: its owner is taken to onboarding to choose one.
+        "onboarding_required": sub is None and tenant.billing_required,
         "legacy_plan": tenant.subscription_plan if not sub and not enrollment_required else None,
         "plan_name": (await repo.plan(sub.plan_id)).name if sub else None,
         "usage": await repo.usage(tenant_id),

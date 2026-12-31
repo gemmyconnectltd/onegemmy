@@ -44,7 +44,7 @@ class ReturnRead(BaseModel):
     currency_code: str | None = None
     exchange_rate: Decimal | None = None
     base_refund_amount: Decimal | None = None
-    # The insurer's part of refund_amount (Pharmacy): taken off the claim, not paid out to the customer.
+    # The insurer's part of refund_amount (Insurance): taken off the claim, not paid out to the customer.
     insurance_refund_amount: Decimal = Decimal(0)
     status: str
     processed_by: uuid.UUID | None

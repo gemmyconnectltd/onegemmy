@@ -116,7 +116,7 @@ function Configuration({ f }: { f: FeatureDetail }) {
   };
   const save = () => run({ name: form.name.trim(), description: form.description.trim() || null, default_enabled: form.default_enabled });
   return <div className="space-y-4">
-    <UsageCard title="Details" subtitle="The key never changes. Businesses see the name and description.">
+    <UsageCard title="Details" subtitle="The key never changes. Businesses see the name and description; the description is the benefit line on plan cards (say what it does for the business).">
       <div className="grid gap-4 py-2 sm:grid-cols-2">
         <Field label="Key" hint="Stable identifier used by plans and the product. Cannot be changed."><Input value={f.key} readOnly /></Field>
         <Field label="Name" required><Input value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} /></Field>

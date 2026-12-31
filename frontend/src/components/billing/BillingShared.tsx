@@ -10,6 +10,15 @@ import { currencyDecimals, formatMoney } from "@/lib/money";
 
 export const billingMoney = (amount: number, currency: string) => formatMoney(amount / 10 ** currencyDecimals(currency), currency);
 export const billingDate = (value: string) => new Intl.DateTimeFormat("en-GB", { dateStyle: "medium", timeZone: "UTC" }).format(new Date(value));
+/** What a plan really allows of users or branches, from its included count, its limit (null = none) and the monthly
+ *  price of each extra one: "Unlimited branches", "Up to 20 users", "5 users included, then RWF 2,000/month each". */
+export function planAllowance(included: number, max: number | null, extraMonthly: number, currency: string, noun: "user" | "branch") {
+  const plural = (n: number) => `${n} ${n === 1 ? noun : noun === "branch" ? "branches" : "users"}`;
+  const many = noun === "branch" ? "branches" : "users";
+  if (max === null) return extraMonthly > 0 ? `${plural(included)} included, then ${billingMoney(extraMonthly, currency)}/month each` : `Unlimited ${many}`;
+  if (max > included && extraMonthly > 0) return `${plural(included)} included, up to ${max} at ${billingMoney(extraMonthly, currency)}/month each`;
+  return max === 1 ? plural(1) : `Up to ${plural(max)}`;
+}
 export function BillingStatus({ value }: { value: string }) {
   const cls = ["active", "paid", "succeeded"].includes(value) ? "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400" : ["failed", "overdue", "suspended", "past_due"].includes(value) ? "bg-red-500/10 text-red-600 dark:text-red-400" : "bg-surface text-muted";
   return <span className={`inline-flex rounded-full px-2.5 py-1 text-[11px] font-semibold capitalize ${cls}`}>{value.replaceAll("_", " ")}</span>;

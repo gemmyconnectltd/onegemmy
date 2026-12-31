@@ -2,11 +2,11 @@ import type React from "react";
 import type { LucideIcon } from "lucide-react";
 import { tillManagementEnabled } from "./features";
 import type { MfgTerm } from "./api/manufacturing";
-import { Activity, ArrowLeftRight, Award, Banknote, BarChart2, BookOpen, Boxes, Building2, CalendarClock, CalendarDays, ChartColumnIncreasing, ClipboardCheck, ClipboardList, Clock, CreditCard, Crown, DollarSign, Factory, FileCheck2, FileText, Gauge, Hammer, HandCoins, Handshake, Landmark, Layers, LayoutDashboard, LifeBuoy, ListChecks, ListOrdered, Mail, Megaphone, Package, PackagePlus, Receipt, ReceiptText, RotateCcw, Scale, ScanLine, Settings, ShieldCheck, ShoppingBag, ShoppingCart, Sparkles, Star, Tag, Target, TrendingUp, Truck, UserCheck, UserCog, UserPlus, Users, Wallet, Warehouse } from "lucide-react";
+import { Activity, ArrowLeftRight, Award, Banknote, BarChart2, ChefHat, BookOpen, Boxes, Building2, CalendarClock, CalendarDays, ChartColumnIncreasing, ClipboardCheck, ClipboardList, Clock, CreditCard, Crown, DollarSign, Factory, FileText, Gauge, Hammer, HandCoins, Handshake, Landmark, Layers, LayoutDashboard, LifeBuoy, ListChecks, ListOrdered, Mail, Megaphone, Package, PackagePlus, Receipt, ReceiptText, RotateCcw, Scale, ScanLine, Settings, ShieldCheck, ShieldPlus, ShoppingBag, ShoppingCart, Sparkles, Star, Tag, Target, TrendingUp, Truck, UserCheck, UserCog, UserPlus, Users, UtensilsCrossed, Wallet, Warehouse } from "lucide-react";
 
 export type ModuleKey =
   | "debts" | "expenses" | "sales" | "services" | "accounting" | "hr" | "crm" | "procurement" | "cash"
-  | "manufacturing" | "pharmacy" | "customers" | "inventory" | "reports" | "settings" | "repairs" | "tax";
+  | "manufacturing" | "customers" | "inventory" | "reports" | "settings" | "repairs" | "tax" | "insurance" | "hospitality";
 
 
 export interface NavConfigItem {
@@ -154,13 +154,6 @@ export const MODULE_NAV: Record<ModuleKey, NavConfigItem[]> = {
     { nameKey: "costRates", label: "Production Costing", href: "/manufacturing/cost-rates", icon: Banknote, group: "Costing", requires: "costing:read", feature: "mfg_conversion_costing" },
     { nameKey: "mfgSettings", label: "Settings", href: "/manufacturing/settings", icon: Settings, group: "Settings" },
   ],
-  pharmacy: [
-    { nameKey: "insuranceOverview", label: "Overview", href: "/pharmacy/insurance", icon: LayoutDashboard, exact: true, group: "Insurance", feature: "pharmacy", requires: "pharmacy:read" },
-    { nameKey: "insuranceProviders", label: "Providers", href: "/pharmacy/insurance/providers", icon: Building2, group: "Insurance setup", feature: "pharmacy", requires: "pharmacy:read" },
-    { nameKey: "insurancePlans", label: "Plans", href: "/pharmacy/insurance/plans", icon: ShieldCheck, group: "Insurance setup", feature: "pharmacy", requires: "pharmacy:read" },
-    { nameKey: "insuranceRules", label: "Coverage rules", href: "/pharmacy/insurance/rules", icon: ListChecks, group: "Insurance setup", feature: "pharmacy", requires: "pharmacy:read" },
-    { nameKey: "insuranceClaims", label: "Claims", href: "/pharmacy/insurance/claims", icon: FileCheck2, group: "Insurance operations", feature: "pharmacy", requires: "pharmacy:read" },
-  ],
   inventory: [
     { nameKey: "overview",  href: "/inventory",           icon: LayoutDashboard, exact: true },
     { nameKey: "stock",     href: "/inventory/stock",      icon: Layers,
@@ -204,6 +197,22 @@ export const MODULE_NAV: Record<ModuleKey, NavConfigItem[]> = {
   repairs: [
     { nameKey: "allJobs", href: "/repairs", icon: Hammer, exact: true },
   ],
+  hospitality: [
+    { nameKey: "floor", label: "Floor & orders", href: "/hospitality", icon: LayoutDashboard, exact: true, activeFor: ["/hospitality/orders"] },
+    { nameKey: "kitchen", label: "Kitchen & bar", href: "/hospitality/kitchen", icon: ChefHat },
+    { nameKey: "reservations", label: "Reservations", href: "/hospitality/reservations", icon: CalendarDays },
+    { nameKey: "recipes", label: "Recipes & waste", href: "/hospitality/recipes", icon: BookOpen },
+    { nameKey: "reports", label: "Dashboard & reports", href: "/hospitality/reports", icon: BarChart2, requires: "hospitality:approve" },
+    { nameKey: "setup", label: "Setup", href: "/hospitality/setup", icon: Settings },
+  ],
+  insurance: [
+    { nameKey: "claims", label: "Claims", href: "/insurance", icon: FileText, exact: true },
+    { nameKey: "overview", label: "Overview", href: "/insurance/overview", icon: LayoutDashboard },
+    { nameKey: "insurers", label: "Insurers", href: "/insurance/insurers", icon: ShieldCheck },
+    { nameKey: "plans", label: "Plans", href: "/insurance/plans", icon: Layers },
+    { nameKey: "rules", label: "Coverage rules", href: "/insurance/rules", icon: ListChecks },
+    { nameKey: "cards", label: "Patients' cards", href: "/insurance/cards", icon: CreditCard },
+  ],
   services: [
     { nameKey: "appointments",     href: "/services/appointments", feature: "appointments",     icon: CalendarDays },
     { nameKey: "walkIns",          href: "/services/walk-ins", feature: "queue",         icon: ListChecks },
@@ -215,8 +224,6 @@ export const MODULE_NAV: Record<ModuleKey, NavConfigItem[]> = {
 
 /** Modules run as separate systems: the second sidebar shows only the pages of the area (group) you are in. */
 // Manufacturing uses separate workflow areas in its secondary navigation.
-// Pharmacy insurance pages belong to one shared tab row, so they are not
-// filtered by the setup/operations group labels below.
 export const AREA_MODULES: ReadonlySet<ModuleKey> = new Set<ModuleKey>(["manufacturing"]);
 
 export function isModuleLinkActive(path: string, item: NavConfigItem) {
@@ -248,6 +255,7 @@ export const PRIMARY_NAV_GROUPS: PrimaryNavGroup[] = [
   { id: "workspace", label: "Workspace", items: [{ name: "Overview", href: "/dashboard", icon: LayoutDashboard, tour: "dashboard", ownerOnly: true }] },
   { id: "operations", label: "Operations", items: [
     { name: "Point of Sale", href: "/pos", icon: ScanLine, feature: "pos", access: "pos" },
+    { name: "Restaurant & Bar", href: "/hospitality", icon: UtensilsCrossed, feature: "hospitality", module: "hospitality" },
     { name: "Sales", href: "/sales", icon: ShoppingCart, feature: "sales", module: "sales" },
     { name: "Discounts & Promotions", href: "/sales/discounts", icon: Tag, feature: "discounts", access: "discounts", permission: "discounts:read" },
     { name: "Inventory", href: "/inventory", icon: Warehouse, feature: "inventory", module: "inventory" },
@@ -272,11 +280,9 @@ export const PRIMARY_NAV_GROUPS: PrimaryNavGroup[] = [
     { name: "Reports", href: "/manufacturing/analytics", icon: BarChart2, feature: "manufacturing", module: "manufacturing" },
     { name: "Manufacturing Settings", href: "/manufacturing/settings", icon: Settings, feature: "manufacturing", module: "manufacturing" },
   ] },
-  { id: "pharmacy", label: "Pharmacy", items: [
-    { name: "Insurance Management", href: "/pharmacy/insurance", icon: ShieldCheck, feature: "pharmacy", module: "pharmacy", tour: "pharmacy-insurance" },
-  ] },
   { id: "relationships", label: "Relationships", items: [
     { name: "Customers", href: "/customers", icon: Users, feature: "sales", module: "customers" },
+    { name: "Insurance", href: "/insurance", icon: ShieldPlus, feature: "insurance", module: "insurance" },
     { name: "CRM", href: "/crm", icon: Megaphone, feature: "crm", module: "crm" },
   ] },
   { id: "finance", label: "Finance", items: [
@@ -321,7 +327,6 @@ export const MODULE_TITLES: Record<ModuleKey, { title: string; icon: LucideIcon;
   inventory: { title: "Inventory", icon: Warehouse, blurb: "Overview, products, stock and transfers" },
   procurement: { title: "Purchases", icon: ShoppingBag, blurb: "Suppliers and purchase orders" },
   manufacturing: { title: "Manufacturing", icon: Factory, blurb: "Production, recipes, materials, quality, costs and reports" },
-  pharmacy: { title: "Pharmacy", icon: Package, blurb: "Insurance management and pharmacy workflows" },
   services: { title: "Services", icon: CalendarClock, blurb: "Bookings and staff" },
   customers: { title: "Customers", icon: Users, blurb: "Directory and loyalty" },
   expenses: { title: "Expenses", icon: Receipt, blurb: "Spending and categories" },
@@ -334,6 +339,8 @@ export const MODULE_TITLES: Record<ModuleKey, { title: string; icon: LucideIcon;
   reports: { title: "Business Reports", icon: ChartColumnIncreasing, blurb: "Sales, operations and performance" },
   settings: { title: "Settings", icon: Settings, blurb: "Business, team and billing" },
   repairs: { title: "Repairs", icon: Hammer, blurb: "Jobs in progress" },
+  hospitality: { title: "Restaurant & Bar", icon: UtensilsCrossed, blurb: "Tables, orders, kitchen and bar" },
+  insurance: { title: "Insurance", icon: ShieldPlus, blurb: "Claims, insurers, plans and patients' cards" },
 };
 export const ADMIN_NAV_ITEMS: PrimaryNavItem[] = [
   {name: "Overview", href: "/admin", icon: LayoutDashboard},

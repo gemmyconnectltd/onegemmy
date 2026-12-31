@@ -12,13 +12,14 @@ import { QtyInput } from "./QtyInput";
 import { IconBadge, getProductIcon, productAccent } from "./icons";
 import { resolveUploadUrl } from "@/lib/api/client";
 import type { CartItem } from "./types";
-import { pharmacyApi, type ApiCustomer } from "@/lib/api";
+import { type ApiCustomer } from "@/lib/api";
 import { useCreateCustomer, useUpdateCustomer, useCustomerDebtSnapshot } from "@/lib/api/hooks";
 import { useCan } from "@/lib/can";
 import { FieldErrors, Input } from "@/components/ui/Form";
 import { FormErrorSummary, FormSection } from "@/components/ui/FormKit";
 import { Toggle } from "@/components/ui/Toggle";
-import { EMPTY_CARD, InsuranceCardFields, cardInput, cardProblem, type CardForm } from "@/components/pharmacy/CustomerInsurance";
+import { CardFields, EMPTY_CARD, cardBody, cardProblems, type CardValues } from "@/components/insurance/CardForm";
+import { insuranceApi } from "@/lib/api/insurance";
 import { useInsuranceOn } from "@/lib/insurance";
 import { SaleDate } from "./SaleDate";
 import { useBackdating } from "@/lib/backdating";
@@ -33,7 +34,7 @@ interface CartPanelProps {
   fmt: (v: number) => string;
   onCustomerChange: (id: string, name: string) => void;
   /** The card of a customer just added here with insurance, to use for this sale. */
-  onInsuranceCard?: (coverageId: string) => void;
+  onInsuranceCard?: (cardId: string) => void;
   saleAt: string | null;
   onSaleAtChange: (value: string | null) => void;
   /** The people a sale can be credited to. With one person there is nothing to choose, so the picker is hidden. */
@@ -85,7 +86,7 @@ export function CartPanel({
   // Off for every new customer: most pay 100% themselves.
   const insuranceOn = useInsuranceOn();
   const [hasInsurance, setHasInsurance] = useState(false);
-  const [card, setCard] = useState<CardForm>(EMPTY_CARD);
+  const [card, setCard] = useState<CardValues>(EMPTY_CARD);
   const [cardMissing, setCardMissing] = useState<string | null>(null);
   const [savingCust, setSavingCust] = useState(false);
   const resetCard = () => { setHasInsurance(false); setCard(EMPTY_CARD); setCardMissing(null); };
@@ -129,7 +130,7 @@ export function CartPanel({
     e.preventDefault();
     if (savingCust) return;
     const withCard = insuranceOn && !editingId && !duplicate && hasInsurance;
-    const missing = withCard ? cardProblem(card) : null;
+    const missing = withCard ? (Object.values(cardProblems(card))[0] ?? null) : null;
     setCustError(null); setCardMissing(missing);
     if (missing) return;
     setSavingCust(true);
@@ -140,9 +141,9 @@ export function CartPanel({
         return;
       }
       if (duplicate) { pickCustomer(duplicate.id, duplicate.name); return; }
-      const res = await createCustomer.mutateAsync({ name: newCust.name.trim(), phone: newCust.phone.trim() || null, email: newCust.email.trim() || null, customer_type: newCust.type, address: newCust.address.trim() || null, tin: newCust.tin.trim() || null, source: "pos", is_active: true, ...(withCard ? { insurance: cardInput(card) } : {}) });
+      const res = await createCustomer.mutateAsync({ name: newCust.name.trim(), phone: newCust.phone.trim() || null, email: newCust.email.trim() || null, customer_type: newCust.type, address: newCust.address.trim() || null, tin: newCust.tin.trim() || null, source: "pos", is_active: true, ...(withCard ? { insurance: cardBody(card) } : {}) });
       // The customer is saved by now: if their card can't be read back, the cashier picks it in the payment panel.
-      const saved = withCard ? await pharmacyApi.coverages(1, { customer_id: res.data.id }).then((r) => r.data.items.find((c) => !c.unusable_reason), () => undefined) : undefined;
+      const saved = withCard ? await insuranceApi.cards({ customer_id: res.data.id }).then((r) => r.data.find((c) => !c.unusable_reason), () => undefined) : undefined;
       pickCustomer(res.data.id, res.data.name);
       if (saved) onInsuranceCard?.(saved.id);
     } catch (err) {
@@ -344,7 +345,7 @@ export function CartPanel({
                       <div><p className="text-[13px] font-semibold">Has insurance</p><p className="text-xs text-muted">{hasInsurance ? "Their card is saved and used for this sale." : "Leave off for customers who pay 100% themselves."}</p></div>
                       <Toggle checked={hasInsurance} onChange={(on) => { setHasInsurance(on); setCardMissing(null); }} label="Has insurance" />
                     </div>
-                    {hasInsurance && <FieldErrors errors={fieldErrorsOf(custError)}><FormSection variant="plain" title="Insurance card"><InsuranceCardFields prefix="insurance." card={card} onChange={(patch) => { setCardMissing(null); setCard((c) => ({ ...c, ...patch })); }} /></FormSection></FieldErrors>}
+                    {hasInsurance && <FieldErrors errors={fieldErrorsOf(custError)}><FormSection variant="plain" title="Insurance card"><CardFields prefix="insurance." card={card} onChange={(patch) => { setCardMissing(null); setCard((c) => ({ ...c, ...patch })); }} /></FormSection></FieldErrors>}
                   </div>}
                   <FormErrorSummary errors={cardMissing} error={custError} />
                   <div className="flex gap-2">

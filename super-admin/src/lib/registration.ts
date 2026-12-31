@@ -1,6 +1,6 @@
-// The business details a new business gives on the public signup form (frontend/src/app/(auth)/register/page.tsx), so a
-// business onboarded here by Pesaa staff is described exactly like one that signed up itself. The lists must stay the same
-// as the signup form's: scripts/registration-options.test.mjs compares them.
+// The business details a business gives in its own onboarding (backend/app/modules/tenants/onboarding.py), so a business
+// onboarded here by Pesaa staff is described exactly like one that set itself up. The stored values must stay the same
+// as onboarding's: scripts/registration-options.test.mjs compares them.
 import worldCountries from "world-countries";
 
 export const BUSINESS_TYPES = [
@@ -11,7 +11,22 @@ export const BUSINESS_TYPES = [
   { value: "unregistered", label: "Not Registered", desc: "Informal / unregistered" },
 ];
 
-export const INDUSTRIES = ["Retail", "Wholesale", "Manufacturing", "Services", "Hospitality", "Technology", "Agriculture", "Construction", "Healthcare", "Education", "Other"];
+/** Industry: `value` is stored on the business; `label` (with examples in brackets) is only shown in dropdowns. */
+export const INDUSTRIES = [
+  { value: "Retail", label: "Retail (Shop, Supermarket, Boutique)" },
+  { value: "Wholesale", label: "Wholesale (Bulk Supplier, Distributor)" },
+  { value: "Retail & Wholesale", label: "Retail & Wholesale (Sells Both Ways)" },
+  { value: "Manufacturing", label: "Manufacturing (Factory, Workshop, Food Processing)" },
+  { value: "Services", label: "Services (Salon, Cleaning, Repairs)" },
+  { value: "Hospitality", label: "Hospitality (Bar, Restaurant, Hotel)" },
+  { value: "Technology", label: "Technology (Software, Electronics, IT)" },
+  { value: "Agriculture", label: "Agriculture (Farm, Livestock, Agro-inputs)" },
+  { value: "Construction", label: "Construction (Contractor, Building Materials)" },
+  { value: "Healthcare", label: "Healthcare (Clinic, Hospital, Lab)" },
+  { value: "Pharmacy", label: "Pharmacy (Drugstore, Medical Supplies)" },
+  { value: "Education", label: "Education (School, Training Centre)" },
+  { value: "Other", label: "Other" },
+];
 export const BUSINESS_CATEGORIES = ["Product-based", "Service-based", "Mixed (Products & Services)"];
 export const EMPLOYEE_COUNTS = ["Just me", "2-5", "6-10", "11-50", "51-200", "200+"];
 export const HEARD_ABOUT = ["Social media", "Friend or colleague", "Search engine", "Advertisement", "Other"];

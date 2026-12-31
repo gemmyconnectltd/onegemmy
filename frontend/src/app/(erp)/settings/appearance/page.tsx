@@ -1,24 +1,23 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useState } from "react";
 import { useAppConfig } from "@/lib/appConfig";
 import { DEFAULT_BRAND_COLOR } from "@/lib/config";
-import { useCurrentTenant, useUpdateMyTenant, useUploadMyTenantLogo } from "@/lib/api/hooks";
-import { Check, Moon, Sun, Upload, Loader2, Building2, X } from "lucide-react";
+import { useCurrentTenant, useUpdateMyTenant } from "@/lib/api/hooks";
+import { LogoUploader } from "@/components/settings/LogoUploader";
+import { Check, Moon, Sun, Loader2, X } from "lucide-react";
 import { LoadError } from "@/components/ui/LoadState";
 
 const HEX_RE = /^#[0-9a-fA-F]{6}$/;
 
 export default function AppearancePage() {
   const {
-    theme, setTheme, brandColor, setBrandColor, logoUrl, setLogoUrl, brandColorPresets,
+    theme, setTheme, brandColor, setBrandColor, brandColorPresets,
     locale, setLocale, locales,
   } = useAppConfig();
   const tenantQ = useCurrentTenant();
   const { data: tenant } = tenantQ;
   const updateTenant = useUpdateMyTenant();
-  const uploadLogo = useUploadMyTenantLogo();
-  const fileInputRef = useRef<HTMLInputElement>(null);
   const [hexInput, setHexInput] = useState(brandColor);
   const [error, setError] = useState<string | null>(null);
 
@@ -33,17 +32,6 @@ export default function AppearancePage() {
       setBrandColor(previous);
       setHexInput(previous);
       setError("Couldn't save your brand color. Try again.");
-    }
-  };
-
-  const handleLogoFile = async (file: File) => {
-    if (!tenant) return;
-    setError(null);
-    try {
-      const res = await uploadLogo.mutateAsync({ id: tenant.id, file });
-      setLogoUrl(res.data.logo_url);
-    } catch {
-      setError("Couldn't upload that logo. Use a PNG, JPEG or WEBP under 2MB.");
     }
   };
 
@@ -143,35 +131,7 @@ export default function AppearancePage() {
           <h2 className="text-[15px] font-semibold text-foreground">Company Logo</h2>
           <p className="text-[13px] text-muted mt-0.5">PNG, JPEG or WEBP, up to 2MB.</p>
         </div>
-        <div className="flex items-center gap-4">
-          <div className="w-16 h-16 rounded-xl border border-border bg-surface flex items-center justify-center overflow-hidden flex-shrink-0">
-            {logoUrl ? (
-              // eslint-disable-next-line @next/next/no-img-element
-              <img src={logoUrl} alt="Company logo" className="w-full h-full object-contain" />
-            ) : (
-              <Building2 size={22} className="text-muted" />
-            )}
-          </div>
-          <button
-            onClick={() => fileInputRef.current?.click()}
-            disabled={uploadLogo.isPending || !tenant}
-            className="flex items-center gap-2 px-4 py-2 border border-border rounded-lg text-[13px] font-semibold text-foreground hover:border-accent transition-colors disabled:opacity-50"
-          >
-            {uploadLogo.isPending ? <Loader2 size={14} className="animate-spin" /> : <Upload size={14} />}
-            {logoUrl ? "Replace logo" : "Upload logo"}
-          </button>
-          <input
-            ref={fileInputRef}
-            type="file"
-            accept="image/png,image/jpeg,image/webp"
-            className="hidden"
-            onChange={(e) => {
-              const file = e.target.files?.[0];
-              if (file) handleLogoFile(file);
-              e.target.value = "";
-            }}
-          />
-        </div>
+        <LogoUploader onError={setError} />
       </section>
 
       {/* Language */}

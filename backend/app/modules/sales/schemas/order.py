@@ -71,9 +71,9 @@ class OrderCreate(BaseModel):
     for_delivery: bool = False
     # An approved price-override request (Approvals) letting lines sell below the price list, where the business requires one.
     price_override_approval_id: uuid.UUID | None = None
-    # Pharmacy: the customer's insurance membership this sale is charged to. Leave it out and the customer pays 100%.
+    # The customer's insurance card this sale is charged to. Leave it out and the customer pays 100%.
     # amount_paid / payments then cover the customer's part only; the server works out the insurer's share.
-    insurance_coverage_id: uuid.UUID | None = None
+    insurance_card_id: uuid.UUID | None = None
     # The insurer's share the till showed: a different share on the server refuses the sale (409) so nobody is charged a surprise.
     expected_insurance_amount: Decimal | None = Field(default=None, ge=0)
 
@@ -187,8 +187,8 @@ class OrderRead(BaseModel):
     amount_paid: float = 0
     due_date: date | None = None
     outstanding_balance: float = 0
-    # Pharmacy insurance: what the insurer covers of `total` (counted in amount_paid) and what is left for the customer.
-    insurance_coverage_id: uuid.UUID | None = None
+    # Insurance: what the insurer covers of `total` (counted in amount_paid) and what is left for the customer.
+    insurance_card_id: uuid.UUID | None = None
     insurance_amount: float = 0
     customer_total: float | None = None
     # Currency context. `subtotal`/`discount`/`tax`/`total`/`amount_paid`/`outstanding_balance` are in

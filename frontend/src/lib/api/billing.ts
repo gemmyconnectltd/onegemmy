@@ -34,6 +34,8 @@ export interface BillingRefund {
 }
 export interface BillingOverview {
   enrollment_required: boolean;
+  /** The business must be billed and has never chosen a plan: the owner is sent to onboarding to choose one. */
+  onboarding_required?: boolean;
   subscription: BillingSubscription | null; legacy_plan: string | null; plan_name: string | null;
   usage: { users: number; branches: number }; outstanding: { currency: string; amount: number }[];
 }
@@ -56,6 +58,7 @@ export interface BillingReport {
   payments: { currency: string; status: string; count: number; amount: number }[];
 }
 export interface BillingPage<T> { items: T[]; total: number; page: number; page_size: number; total_pages: number }
+export interface PlanBenefit { key: string; name: string; benefit: string | null }
 export interface BillingRecords { plans: BillingPlan; subscriptions: BillingSubscription; invoices: BillingInvoice; payments: BillingPayment }
 export type BillingKind = keyof BillingRecords;
 export type BillingFilters = { page?: number; page_size?: number; q?: string; status?: string; currency?: string; plan_id?: string; invoice_id?: string; payment_id?: string; tenant_id?: string; from_date?: string; to_date?: string };
@@ -70,6 +73,8 @@ export function createBillingApi(base: string) {
   return {
     records: <K extends BillingKind>(kind: K, filters: BillingFilters) => request<Envelope<BillingPage<BillingRecords[K]>>>(`${base}/${kind}?${query(filters)}`),
     detail: <K extends BillingKind>(kind: K, id: string) => request<Envelope<BillingRecords[K]>>(`${base}/${kind}/${id}`),
+    /** Each active plan's benefits (what each feature does for the business) and its feature list with display names (features sold within another, such as POS in Sales, included). */
+    planFeatures: () => request<Envelope<{ plans: { id: string; benefits: PlanBenefit[]; modules: { key: string; name: string }[] }[] }>>("/public/pricing"),
     overview: (tenantId?: string) => request<Envelope<BillingOverview>>(`${base}${tenantId ? `/tenants/${tenantId}` : "/overview"}`),
     preview: (data: ChangePlanInput, tenantId?: string) => post<BillingQuote>(`${tenantId ? `/tenants/${tenantId}` : ""}/preview`, data, crypto.randomUUID()),
     confirm: (quoteId: string, key: string, tenantId?: string) => post<{ subscription: BillingSubscription; invoice: BillingInvoice | null }>(`${tenantId ? `/tenants/${tenantId}` : ""}/confirm`, { quote_id: quoteId }, key),

@@ -8,7 +8,7 @@ Usage:
 import argparse
 import asyncio
 
-from sqlalchemy import select, func
+from sqlalchemy import func, select
 
 from app.core.database import AsyncSessionLocal
 from app.core.logging import get_logger, setup_logging

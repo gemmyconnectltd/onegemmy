@@ -187,7 +187,7 @@ async def reverse_payment(
     if payment.status != _REVERSIBLE_ONLY:
         raise ValidationError("This payment has already been reversed")
     if not from_claim and payment.payment_method == "insurance":
-        raise ValidationError("This is the insurer's share of the sale. Reject or cancel its claim in Pharmacy › Insurance claims instead.")
+        raise ValidationError("This is the insurer's share of the sale. Record the insurer's decision on its claim in Insurance › Claims instead.")
 
     from app.modules.accounting.repository.reporting import ReportingRepository
     await ReportingRepository(db).lock_tenant(tenant_id)

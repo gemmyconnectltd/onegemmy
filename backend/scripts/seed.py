@@ -17,16 +17,12 @@ from app.core.config import settings
 from app.core.database import AsyncSessionLocal
 from app.core.logging import get_logger
 from app.core.security import hash_password
+from app.modules.insurance.models import InsurancePlan, InsuranceProvider, InsuranceRule
 from app.modules.inventory.models.brand import Brand
 from app.modules.inventory.models.category import Category
 from app.modules.inventory.models.product import Product
 from app.modules.inventory.models.supplier import Supplier
 from app.modules.inventory.models.unit import Unit
-from app.modules.pharmacy.models import (
-    InsuranceCoverageRule,
-    InsurancePlan,
-    InsuranceProvider,
-)
 from app.modules.tenants.models import Permission, Role, Tenant, User
 from app.modules.tenants.repository import TenantRepository
 
@@ -45,12 +41,11 @@ RESOURCES = [
     "vendors", "requisitions", "rfq", "purchase_orders", "goods_receipt", "contracts",
     "leads", "accounts", "contacts", "opportunities", "activities", "campaigns", "tickets",
     "bom", "routing", "mrp", "work_orders", "shop_floor", "quality", "costing",
-    "pharmacy",
 ]
 ACTIONS = ["create", "read", "update", "delete", "approve"]
 
 ROLE_RESOURCES: dict[str, list[str]] = {
-    "Inventory Manager":   ["items", "warehouses", "stock", "orders", "pricing", "returns", "pharmacy"],
+    "Inventory Manager":   ["items", "warehouses", "stock", "orders", "pricing", "returns"],
     "Accounting Manager":     ["invoices", "chart_of_accounts", "journal_entries", "accounts_payable",
                             "accounts_receivable", "banking", "fixed_assets", "budgeting", "expenses", "tax"],
     "HR Manager":          ["employees", "organization", "recruitment", "attendance", "leave",
@@ -274,7 +269,6 @@ async def seed_tenant(session: AsyncSession, td: TenantDef, all_permissions: lis
             full_name=full_name, role="member",
             role_id=business_roles[role_name].id,
             is_active=True, is_superuser=False,
-            disabled_modules=["pharmacy"],
         ))
     await session.flush()
 
@@ -336,13 +330,13 @@ async def seed_pharmacy_insurance(session: AsyncSession) -> None:
     """Seed an idempotent insurance catalogue for the pharmacy demo tenant.
 
     These are configuration records only. Claims stay empty until a real sale is
-    linked to a patient coverage; the insurance module does not create POS data.
+    charged to a patient's insurance card; the insurance module does not create POS data.
     """
     tenant = await TenantRepository(session).get_by_slug("kigali-care-pharmacy")
     if tenant is None:
         return
-    if "pharmacy" not in (tenant.module_activation or {}):  # an opt-in module: this demo business uses it
-        tenant.module_activation = {**(tenant.module_activation or {}), "pharmacy": True}
+    if "insurance" not in (tenant.features or {}):  # off by default: this demo business uses it
+        tenant.features = {**(tenant.features or {}), "insurance": True}
 
     provider_specs = [
         ("RCH", "Rwanda Community Health", "Member Services", "+250788900100", "claims@rch.example"),
@@ -393,8 +387,8 @@ async def seed_pharmacy_insurance(session: AsyncSession) -> None:
                 provider_id=providers[provider_code].id,
                 name=name,
                 code=code,
-                default_insurer_percent=insurer_percent,
-                maximum_insurer_amount=maximum_amount,
+                coverage_percent=insurer_percent,
+                maximum_amount=maximum_amount,
                 notes=notes,
             )
             session.add(plan)
@@ -427,21 +421,22 @@ async def seed_pharmacy_insurance(session: AsyncSession) -> None:
         if (product_sku and product_id is None) or (category_name and category_id is None):
             continue
         rule = (await session.execute(
-            select(InsuranceCoverageRule).where(
-                InsuranceCoverageRule.tenant_id == tenant.id,
-                InsuranceCoverageRule.plan_id == plans[plan_code].id,
-                InsuranceCoverageRule.product_id == product_id,
-                InsuranceCoverageRule.category_id == category_id,
+            select(InsuranceRule).where(
+                InsuranceRule.tenant_id == tenant.id,
+                InsuranceRule.plan_id == plans[plan_code].id,
+                InsuranceRule.product_id == product_id,
+                InsuranceRule.category_id == category_id,
             )
         )).scalar_one_or_none()
         if rule is None:
-            session.add(InsuranceCoverageRule(
+            session.add(InsuranceRule(
                 tenant_id=tenant.id,
+                provider_id=plans[plan_code].provider_id,
                 plan_id=plans[plan_code].id,
                 product_id=product_id,
                 category_id=category_id,
-                insurer_percent=insurer_percent,
-                maximum_insurer_amount=maximum_amount,
+                coverage_percent=insurer_percent,
+                maximum_amount=maximum_amount,
                 notes=notes,
                 is_active=True,
             ))

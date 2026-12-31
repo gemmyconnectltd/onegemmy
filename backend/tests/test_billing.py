@@ -699,3 +699,41 @@ async def test_with_the_write_block_off_a_suspended_subscription_blocks_nothing(
         await enforce_write(b.db, b.tenant.id, "/api/v1/tenants/sales/orders", "POST")
     monkeypatch.setattr(settings, "ENFORCE_SUBSCRIPTION_WRITE_BLOCK", False)
     await enforce_write(b.db, b.tenant.id, "/api/v1/tenants/sales/orders", "POST")  # off: nothing is blocked
+
+
+@pytest.mark.db
+async def test_platform_admin_moves_a_past_due_business_and_voids_its_unpaid_invoice(billing):
+    b = billing
+    await subscribe(b, await b.plan(trial_days=7))
+    sub = await BillingRepository(b.db).subscription(b.tenant.id)
+    sub.period_start = service.now_utc() - timedelta(days=8)
+    sub.period_end = service.now_utc() - timedelta(hours=1)
+    await b.db.commit()
+    await process_subscription(b.db, b.tenant.id)
+    assert sub.status == "past_due"
+    cheaper = await b.plan(monthly=5000, trial_days=0)
+    request = ChangeRequest(plan_id=cheaper["id"], currency="RWF")
+    with pytest.raises(ValidationError):  # the business itself must settle first
+        await service.preview_change(b.db, b.owner, b.tenant.id, request)
+    quote = await service.preview_change(b.db, b.admin, b.tenant.id, request)
+    assert quote["restart"] and quote["due_now"] == quote["recurring"] > 0
+    result = await service.confirm_change(b.db, b.admin, b.tenant.id, uuid.UUID(quote["quote_id"]), str(uuid.uuid4()))
+    invoices = (await b.db.scalars(select(BillingInvoice).where(BillingInvoice.tenant_id == b.tenant.id).order_by(BillingInvoice.created_at))).all()
+    assert [i.status for i in invoices] == ["void", "open"]
+    assert invoices[1].total == quote["recurring"] and result["subscription"]["period_end"] > service.now_utc().isoformat()
+
+
+@pytest.mark.db
+async def test_platform_admin_cannot_void_a_part_paid_invoice(billing):
+    b = billing
+    await subscribe(b, await b.plan(trial_days=7))
+    sub = await BillingRepository(b.db).subscription(b.tenant.id)
+    sub.period_start = service.now_utc() - timedelta(days=8)
+    sub.period_end = service.now_utc() - timedelta(hours=1)
+    await b.db.commit()
+    await process_subscription(b.db, b.tenant.id)
+    invoice = (await b.db.scalars(select(BillingInvoice).where(BillingInvoice.tenant_id == b.tenant.id))).one()
+    invoice.paid, invoice.status = 1, "partially_paid"
+    await b.db.commit()
+    with pytest.raises(ValidationError, match="partly paid"):
+        await service.preview_change(b.db, b.admin, b.tenant.id, ChangeRequest(plan_id=(await b.plan(monthly=5000))["id"], currency="RWF"))

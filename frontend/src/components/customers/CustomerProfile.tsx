@@ -11,7 +11,7 @@ import type { CustomerSection, CustomerSectionPage } from "@/lib/api/sales";
 import { formatMoney } from "@/lib/money";
 import { Button } from "@/components/ui/Button";
 import { PageLoader } from "@/components/ui/PageLoader";
-import { CustomerInsurancePanel } from "@/components/pharmacy/CustomerInsurance";
+import { CustomerInsurancePanel } from "@/components/insurance/CustomerInsurance";
 import { SaleDocumentById } from "@/components/sales/SaleDocumentDrawer";
 import { BranchFilter, FinancialError } from "@/components/accounting/FinancialShared";
 import { TableState } from "@/components/ui/TableState";

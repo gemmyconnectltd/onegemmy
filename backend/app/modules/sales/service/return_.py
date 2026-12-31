@@ -185,7 +185,7 @@ async def _approve_lines(db: AsyncSession, tenant_id: uuid.UUID, ret: Return, us
 
 async def _settle_insurer(db: AsyncSession, tenant_id: uuid.UUID, ret: Return, items: list[ReturnItem]) -> None:
     """An insured sale: the insurer's part of the refund comes off its claim, so the customer only gets back what they paid."""
-    from app.modules.pharmacy.service.checkout import take_return
+    from app.modules.insurance.checkout import take_return
     ret.insurance_refund_amount = await take_return(db, tenant_id, ret.order_id, items, ret.currency_code or await get_base_currency(db, tenant_id))
 
 

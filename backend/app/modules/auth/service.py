@@ -9,7 +9,7 @@ from app.core.config import settings
 from app.core.email import (
     send_password_reset_email,
     send_pending_signup_email,
-    send_registration_received_email,
+    send_welcome_email,
 )
 from app.core.exceptions import ConflictError, NotFoundError, UnauthorizedError, ValidationError
 from app.core.logging import get_logger
@@ -103,10 +103,10 @@ def _issue_tokens(user: User) -> TokenResponse:
 async def register(db: AsyncSession, data: RegisterRequest) -> RegisterResponse:
     log.info("auth.register.attempt", extra={"_extra_fields": {"email": data.email, "tenant_slug": data.tenant_slug}})
 
-    if not data.tenant_name.strip():
-        raise ValidationError("Business name is required")
     if not data.full_name.strip():
         raise ValidationError("Full name is required")
+    if not (data.tenant_name or "").strip():
+        data.tenant_name = f"{data.full_name.strip().split()[0]}'s business"
     from app.modules.tenants.slug import allocate_slug
     validate_password_strength(data.password)
     normalized_slug = await allocate_slug(db, data.tenant_slug or data.tenant_name)
@@ -116,19 +116,17 @@ async def register(db: AsyncSession, data: RegisterRequest) -> RegisterResponse:
         log.warning("auth.register.email_conflict", extra={"_extra_fields": {"email": data.email}})
         raise ConflictError("Email already registered")
 
-    # New signups land inactive — a platform superadmin must approve them
-    # (POST /admin/tenants/{id}/activate) before anyone can log in. This is
-    # the same is_active flag suspend/activate already uses, so an unapproved
-    # signup and a suspended tenant are both blocked identically at login.
-    #
-    # New businesses inherit platform defaults, including Services.
+    # Self-service signups are active at once: the owner is signed in and chooses a plan in onboarding
+    # (billing.overview reports onboarding_required until a subscription exists). New businesses inherit
+    # platform defaults, including Services.
     features: dict = {}
 
     tenant = Tenant(
         name=data.tenant_name,
         slug=normalized_slug,
-        is_active=False,
-        subscription_status="pending",
+        is_active=True,
+        subscription_status="active",
+        billing_required=True,
         features=features,
         country=data.country,
         # The frontend derives this from the selected country, but a public
@@ -176,9 +174,10 @@ async def register(db: AsyncSession, data: RegisterRequest) -> RegisterResponse:
 
     invalidate_analytics_cache()
 
-    log.info("auth.register.pending", extra={"_extra_fields": {"user_id": str(user.id), "tenant_id": str(tenant.id)}})
+    log.info("auth.register.success", extra={"_extra_fields": {"user_id": str(user.id), "tenant_id": str(tenant.id)}})
 
-    await send_registration_received_email(to=user.email, full_name=user.full_name, tenant_name=tenant.name)
+    await send_welcome_email(to=user.email, full_name=user.full_name, tenant_name=tenant.name, tenant_slug=tenant.slug,
+                             dashboard_url=f"{settings.FRONTEND_URL}/onboarding")
 
     # role == "superadmin" specifically — not just tenant_id is None +
     # is_superuser, which an orphaned ex-tenant-owner could also match
@@ -197,9 +196,17 @@ async def register(db: AsyncSession, data: RegisterRequest) -> RegisterResponse:
             phone=data.phone,
             preferred_contact=data.preferred_contact,
             sender="admin",
+            approval=False,
         )
 
-    return RegisterResponse(pending_approval=True, tenant_slug=tenant.slug, business_code=tenant.business_code)
+    # Signed in straight away: reload the owner with the role and permissions the token is built from.
+    owner = await UserRepository(db).get_by_email(tenant.id, data.email)
+    await record_audit(db, tenant_id=tenant.id, actor_user_id=owner.id, actor_name=owner.full_name or owner.email,
+                       action="register", entity_type="tenant", entity_id=str(tenant.id), summary="Business signed up")
+    await db.commit()
+    tokens = _issue_tokens(owner)
+    return RegisterResponse(pending_approval=False, tenant_slug=tenant.slug, business_code=tenant.business_code,
+                            access_token=tokens.access_token, refresh_token=tokens.refresh_token, user=tokens.user)
 
 
 async def login(db: AsyncSession, data: LoginRequest) -> TokenResponse:

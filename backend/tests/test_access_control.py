@@ -7,6 +7,7 @@ from sqlalchemy import select
 
 from app.core import access
 from app.core.database import get_db
+from app.core.permission_policy import BASELINE_PERMISSIONS
 from app.core.security import create_access_token
 from app.main import app
 from app.modules.tenants.models import Permission, Role, Tenant, User
@@ -49,7 +50,7 @@ def test_report_reads_need_the_reports_permission():
 def test_every_routed_module_has_a_resource_map():
     from app.api_router import api_router  # noqa: F401  (importing proves the guards are wired)
 
-    assert set(access.MODULE_RESOURCES) >= {"inventory", "sales", "accounting", "hr", "procurement", "crm", "manufacturing", "services", "repairs", "reports", "pharmacy"}
+    assert set(access.MODULE_RESOURCES) >= {"inventory", "sales", "accounting", "hr", "procurement", "crm", "manufacturing", "services", "repairs", "reports"}
 
 
 # ── HTTP: real tokens through the real dependencies ──────────────────────────
@@ -86,7 +87,7 @@ CUSTOMER = {"name": "Test Customer", "customer_type": "individual", "tin": "1002
 @pytest.mark.db
 async def test_writes_need_a_matching_permission_and_owner_is_not_restricted(db):
     try:
-        _, none_token = await _user(db, [])
+        _, none_token = await _user(db, sorted(BASELINE_PERMISSIONS))  # only the everyday ticks every existing role has
         _, reader_token = await _user(db, ["contacts:read", "expenses:read"])
         _, creator_token = await _user(db, ["contacts:create", "contacts:read"])
         _, owner_token = await _user(db, [], owner=True)
@@ -103,7 +104,7 @@ async def test_writes_need_a_matching_permission_and_owner_is_not_restricted(db)
         async with await _client(db, creator_token) as c:
             created = await c.post("/api/v1/tenants/sales/customers", json=CUSTOMER)
             assert created.status_code == 201, created.text
-            assert (await c.patch(f"/api/v1/tenants/sales/customers/{created.json()['data']['id']}", json={"name": "Renamed"})).status_code == 200  # all active business users have baseline operational edit access
+            assert (await c.patch(f"/api/v1/tenants/sales/customers/{created.json()['data']['id']}", json={"name": "Renamed"})).status_code == 403  # editing needs the Edit tick
         async with await _client(db, owner_token) as c:
             assert (await c.post("/api/v1/tenants/sales/customers", json=CUSTOMER)).status_code == 201
     finally:
@@ -140,7 +141,7 @@ async def test_default_roles_follow_least_privilege(db):
 
     member = roles["Member"]
     assert member and not any(p.endswith((":delete", ":approve")) for p in member)  # the everyday default can't delete or approve
-    assert not any(p.split(":")[0] in {"users", "roles", "billing", "tenants", "permissions", "credit"} for p in member)
+    assert not any(p.split(":")[0] in {"users", "roles", "billing", "tenants", "permissions", "credit"} for p in member if p != "credit:create")  # selling on credit at the till
     assert any(p.endswith(":delete") for p in roles["Branch Manager"])  # a manager still can
     assert not any(p.endswith(":delete") for p in roles["Viewer"]) and all(p.endswith(":read") for p in roles["Viewer"])
 

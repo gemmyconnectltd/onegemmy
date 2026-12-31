@@ -38,34 +38,6 @@ def test_access_view_marks_the_module_off_even_when_the_role_allows_it():
     assert not rows["sales"]["blocked"] and rows["sales"]["effective_view"]
 
 
-def test_pharmacy_is_an_independent_employee_switch():
-    rows = {
-        m["key"]: m
-        for m in module_access(
-            {"pharmacy:read", "pharmacy:update"},
-            False,
-            {"pharmacy": "enabled"},
-            {"pharmacy": "Pharmacy"},
-            {"pharmacy"},
-        )
-    }
-    assert rows["pharmacy"]["name"] == "Pharmacy"
-    assert rows["pharmacy"]["blocked"]
-    assert not rows["pharmacy"]["effective_view"]
-
-    restored = {
-        m["key"]: m
-        for m in module_access(
-            {"pharmacy:read", "pharmacy:update"},
-            False,
-            {"pharmacy": "enabled"},
-            {"pharmacy": "Pharmacy"},
-            set(),
-        )
-    }
-    assert restored["pharmacy"]["effective_view"]
-
-
 async def test_member_cannot_manage_employee_or_business_features_without_a_grant():
     from app.core.deps import require_permission
 
@@ -87,7 +59,7 @@ async def test_finance_child_switch_is_enforced_on_its_existing_accounting_route
     check = require_module_write("accounting")
     user = person([disabled])
     user.role = "member"
-    user.permissions_names += ["expenses:read", "expenses:update", "accounts_payable:read", "accounts_payable:update"]
+    user.permissions_names += ["expenses:read", "expenses:create", "expenses:update", "accounts_payable:read", "accounts_payable:update"]
     for method in ("GET", "POST", "PATCH"):
         with pytest.raises(ForbiddenError):
             await check(request(method, path), user)
@@ -120,7 +92,7 @@ async def test_accounting_off_does_not_block_enabled_expenses_or_debts():
     check = require_module_write("accounting")
     user = person(["accounting"])
     user.role = "member"
-    user.permissions_names += ["expenses:read", "expenses:update", "accounts_payable:read", "accounts_payable:update"]
+    user.permissions_names += ["expenses:read", "expenses:create", "expenses:update", "accounts_payable:read", "accounts_payable:update"]
     for method in ("GET", "POST", "PATCH"):
         await check(request(method, "/api/v1/tenants/expense-management/search"), user)
         await check(request(method, "/api/v1/tenants/accounting/expenses"), user)

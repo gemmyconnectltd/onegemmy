@@ -39,7 +39,10 @@ export function PurchaseDetails({id}: {id: string}) {
     {order.status === "PendingApproval" && hasPermission("purchase_orders:approve") && <Button disabled={busy} onClick={() => void transition("approve")}>Approve</Button>}
     {order.status === "Approved" && canUpdate && <Button variant="outline" disabled={busy} onClick={() => confirm({title: "Mark order sent?", message: "Confirm you have sent this order to the supplier. This records the status; it does not send an email.", confirmLabel: "Mark sent", onConfirm: () => transition("send")})}>Mark sent to supplier</Button>}
     {["Approved", "Sent", "PartiallyReceived"].includes(order.status) && canUpdate && <Link href={`/procurement/orders/${id}/receive`}><Button disabled={busy}>Receive goods</Button></Link>}
-    {order.status === "Received" && canUpdate && <Button variant="outline" disabled={busy} onClick={() => void transition("close")}>Complete purchase</Button>}
+    {/* A purchase closes only once its supplier bill is paid: until then, point to the bill instead of a button that would fail. */}
+    {order.status === "Received" && canUpdate && (order.payment_status && order.payment_status !== "Paid"
+      ? <Link href="/procurement/bills" title="Pay this order's supplier bill first; then you can complete the purchase."><Button variant="outline">Pay supplier bill</Button></Link>
+      : <Button variant="outline" disabled={busy} onClick={() => void transition("close")}>Complete purchase</Button>)}
     {["Draft", "PendingApproval", "Approved", "Sent"].includes(order.status) && canUpdate && <Button variant="ghost" disabled={busy} onClick={() => confirm({title: "Cancel purchase order?", message: `Cancel ${order.reference}? No inventory or payment is posted.`, confirmLabel: "Cancel order", danger: true, onConfirm: async () => {try {await cancel.mutateAsync(id);} catch (cause) {setError(cause);}}})}>Cancel order</Button>}
     <Button variant="outline" disabled={downloading} onClick={async () => {setDownloading(true); try {await procurementApi.downloadPurchase(id);} catch (cause) {setError(cause);} finally {setDownloading(false);}}}>{downloading ? "Preparing…" : "Download / print PDF"}</Button>
     <Link href="/procurement/orders"><Button variant="outline">Back to orders</Button></Link>

@@ -182,7 +182,7 @@ export interface ApiCategory { id: string; name: string; description: string | n
 
 export interface ApiCategoryTemplateGroup { name: string; items: string[]; }
 export interface ApiCategoryTemplate { id: string; name: string; industry: string; groups: ApiCategoryTemplateGroup[]; }
-export interface ApiCategoryTemplates { tenant_industry: string | null; existing: string[]; templates: ApiCategoryTemplate[]; }
+export interface ApiCategoryTemplates { tenant_industry: string | null; suggested_template_id?: string | null; existing: string[]; templates: ApiCategoryTemplate[]; }
 export interface ApiCategoryImportResult { created: ApiCategory[]; skipped: string[]; }
 export interface ApiBrand    { id: string; name: string; description: string | null; }
 export interface ApiUnit     { id: string; name: string; abbreviation: string | null; }

@@ -8,6 +8,8 @@ from app.modules.admin.analytics import router as admin_analytics_router
 from app.modules.admin.data_management.routes import router as admin_data_management_router
 from app.modules.admin.email_problems_routes import router as email_problems_router
 from app.modules.admin.features import router as admin_features_router
+from app.modules.admin.industries import router as admin_industries_router
+from app.modules.admin.industry_modules import router as admin_industry_modules_router
 from app.modules.admin.lifecycle import router as admin_lifecycle_router
 from app.modules.admin.ownership import router as admin_ownership_router
 from app.modules.admin.routes import router as admin_router
@@ -26,14 +28,15 @@ from app.modules.crm.routes import crm_router
 from app.modules.currency.routes import admin_router as currency_admin_router
 from app.modules.currency.routes import tenant_router as currency_tenant_router
 from app.modules.discounts.routes import router as discounts_router
+from app.modules.hospitality.routes import router as hospitality_router
 from app.modules.hr.routes import hr_router
 from app.modules.imports.routes import router as imports_router
+from app.modules.insurance.routes import router as insurance_router
 from app.modules.inventory.routes import inventory_router
 from app.modules.manufacturing.routes import manufacturing_router
 from app.modules.marketing.routes import public_router as marketing_public_router
 from app.modules.marketing.routes import router as marketing_router
 from app.modules.notifications.routes import router as notifications_router
-from app.modules.pharmacy.routes import pharmacy_router
 from app.modules.procurement.routes import procurement_router
 from app.modules.repairs.routes import router as repairs_router
 from app.modules.sales.public_receipt import router as public_receipt_router
@@ -68,6 +71,8 @@ api_router.include_router(admin_transactions_router)
 api_router.include_router(admin_lifecycle_router)
 api_router.include_router(admin_ownership_router)
 api_router.include_router(admin_features_router)
+api_router.include_router(admin_industry_modules_router)
+api_router.include_router(admin_industries_router)
 api_router.include_router(admin_data_management_router)
 api_router.include_router(traffic_admin_router)
 api_router.include_router(traffic_public_router)
@@ -91,11 +96,12 @@ api_router.include_router(sales_router, prefix="/tenants", dependencies=[Depends
 api_router.include_router(accounting_router, prefix="/tenants", dependencies=[Depends(require_feature("accounting")), Depends(require_module_write("accounting"))])
 api_router.include_router(hr_router, prefix="/tenants", dependencies=[Depends(require_feature("hr")), Depends(require_module_write("hr"))])
 api_router.include_router(procurement_router, prefix="/tenants", dependencies=[Depends(require_feature("procurement")), Depends(require_module_write("procurement"))])
-api_router.include_router(pharmacy_router, prefix="/tenants", dependencies=[Depends(require_feature("pharmacy")), Depends(require_module_write("pharmacy"))])
 api_router.include_router(crm_router, prefix="/tenants", dependencies=[Depends(require_feature("crm")), Depends(require_module_write("crm"))])
 api_router.include_router(manufacturing_router, prefix="/tenants", dependencies=[Depends(require_feature("manufacturing")), Depends(require_module_write("manufacturing"))])
 api_router.include_router(repairs_router, prefix="/tenants", dependencies=[Depends(require_feature("repairs")), Depends(require_module_write("repairs"))])
 api_router.include_router(services_router, prefix="/tenants", dependencies=[Depends(require_feature("services")), Depends(require_module_write("services"))])
+api_router.include_router(insurance_router, prefix="/tenants", dependencies=[Depends(require_feature("sales")), Depends(require_feature("insurance")), Depends(require_module_write("insurance"))])
+api_router.include_router(hospitality_router, prefix="/tenants", dependencies=[Depends(require_feature("pos")), Depends(require_feature("hospitality")), Depends(require_module_write("hospitality"))])
 # Registered last so the generic /tenants/{tenant_id} routes can never shadow a module's own /tenants/<module> path (e.g. /tenants/repairs).
 api_router.include_router(tenants_router)
 api_router.include_router(global_router)

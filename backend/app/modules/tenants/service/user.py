@@ -139,9 +139,6 @@ async def create_user(
         branch_id=data.branch_id,
         branch_ids=await _validated_branches(db, tenant_id, data.branch_id, data.branch_ids),
         department_id=data.department_id,
-        # Pharmacy is opt-in per employee. The business owner remains a full-access owner;
-        # an administrator can remove this default through Team & Access.
-        disabled_modules=["pharmacy"],
     )
     user = await UserRepository(db).save(user)
     await record_audit(

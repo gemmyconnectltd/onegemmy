@@ -28,7 +28,7 @@ export function PlanChange({ input, tenantId, onClose, onDone }: { input: Change
   const [quote, setQuote] = useState<BillingQuote | null>(null);
   const [key] = useState(() => crypto.randomUUID());
   return <Drawer open title="Review plan change" onClose={onClose} side="center" size="lg"><div className="space-y-4 p-5">
-    <p className="text-sm text-muted">Get a current quote before confirming. Existing invoices remain due.</p>
+    <p className="text-sm text-muted">Get a current quote before confirming.{tenantId ? " If the business has unpaid invoices, they are voided and the new plan is billed from today." : " Existing invoices remain due."}</p>
     <BillingError error={preview.error || confirm.error} />
     {!quote ? <Button disabled={preview.isPending} onClick={async () => { try { const r = await preview.mutateAsync({ data: input, tenantId }); setQuote(r.data); } catch { /* mutation displays error */ } }}>Calculate financial impact</Button> : <>
       <h3 className="text-sm font-bold">{quote.plan_name} · {quote.cycle}</h3>
@@ -43,6 +43,7 @@ export function PlanChange({ input, tenantId, onClose, onDone }: { input: Change
         <dt className="text-muted">Next billing date</dt><dd className="text-right">{billingDate(quote.period_end)} UTC</dd>
         <dt className="text-muted">Billable users / branches</dt><dd className="text-right">{quote.seats} / {quote.branches}</dd>
       </dl>
+      {quote.restart && <p role="status" className="rounded-lg border border-amber-500/30 bg-amber-500/5 p-3 text-xs text-amber-700 dark:text-amber-400">This business owes money on its current plan. Confirming voids its unpaid invoices (kept in the history) and starts the new plan today with a new invoice for the full period.</p>}
       {quote.trial && <p className="text-xs text-muted">Your free trial ends on the next billing date shown above.</p>}
       <p className="text-xs text-muted">Quote expires {new Date(quote.expires_at).toISOString().slice(11, 16)} UTC. Confirming creates an invoice when payment is due.</p>
       <Button disabled={confirm.isPending} onClick={async () => { try { await confirm.mutateAsync({ quoteId: quote.quote_id, key, tenantId }); onDone(); } catch { /* mutation displays error */ } }}>{confirm.isPending ? "Confirming…" : "Confirm plan change"}</Button>

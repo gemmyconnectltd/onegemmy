@@ -6,9 +6,10 @@ Usage:
     uv run python -m scripts.migrate_all --local  # local only
     uv run python -m scripts.migrate_all --neon   # neon only
 """
-import asyncio
 import sys
+
 from alembic.config import Config
+
 from alembic import command
 from app.core.config import settings
 

@@ -189,8 +189,8 @@ export interface ApiOrder {
   payment_status: "Unpaid" | "PartiallyPaid" | "Paid";
   is_overdue: boolean;
   payments: ApiOrderPayment[];
-  /** Pharmacy: the insurance card it was sold with, the insurer's share and what the customer pays. The share is 0 without insurance. */
-  insurance_coverage_id?: string | null;
+  /** The insurance card it was sold with, the insurer's share and what the customer pays. The share is 0 without insurance. */
+  insurance_card_id?: string | null;
   insurance_amount?: number;
   customer_total?: number;
   // Currency context. Amounts are in `currency_code` (null on rows from before multi-currency =

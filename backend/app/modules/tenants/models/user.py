@@ -85,4 +85,4 @@ class User(UUIDPKMixin, TimestampMixin, Base):
     def permissions_names(self) -> list[str]:
         from app.core.permission_policy import effective_permissions
         return effective_permissions(self.role_permissions_names,
-            business_user=self.tenant_id is not None and bool(self.is_active))
+            business_user=self.tenant_id is not None and bool(self.is_active), has_role=self.role_id is not None)

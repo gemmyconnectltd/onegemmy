@@ -54,7 +54,7 @@ PAYMENT_STATUS_COLORS = {"Paid": EMERALD, "PartiallyPaid": AMBER, "Unpaid": RED}
 PAYMENT_STATUS_LABELS = {"Paid": "Paid", "PartiallyPaid": "Partially paid", "Unpaid": "Unpaid"}
 # How a payment method reads on paper (the stored value is a short code; unknown codes are shown as stored).
 METHOD_LABELS = {"cash": "Cash", "mobile": "Mobile money", "momo": "Mobile money", "mobile_money": "Mobile money", "card": "Card",
-                 "bank": "Bank transfer", "bank_transfer": "Bank transfer", "credit": "On credit", "split": "Split"}
+                 "bank": "Bank transfer", "bank_transfer": "Bank transfer", "credit": "On credit", "split": "Split", "insurance": "Insurance"}
 
 
 def _method(value: str | None) -> str:

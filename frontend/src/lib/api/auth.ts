@@ -28,8 +28,8 @@ export interface ApiTokenResponse {
 }
 
 export interface ApiRegisterRequest {
-  tenant_name: string;
-  tenant_slug: string;
+  tenant_name?: string;
+  tenant_slug?: string;
   email: string;
   full_name: string;
   password: string;
@@ -50,8 +50,12 @@ export interface ApiRegisterRequest {
 }
 
 export interface ApiRegisterResponse {
+  /** Always false now: a new business is active at once and signed in (older backends may still say true). */
   pending_approval: boolean;
   tenant_slug: string;
+  access_token?: string;
+  refresh_token?: string;
+  user?: ApiTokenResponse["user"];
 }
 
 export const authApi = {

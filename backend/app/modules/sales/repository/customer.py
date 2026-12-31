@@ -21,9 +21,9 @@ def _with_status(stmt, status: str | None):
 
 
 def _has_card(tenant_id: uuid.UUID, like: str):
-    """Customers found by their insurance card number (Pharmacy memberships)."""
-    from app.modules.pharmacy.models import InsurancePatientCoverage as Membership
-    return Customer.id.in_(select(Membership.customer_id).where(Membership.tenant_id == tenant_id, Membership.member_number.ilike(like)))
+    """Customers found by their insurance card number ."""
+    from app.modules.insurance.models import InsuranceCard as Card
+    return Customer.id.in_(select(Card.customer_id).where(Card.tenant_id == tenant_id, Card.member_number.ilike(like)))
 
 
 class CustomerRepository(BaseRepository[Customer]):

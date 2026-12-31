@@ -22,7 +22,8 @@ import {
 } from "lucide-react";
 import { useCustomers, useOrders, useCreateCustomer, useUpdateCustomer, useDeleteCustomer, useBulkCreateCustomers } from "@/lib/api/hooks";
 import type { ApiCustomer, ApiOrder } from "@/lib/api/sales";
-import { CustomerInsurancePanel, EMPTY_CARD, InsuranceCardFields, cardInput, cardProblem, type CardForm } from "@/components/pharmacy/CustomerInsurance";
+import { CardFields, EMPTY_CARD, cardBody, cardProblems, type CardValues } from "@/components/insurance/CardForm";
+import { CustomerInsurancePanel } from "@/components/insurance/CustomerInsurance";
 import { Toggle } from "@/components/ui/Toggle";
 import { useInsuranceOn } from "@/lib/insurance";
 import { PaymentStatusBadge } from "@/components/accounting/InvoiceDocument";
@@ -103,7 +104,7 @@ export default function CustomersPage() {
   const insuranceOn = useInsuranceOn();
   // Off for every new customer: most pay 100% themselves, and only the ones with a card need these fields.
   const [hasInsurance, setHasInsurance] = useState(false);
-  const [card, setCard] = useState<CardForm>(EMPTY_CARD);
+  const [card, setCard] = useState<CardValues>(EMPTY_CARD);
   const wholesaleOn = useWholesaleEnabled();  // the Wholesale customer type only where Pesaa switched wholesale on
   const { currency, currencySymbol, brandColor } = useAppConfig();
   const COLOR = brandColor;
@@ -233,7 +234,7 @@ export default function CustomersPage() {
     // Every new customer, individual or business, needs a TIN (older customers without one can be saved until it is added).
     if (!form.tin.trim() && (!editing || editing.tin)) { setFormError("Enter the customer's TIN. It appears on their receipts and invoices."); return; }
     const withCard = insuranceOn && !editing && hasInsurance;
-    const cardMissing = withCard ? cardProblem(card) : null;
+    const cardMissing = withCard ? (Object.values(cardProblems(card))[0] ?? null) : null;
     if (cardMissing) { setFormError(cardMissing); return; }
     const payload = {
       name: form.name.trim(),
@@ -242,7 +243,7 @@ export default function CustomersPage() {
       address: form.address.trim() || null,
       ...(form.tin.trim() ? { tin: form.tin.trim() } : {}),
       ...(hasPermission("credit:approve") ? { credit_daily_limit: form.credit_daily_limit.trim() === "" ? null : form.credit_daily_limit } : {}),
-      ...(withCard ? { insurance: cardInput(card) } : {}),
+      ...(withCard ? { insurance: cardBody(card) } : {}),
       customer_type: form.customer_type,
       is_active: form.is_active,
     };
@@ -647,7 +648,7 @@ export default function CustomersPage() {
               <div><p className="text-[13px] font-semibold">Has insurance</p><p className="text-xs text-muted">{hasInsurance ? "Their insurer pays part of covered purchases." : "Leave off for customers who pay 100% themselves."}</p></div>
               <Toggle checked={hasInsurance} onChange={setHasInsurance} label="Has insurance" />
             </div>
-            {hasInsurance && <FormSection variant="plain" title="Insurance card"><InsuranceCardFields prefix="insurance." card={card} onChange={(patch) => setCard((c) => ({ ...c, ...patch }))} /></FormSection>}
+            {hasInsurance && <FormSection variant="plain" title="Insurance card"><CardFields prefix="insurance." card={card} onChange={(patch) => setCard((c) => ({ ...c, ...patch }))} /></FormSection>}
           </div>}
           {insuranceOn && editing && <p className="text-xs text-muted">Insurance cards are managed in the customer&apos;s details, under Insurance.</p>}
           </FieldErrors>

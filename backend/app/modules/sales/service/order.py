@@ -510,16 +510,16 @@ async def correct_order(db: AsyncSession, tenant_id: uuid.UUID, id: uuid.UUID, d
     if gross < 0:
         raise ValidationError("The sale discount cannot exceed the subtotal")
     tax, total, vat_rate, vat_lines = await _price_vat(db, tenant_id, data.items, data.discount, day)
-    from app.modules.pharmacy.service import checkout as insurance
+    from app.modules.insurance import checkout as insurance
     claim = await insurance.claim_to_correct(db, tenant_id, obj.id)
     split = None
     if claim is not None:
         if data.customer_id is not None and data.customer_id != obj.customer_id:
             raise ValidationError("This sale is charged to the customer's insurance, so its customer can't change. Void it and record a new sale.",
                                   field_errors={"customer_id": ["Void the sale to change the customer of an insurance sale"]})
-        split = await insurance.split_for(db, tenant_id, claim.patient_coverage, data.items, [line.gross for line in vat_lines.lines], day,
+        split = await insurance.correct_split(db, tenant_id, claim, data.items, [line.gross for line in vat_lines.lines], day,
                                           obj.currency_code or correction_ccy)
-    insured_before, insured_now = (float(claim.insurer_amount) if claim is not None else 0.0), (float(split.insurer) if split else 0.0)
+    insured_before, insured_now = (float(claim.claimed_amount) if claim is not None else 0.0), (float(split.insurer) if split else 0.0)
     paid = round(float(obj.amount_paid or 0) - insured_before, 2)  # what the customer paid themselves
     customer_total = round(total - insured_now, 2)
     if customer_total + _PAID_EPSILON < paid:
@@ -706,11 +706,11 @@ async def void_order(db: AsyncSession, tenant_id: uuid.UUID, id: uuid.UUID, user
         product = await db.get(Product, item.product_id) if item.product_id else None
         if product is not None and product.tracks_serials:
             raise ValidationError(f"'{item.product_name}' is serial-tracked. Record a return for it instead of voiding the sale.")
-    from app.modules.pharmacy.service.checkout import cancel_with_sale, check_voidable
-    claim = await check_voidable(db, tenant_id, obj.id)
     journals = (await db.execute(select(Transaction).where(Transaction.tenant_id == tenant_id, Transaction.order_id == obj.id, Transaction.type == "sale", Transaction.status == "Posted").order_by(Transaction.created_at))).scalars().all()
     reversed_refs = set((await db.execute(select(Transaction.client_reference).where(Transaction.tenant_id == tenant_id, Transaction.client_reference.like("rev:%")))).scalars().all())
     live = [j for j in journals if f"rev:{j.id}" not in reversed_refs]
+    from app.modules.insurance.checkout import on_sale_voided
+    await on_sale_voided(db, tenant_id, obj.id)  # cancels the insurance claim; refused once the insurer has paid part of it
     # Money taken after the sale (its own journal each) goes back first; the checkout payment sits inside the sale journal and is undone by reversing it.
     now = datetime.now(UTC)
     for payment in (await db.execute(select(OrderPayment).where(OrderPayment.order_id == obj.id, OrderPayment.status == "Completed"))).scalars().all():
@@ -740,8 +740,6 @@ async def void_order(db: AsyncSession, tenant_id: uuid.UUID, id: uuid.UUID, user
             await reverse_sale(db, tenant_id, item.id, user_id, f"Sale voided: {reason}")
     for record in (await db.execute(select(TaxCalculation).where(TaxCalculation.tenant_id == tenant_id, TaxCalculation.reference_type == "sale", TaxCalculation.reference_id == str(obj.id)))).scalars().all():
         record.status = "Void"
-    if claim is not None:
-        cancel_with_sale(claim, reason)
     before = {"status": obj.status, "total": float(obj.total), "paid": float(obj.amount_paid or 0)}
     obj.status = "Cancelled"
     from app.modules.discounts.service import release_coupon_usage
@@ -984,7 +982,7 @@ def _level(u) -> int:
     """Where a user (role and its permissions loaded) sits in the business, for the salesperson rules."""
     from app.core.permission_policy import effective_permissions
     stored = [p.name for p in u.role_rel.permissions] if u.role_rel else []
-    perms = set(effective_permissions(stored, business_user=bool(u.is_active)))
+    perms = set(effective_permissions(stored, business_user=bool(u.is_active), has_role=u.role_id is not None))
     return seniority(u.role, bool(u.is_superuser), u.role_rel.name if u.role_rel else None, perms)
 
 
@@ -1244,6 +1242,15 @@ async def _price_lines(db: AsyncSession, tenant_id: uuid.UUID, lines: list, mode
     return out
 
 
+async def till_prices(db: AsyncSession, tenant_id: uuid.UUID, branch_id: uuid.UUID | None, lines: list) -> list:
+    """Public: the till's price for each line right now (retail, base currency, this branch), by the same rule a sale uses.
+    Package lines come back as base quantities with `package_price`; other lines with `unit_price`. Used by Hospitality to keep the
+    price an item was ordered at."""
+    now = datetime.now(UTC)
+    currency_code, fx_rate, base_ccy = await resolve_document_currency(db, tenant_id, None, None, at=now)
+    return await _price_lines(db, tenant_id, lines, "retail", currency_code, base_ccy, fx_rate, branch_id, at=now, authoritative=True)
+
+
 async def _apply_packaging(db: AsyncSession, tenant_id: uuid.UUID, lines: list, channel: str, currency_code: str, base_ccy: str, fx_rate,
                            branch_id: uuid.UUID | None) -> list:
     """A correction of a completed sale: its package lines become base quantities at the package's price; loose lines keep theirs."""
@@ -1315,7 +1322,7 @@ async def create_order(
             return _to_order_read(existing)
 
     if (data.payment_method or "").strip().lower() == "insurance":
-        raise ValidationError("Choose the customer's insurance membership instead of paying by insurance.",
+        raise ValidationError("Choose the customer's insurance card instead of paying by insurance.",
                               field_errors={"payment_method": ["Choose cash, mobile money, card or bank"]})
     if data.customer_id and await CustomerRepository(db).get_by_id_for_tenant(tenant_id, data.customer_id) is None:
         raise ValidationError("Choose a customer belonging to this business")
@@ -1399,11 +1406,12 @@ async def create_order(
         raise ValidationError("The sale discount cannot exceed the subtotal")
     tax, total, vat_rate, vat_lines = await _price_vat(db, tenant_id, data.items, data.discount, effective_at.date())
 
-    # Pharmacy insurance (optional): the insurer's share comes off what the customer pays or owes. Without it they pay 100%.
+    # Insurance (optional): the insurer's share comes off what the customer pays or owes. Without it they pay 100%.
     split = None
-    if data.insurance_coverage_id is not None:
-        from app.modules.pharmacy.service.checkout import price_sale
-        split = await price_sale(db, tenant_id, data.insurance_coverage_id, data.customer_id, data.items, [line.gross for line in vat_lines.lines],
+    if data.insurance_card_id is not None:
+        from app.modules.insurance.checkout import price_sale, require_insurance
+        await require_insurance(db, tenant_id)
+        split = await price_sale(db, tenant_id, data.insurance_card_id, data.customer_id, data.items, [line.gross for line in vat_lines.lines],
                                  await _business_day(db, tenant_id, effective_at), currency_code, base_ccy, data.expected_insurance_amount)
     customer_total = round(total - float(split.insurer), 2) if split else total
 
@@ -1487,7 +1495,7 @@ async def create_order(
         amount_paid=0,
         currency_code=currency_code,
         exchange_rate=fx_rate,
-        insurance_coverage_id=data.insurance_coverage_id,
+        insurance_card_id=data.insurance_card_id,
     )
     _set_base_amounts(order, base_ccy)
     # imported orders may carry their original date; anything else keeps now()
@@ -1646,7 +1654,7 @@ async def create_order(
                         branch_id=resolved_branch_id, client_payment_id=f"{data.client_order_id}:p{number}" if data.client_order_id else None,
                     ), commit=False)
         if split:
-            from app.modules.pharmacy.service.checkout import open_claim
+            from app.modules.insurance.checkout import open_claim
             await open_claim(db, tenant_id, user_id, order, created_items, split)
 
     recorded_on = await _business_day(db, tenant_id, datetime.now(UTC))
@@ -1764,17 +1772,17 @@ async def _finalize_completed_sale(
         ))
         obj.amount_paid = pay_fields["applied_amount"]
     if split:
-        from app.modules.pharmacy.service.checkout import open_claim
+        from app.modules.insurance.checkout import open_claim
         await open_claim(db, tenant_id, user_id or txn_user_id, obj, list(obj.items), split)
 
 
 async def _insurance_split(db: AsyncSession, tenant_id: uuid.UUID, obj: Order, base_ccy: str):
     """The insurer's and customer's parts of a saved sale about to be completed; None when it is sold without insurance."""
-    if obj.insurance_coverage_id is None:
+    if obj.insurance_card_id is None:
         return None
-    from app.modules.pharmacy.service.checkout import order_grosses, price_sale
+    from app.modules.insurance.checkout import order_grosses, price_sale
     items = list(obj.items)
-    return await price_sale(db, tenant_id, obj.insurance_coverage_id, obj.customer_id, items, order_grosses(items),
+    return await price_sale(db, tenant_id, obj.insurance_card_id, obj.customer_id, items, order_grosses(items),
                             await _business_day(db, tenant_id, obj.ordered_at), obj.currency_code or base_ccy, base_ccy)
 
 
@@ -1814,7 +1822,7 @@ async def update_order(db: AsyncSession, tenant_id: uuid.UUID, id: uuid.UUID, da
         raise ValidationError("Orders awaiting approval can only be approved or rejected by someone with credit approval rights")
     if data.customer_id and await CustomerRepository(db).get_by_id_for_tenant(tenant_id, data.customer_id) is None:
         raise ValidationError("Choose a customer belonging to this business")
-    if obj.insurance_coverage_id is not None and "customer_id" in update_fields and update_fields["customer_id"] != obj.customer_id:
+    if obj.insurance_card_id is not None and "customer_id" in update_fields and update_fields["customer_id"] != obj.customer_id:
         raise ValidationError("This sale is charged to the customer's insurance, so its customer can't change. Cancel it and record a new sale.")
     base_ccy = await get_base_currency(db, tenant_id)
     # Currency / rate may only change while the order is still open: once Completed they are the

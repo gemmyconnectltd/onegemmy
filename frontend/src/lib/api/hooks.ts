@@ -56,8 +56,6 @@ import {
   type CrmActivityFilters, type QuotationInput,
   warehousesApi, type WarehouseInput, type MovementFilters,
   dataManagementRequestsApi,
-  pharmacyApi,
-  type InsuranceProviderInput, type InsurancePlanInput, type InsuranceRuleInput, type InsuranceCoverageInput, type InsurancePreviewInput, type InsuranceClaimFilters, type InsuranceClaimDecision, type InsuranceClaimPayment,
 } from "@/lib/api";
 import { withRequestSignal } from "./client";
 
@@ -242,44 +240,6 @@ const ORDERS = ["sales", "orders"] as const;
 const RETURNS = ["sales", "returns"] as const;
 const TARGETS = ["sales", "targets"] as const;
 
-const PHARMACY_INSURANCE = ["pharmacy", "insurance"] as const;
-
-export const usePharmacyInsuranceOverview = (opts?: QueryOpts) =>
-  useQ([...PHARMACY_INSURANCE, "overview"], () => pharmacyApi.overview(), (r) => r.data, opts);
-export const usePharmacyInsuranceProviders = (page = 1, search?: string, active?: boolean, opts?: QueryOpts) =>
-  useQ([...PHARMACY_INSURANCE, "providers", page, search ?? "", active ?? "all"], () => pharmacyApi.providers(page, search, active), (r) => r.data, opts);
-export const useCreatePharmacyInsuranceProvider = mutation((data: InsuranceProviderInput) => pharmacyApi.createProvider(data), [[...PHARMACY_INSURANCE, "providers"], [...PHARMACY_INSURANCE, "overview"]]);
-export const useUpdatePharmacyInsuranceProvider = mutation(({ id, data }: { id: string; data: Partial<InsuranceProviderInput> }) => pharmacyApi.updateProvider(id, data), [[...PHARMACY_INSURANCE, "providers"], [...PHARMACY_INSURANCE, "overview"]]);
-export const usePharmacyInsurancePlans = (page = 1, search?: string, active?: boolean, opts?: QueryOpts) =>
-  useQ([...PHARMACY_INSURANCE, "plans", page, search ?? "", active ?? "all"], () => pharmacyApi.plans(page, search, active), (r) => r.data, opts);
-export const useCreatePharmacyInsurancePlan = mutation((data: InsurancePlanInput) => pharmacyApi.createPlan(data), [[...PHARMACY_INSURANCE, "plans"], [...PHARMACY_INSURANCE, "overview"]]);
-export const useUpdatePharmacyInsurancePlan = mutation(({ id, data }: { id: string; data: Partial<InsurancePlanInput> }) => pharmacyApi.updatePlan(id, data), [[...PHARMACY_INSURANCE, "plans"], [...PHARMACY_INSURANCE, "overview"]]);
-export const usePharmacyInsuranceRules = (page = 1, search?: string, active?: boolean, opts?: QueryOpts) =>
-  useQ([...PHARMACY_INSURANCE, "rules", page, search ?? "", active ?? "all"], () => pharmacyApi.rules(page, search, active), (r) => r.data, opts);
-export const useCreatePharmacyInsuranceRule = mutation((data: InsuranceRuleInput) => pharmacyApi.createRule(data), [[...PHARMACY_INSURANCE, "rules"], [...PHARMACY_INSURANCE, "overview"]]);
-export const useUpdatePharmacyInsuranceRule = mutation(({ id, data }: { id: string; data: Partial<InsuranceRuleInput> }) => pharmacyApi.updateRule(id, data), [[...PHARMACY_INSURANCE, "rules"], [...PHARMACY_INSURANCE, "overview"]]);
-/** One customer's insurance cards. Never shows another customer's while a new one loads. */
-export const useCustomerInsurance = (customerId: string | null | undefined, opts?: QueryOpts) =>
-  useQ([...PHARMACY_INSURANCE, "coverages", customerId ?? ""], () => pharmacyApi.coverages(1, { customer_id: customerId! }), (r) => r.data.items, { placeholderData: undefined, ...opts, enabled: !!customerId && (opts?.enabled ?? true) });
-export const useSaveCustomerInsurance = mutation(({ id, data }: { id?: string; data: InsuranceCoverageInput }) => {
-  const { customer_id, ...changes } = data;
-  return id ? pharmacyApi.updateCoverage(id, changes) : pharmacyApi.createCoverage({ customer_id, ...changes });
-}, [[...PHARMACY_INSURANCE]]);
-/** What the insurer and the customer each pay for a cart. Always the current cart's answer, never an earlier one's. */
-export const useInsurancePreview = (input: InsurancePreviewInput | null) =>
-  useQ([...PHARMACY_INSURANCE, "preview", input], () => pharmacyApi.preview(input!), (r) => r.data, { enabled: !!input, placeholderData: undefined, staleTime: 0, retry: false });
-export const usePharmacyInsuranceClaims = (page = 1, filters: InsuranceClaimFilters = {}, opts?: QueryOpts) =>
-  useQ([...PHARMACY_INSURANCE, "claims", page, filters], () => pharmacyApi.claims(page, filters), (r) => r.data, opts);
-export const usePharmacyInsuranceClaim = (id: string | null) =>
-  useQ([...PHARMACY_INSURANCE, "claims", "one", id], () => pharmacyApi.claim(id!), (r) => r.data, { enabled: !!id, placeholderData: undefined });
-// An insurer's answer or payment also moves the sale's balance, the customer's debt and the books.
-const CLAIM_MONEY = [[...PHARMACY_INSURANCE], [...ORDERS], [...CUSTOMERS], ["debts"], ["accounting", "transactions"], ["accounting", "reports"], ["accounting", "receivables"]];
-export const useSubmitInsuranceClaim = mutation((id: string) => pharmacyApi.submitClaim(id), [[...PHARMACY_INSURANCE]]);
-export const useSaveInsuranceClaimNotes = mutation(({ id, notes }: { id: string; notes: string | null }) => pharmacyApi.updateClaimNotes(id, notes), [[...PHARMACY_INSURANCE, "claims"]]);
-export const useDecideInsuranceClaim = mutation(({ id, data }: { id: string; data: InsuranceClaimDecision }) => pharmacyApi.decideClaim(id, data), CLAIM_MONEY);
-export const usePayInsuranceClaim = mutation(({ id, data }: { id: string; data: InsuranceClaimPayment }) => pharmacyApi.payClaim(id, data), CLAIM_MONEY);
-export const useReverseInsuranceClaimPayment = mutation(({ id, reason }: { id: string; reason: string }) => pharmacyApi.reverseClaimPayment(id, reason), CLAIM_MONEY);
-
 export const useCustomers = (page = 1, pageSize = 200, search?: string, customerType?: string, opts?: QueryOpts, period?: PeriodRange, status?: CustomerStatusFilter, figures?: boolean) =>
   useQ([...CUSTOMERS, page, pageSize, search ?? "", customerType ?? "all", periodKey(period), status ?? "current", figures ? "figures" : ""], () => salesApi.listCustomers(page, pageSize, search, customerType, period, status, figures), (r) => r.data, opts);
 export const useCustomerActivity = (id: string, page = 1) => useQ([...CUSTOMERS, id, "activity", page], () => salesApi.customerActivity(id, page), (r) => r.data);
@@ -303,7 +263,7 @@ export const useReturns = (page = 1, pageSize = 100, status?: string, opts?: Que
 export const useTargets = (page = 1, pageSize = 100, period?: string, opts?: QueryOpts) =>
   useQ([...TARGETS, page, pageSize, period ?? "all"], () => salesApi.listTargets(page, pageSize, period), (r) => r.data, opts);
 
-export const useCreateCustomer = mutation((d: object) => salesApi.createCustomer(d), [[...CUSTOMERS], [...PHARMACY_INSURANCE]]);
+export const useCreateCustomer = mutation((d: object) => salesApi.createCustomer(d), [[...CUSTOMERS], ["insurance"]]);
 export const useBulkCreateCustomers = mutation((items: object[]) => salesApi.bulkCreateCustomers(items), [[...CUSTOMERS]]);
 export const useUpdateCustomer = mutation(({ id, data }: { id: string; data: object }) => salesApi.updateCustomer(id, data), [[...CUSTOMERS]]);
 export const useDeleteCustomer = mutation((id: string) => salesApi.deleteCustomer(id), [[...CUSTOMERS]]);
@@ -352,9 +312,9 @@ export const useCreateCrmEmailLog = mutation((data: object) => crmApi.createEmai
 export const useUpdateCrmEmailLog = mutation(({ id, data }: { id: string; data: object }) => crmApi.updateEmail(id, data), [[...CRM]]);
 export const useDeleteCrmEmailLog = mutation((id: string) => crmApi.deleteEmail(id), [[...CRM]]);
 
-export const useCreateOrder = mutation((d: object) => salesApi.createOrder(d), [["debts"], [...PHARMACY_INSURANCE], [...ORDERS], ["accounting", "transactions"], ["accounting", "reports"], [...PRODUCTS], [...VALUATION]]);
+export const useCreateOrder = mutation((d: object) => salesApi.createOrder(d), [["debts"], ["insurance"], [...ORDERS], ["accounting", "transactions"], ["accounting", "reports"], [...PRODUCTS], [...VALUATION]]);
 export const useBulkCreateOrders = mutation((items: object[]) => salesApi.bulkCreateOrders(items), [[...ORDERS], [...CUSTOMERS], ["accounting", "transactions"], ["accounting", "reports"], [...PRODUCTS], [...VALUATION]]);
-export const useApproveOrder = mutation(({ id, note }: { id: string; note?: string }) => salesApi.approveOrder(id, note), [[...ORDERS], [...PHARMACY_INSURANCE], ["accounting", "transactions"], ["accounting", "reports"], ["inventory"]]);
+export const useApproveOrder = mutation(({ id, note }: { id: string; note?: string }) => salesApi.approveOrder(id, note), [[...ORDERS], ["insurance"], ["accounting", "transactions"], ["accounting", "reports"], ["inventory"]]);
 export const useRejectOrder = mutation(({ id, note }: { id: string; note?: string }) => salesApi.rejectOrder(id, note), [[...ORDERS]]);
 export const useSalesTeam = (opts?: QueryOpts) => useQ(["sales", "team"], () => salesApi.team(), (r) => r.data, { staleTime: 5 * 60_000, ...opts });
 export const useChangeSalesperson = mutation((v: { id: string; salespersonId: string; reason: string }) => salesApi.changeSalesperson(v.id, v.salespersonId, v.reason), [[...ORDERS], ["reports"]]);
@@ -373,7 +333,7 @@ export const useRejectQuotation = mutation((v: { id: string; reason: string }) =
 
 export const useUpdateOrder = mutation(({ id, data }: { id: string; data: object }) => salesApi.updateOrder(id, data), [[...ORDERS], ["accounting", "transactions"], ["accounting", "reports"]]);
 export const useCorrectOrder = mutation((v: { id: string; data: object }) => salesApi.correctOrder(v.id, v.data), [[...ORDERS], ["accounting", "transactions"], ["accounting", "reports"], ["inventory"]]);
-export const useVoidOrder = mutation((v: { id: string; reason: string }) => salesApi.voidOrder(v.id, v.reason), [[...ORDERS], [...PHARMACY_INSURANCE], ["accounting", "transactions"], ["accounting", "reports"], ["inventory"]]);
+export const useVoidOrder = mutation((v: { id: string; reason: string }) => salesApi.voidOrder(v.id, v.reason), [[...ORDERS], ["insurance"], ["accounting", "transactions"], ["accounting", "reports"], ["inventory"]]);
 export const useRequestVoid = mutation((v: { id: string; reason: string }) => salesApi.requestVoid(v.id, v.reason), [["approvals"]]);
 export const useArchiveOrder = mutation((v: { id: string; reason: string }) => salesApi.archiveOrder(v.id, v.reason), [[...ORDERS]]);
 export const useRestoreOrder = mutation((id: string) => salesApi.restoreOrder(id), [[...ORDERS]]);
@@ -383,8 +343,8 @@ const ORDER_PAYMENT_INVALIDATIONS = [[...ORDERS], [...CUSTOMERS], ["accounting",
 export const useRecordOrderPayment = mutation(({ orderId, data }: { orderId: string; data: object }) => salesApi.recordOrderPayment(orderId, data), ORDER_PAYMENT_INVALIDATIONS);
 export const useReverseOrderPayment = mutation(({ paymentId, reason }: { paymentId: string; reason?: string }) => salesApi.reverseOrderPayment(paymentId, reason), ORDER_PAYMENT_INVALIDATIONS);
 
-export const useCreateReturn = mutation((d: object) => salesApi.createReturn(d), [[...RETURNS], [...PHARMACY_INSURANCE], ["accounting", "transactions"], ["accounting", "reports"], [...PRODUCTS], [...VALUATION]]);
-export const useUpdateReturn = mutation(({ id, data }: { id: string; data: object }) => salesApi.updateReturn(id, data), [[...RETURNS], [...PHARMACY_INSURANCE], ["accounting", "transactions"], ["accounting", "reports"]]);
+export const useCreateReturn = mutation((d: object) => salesApi.createReturn(d), [[...RETURNS], ["insurance"], ["accounting", "transactions"], ["accounting", "reports"], [...PRODUCTS], [...VALUATION]]);
+export const useUpdateReturn = mutation(({ id, data }: { id: string; data: object }) => salesApi.updateReturn(id, data), [[...RETURNS], ["insurance"], ["accounting", "transactions"], ["accounting", "reports"]]);
 export const useDeleteReturn = mutation((id: string) => salesApi.deleteReturn(id), [[...RETURNS], ["accounting", "transactions"], ["accounting", "reports"]]);
 
 export const useCreateTarget = mutation((d: object) => salesApi.createTarget(d), [[...TARGETS]]);
@@ -642,6 +602,7 @@ export const useResetUserPassword = mutation(({ tenantId, userId }: { tenantId: 
 
 const ENTITLEMENTS = ["tenants", "me", "entitlements"] as const;
 const CURRENT_TENANT = ["tenants", "me", "current"] as const;
+const ONBOARDING = ["tenants", "me", "onboarding"] as const;
 
 export const useMyEntitlements = (opts?: QueryOpts) =>
   useQ([...ENTITLEMENTS], () => tenantsApi.entitlements(), (r) => r.data, { refetchInterval: 15_000, refetchOnWindowFocus: true, ...opts });
@@ -667,8 +628,12 @@ export const useCurrentTenant = (opts?: QueryOpts) =>
 
 export const useUpdateMyTenant = mutation(
   ({ id, data }: { id: string; data: Parameters<typeof tenantsApi.update>[1] }) => tenantsApi.update(id, data),
-  [[...CURRENT_TENANT]],
+  [[...CURRENT_TENANT], [...ONBOARDING]],
 );
+
+/** Onboarding choices and progress, always fresh: every step reads what the business really has. */
+export const useOnboarding = (opts?: QueryOpts) =>
+  useQ([...ONBOARDING], () => tenantsApi.onboarding(), (r) => r.data, { staleTime: 0, ...opts });
 
 export const useUploadMyTenantLogo = mutation(
   ({ id, file }: { id: string; file: File }) => tenantsApi.uploadLogo(id, file),
@@ -1175,6 +1140,7 @@ import { createBillingApi, type BillingKind, type BillingFilters, type ChangePla
 export const billingApi = createBillingApi("/tenants/billing");
 const BILLING = ["platform-billing"];
 export const useBillingRecords = <K extends BillingKind>(kind: K, filters: BillingFilters, enabled = true) => useQ([...BILLING, kind, filters], () => billingApi.records(kind, filters), r => r.data, { enabled });
+export const useBillingPlanFeatures = () => useQ([...BILLING, "plan-features"], () => billingApi.planFeatures(), r => new Map(r.data.plans.map(p => [p.id, p.benefits])));
 export const useBillingOverview = (tenantId?: string) => useQ([...BILLING, "overview", tenantId], () => billingApi.overview(tenantId), r => r.data);
 export const useBillingDetail = <K extends BillingKind>(kind: K, id: string) => useQ([...BILLING, kind, id], () => billingApi.detail(kind, id), r => r.data, { enabled: !!id });
 export const useBillingMethods = () => useQ([...BILLING, "methods"], () => billingApi.methods(), r => r.data);

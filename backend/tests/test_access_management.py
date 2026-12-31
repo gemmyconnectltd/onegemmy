@@ -98,9 +98,9 @@ async def test_effective_access_combines_permissions_with_the_business_module_st
     view = await access.user_access(db, tenant.id, cashier)
     by = {m["key"]: m for m in view["modules"]}
     assert by["sales"]["effective_view"] and by["sales"]["effective_change"]  # a cashier sells
-    assert by["inventory"]["effective_view"] and by["inventory"]["effective_change"]  # default view/edit
-    # Default view/edit never overrides a business switch or plan restriction.
-    assert by["accounting"]["can_view"] and by["accounting"]["can_change"]
+    assert by["inventory"]["effective_view"]  # a cashier looks products and stock up
+    # A business switch or plan restriction always wins over what the role allows.
+    assert by["accounting"]["can_view"]
     assert not by["accounting"]["effective_change"] and not by["hr"]["effective_view"]
     assert by["manufacturing"]["status"] == "not_included" and not by["manufacturing"]["effective_view"]
     assert view["branches"] == {"all": False, "branches": [{"id": str(remera.id), "name": "Remera"}]}
@@ -272,7 +272,11 @@ async def test_employee_feature_switch_limits_default_access_in_detail_and_summa
 
 @pytest.mark.db
 async def test_platform_can_manage_employee_features_with_tenant_isolation(db, monkeypatch):
-    tenant, _, owner, employee, *_ = await business(db, "PlatformAccess")
+    tenant, roles, owner, employee, *_ = await business(db, "PlatformAccess")
+    # A business from before: its roles carry the everyday ticks (view and edit across operations, selling).
+    from tests.everyday_access import everyday
+    roles["Cashier"].permissions = await everyday(db, *roles["Cashier"].permissions)
+    await db.flush()
     other, _, _, foreign, *_ = await business(db, "ForeignAccess")
     monkeypatch.setattr("app.modules.billing.worker.sync_usage", AsyncMock())
     plan(monkeypatch, "inventory", "sales", "accounting")
@@ -292,7 +296,7 @@ async def test_platform_can_manage_employee_features_with_tenant_isolation(db, m
             assert response.status_code == 200, response.text
             finance = {m["key"]: m for m in response.json()["data"]["modules"]}
             assert finance["expenses"]["blocked"] and not finance["expenses"]["effective_view"]
-            assert finance["debts"]["effective_view"]
+            assert finance["sales"]["effective_view"]  # switching one feature off leaves the rest of their work alone
             assert (await admin.patch(path + "/expenses", json={"enabled": True})).status_code == 200
             response = await admin.patch(path + "/accounting", json={"enabled": False})
             assert response.status_code == 200, response.text

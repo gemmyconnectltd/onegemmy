@@ -22,7 +22,7 @@ async def register(data: RegisterRequest, db: DbSession):
     result = await service.register(db, data)
     return success_response(
         data=result.model_dump(),
-        message="Registration received — pending approval",
+        message="Welcome to Pesaa — your account is ready",
         status_code=201,
     )
 

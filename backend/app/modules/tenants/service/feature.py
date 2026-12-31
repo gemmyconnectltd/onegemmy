@@ -44,6 +44,8 @@ DEPENDENCIES: dict[str, tuple[str, ...]] = {
     "pos": ("sales",),  # the till rings up sales orders, customers and returns
     "discounts": ("sales",),  # discounts price quotations, sales and returns
     "reports": ("sales",),  # every business report is built on sales records
+    "insurance": ("sales",),  # an insurer's share is a payment on a sale
+    "hospitality": ("pos",),  # a paid bill is a till sale
     "tax": ("accounting",),  # the tax ledger reads posted journals; tax payments and adjustments post journals
 }
 
@@ -56,25 +58,26 @@ SPLIT_FROM_ACCOUNTING: dict[str, datetime] = {"tax": datetime(2026, 12, 14, tzin
 
 
 
-def plan_modules(modules: list[str] | None, priced_at: datetime | None) -> set[str]:
-    """The modules a plan price really covers: its own list, plus what it sold as part of Sales before each was separated."""
+# Modules every plan includes alongside another, whatever its own list says: every business buys stock, so any plan with
+# Inventory includes Purchases. Applies to every plan and price version, past and future, with no change to stored terms.
+INCLUDED_WITH: dict[str, str] = {"procurement": "inventory"}
+
+
+def with_included(modules) -> set[str]:
+    """A plan's module list plus the modules that always come with one of them (INCLUDED_WITH)."""
     out = set(modules or [])
+    return out | {key for key, base in INCLUDED_WITH.items() if base in out}
+
+
+def plan_modules(modules: list[str] | None, priced_at: datetime | None) -> set[str]:
+    """The modules a plan price really covers: its own list, what always comes with it, and what it sold as part of Sales
+    before each was separated."""
+    out = with_included(modules)
     if "sales" in out and priced_at is not None:
         out |= {key for key, split in SPLIT_FROM_SALES.items() if priced_at < split}
     if "accounting" in out and priced_at is not None:
         out |= {key for key, split in SPLIT_FROM_ACCOUNTING.items() if priced_at < split}
     return out
-
-
-# Modules for one trade only: off until the business (or Pesaa, for it) switches them on. Every other module starts switched on.
-OPT_IN_MODULES = frozenset({"pharmacy"})
-
-
-def switched_off(key: str, activation: dict, overrides: dict) -> bool:
-    """The business's own switch: turned off, or an opt-in module nobody has turned on yet."""
-    if key in OPT_IN_MODULES and key not in activation:
-        return overrides.get(key) is not True
-    return activation.get(key) is False
 
 
 ENABLED, AVAILABLE, NOT_INCLUDED, RESTRICTED = "enabled", "available", "not_included", "restricted"
@@ -140,7 +143,7 @@ async def _resolve_modules(db: AsyncSession, tenant_id: uuid.UUID) -> dict[str, 
     from app.modules.billing.models import BillingPrice
     from app.modules.billing.repository import BillingRepository
     sub = await BillingRepository(db).subscription(tenant_id)
-    included = set(sub.terms.get("modules", [])) if sub is not None else None
+    included = with_included(sub.terms.get("modules", [])) if sub is not None else None
     enforce = settings.ENFORCE_PLAN_ENTITLEMENTS
     price_id = getattr(sub, "price_id", None)
     created = (await db.execute(select(BillingPrice.created_at).where(BillingPrice.id == price_id))).scalar_one_or_none() if price_id else None
@@ -162,7 +165,7 @@ async def _resolve_modules(db: AsyncSession, tenant_id: uuid.UUID) -> dict[str, 
             states[f.key] = NOT_INCLUDED
         elif platform_off:
             states[f.key] = RESTRICTED
-        elif switched_off(f.key, activation, overrides):
+        elif activation.get(f.key) is False:
             states[f.key] = AVAILABLE
         else:
             states[f.key] = ENABLED
@@ -245,9 +248,7 @@ async def set_module_activation(db: AsyncSession, tenant_id: uuid.UUID, key: str
         if blocking:
             raise ConflictError(f"Turn off {', '.join(blocking)} first: it relies on {label}.")
     current = dict(getattr(tenant, "module_activation", None) or {})
-    if enabled and key in OPT_IN_MODULES:
-        current[key] = True
-    elif enabled:
+    if enabled:
         current.pop(key, None)
     else:
         current[key] = False
@@ -279,7 +280,7 @@ async def get_tenant_feature_state(db: AsyncSession, tenant_id: uuid.UUID) -> li
             status=states[f.key],
             included=states[f.key] != NOT_INCLUDED,
             restricted=overrides.get(f.key) is False,
-            business_off=switched_off(f.key, activation, overrides),
+            business_off=activation.get(f.key) is False,
         )
         for f in flags
     ]

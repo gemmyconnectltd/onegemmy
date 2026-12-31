@@ -24,6 +24,7 @@ from app.modules.billing.models import BillingPlan, BillingPrice, BillingSubscri
 from app.modules.billing.repository import BillingRepository
 from app.modules.tenants.models import Tenant
 from app.modules.tenants.models.feature import FeatureFlag
+from app.modules.tenants.service.feature import with_included
 
 Mode = Literal["trial", "complimentary"]
 MAX_LISTED = 100
@@ -45,7 +46,7 @@ async def _plans(db: AsyncSession, only: uuid.UUID | None) -> list[tuple[Billing
 def _fits(terms: dict[str, Any], usage: dict[str, int], modules: set[str]) -> bool:
     return ((terms.get("max_users") is None or usage["users"] <= terms["max_users"])
             and (terms.get("max_branches") is None or usage["branches"] <= terms["max_branches"])
-            and modules <= set(terms.get("modules") or []))
+            and modules <= with_included(terms.get("modules")))
 
 
 def choose(plans: list[tuple[BillingPlan, dict[str, BillingPrice]]], tenant_currency: str, usage: dict[str, int], modules: set[str]) -> tuple[BillingPlan, BillingPrice] | None:

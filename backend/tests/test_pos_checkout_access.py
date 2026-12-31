@@ -12,10 +12,11 @@ from app.main import app
 from app.modules.accounting.service.account import seed_default_accounts
 from app.modules.inventory.models.product import Product
 from app.modules.tenants.models import Branch, Role, Tenant, User
+from tests.everyday_access import everyday, viewing_and_selling
 
 
 @pytest.mark.db
-async def test_empty_branch_manager_role_can_charge_once_but_not_import_refund_or_cross_branch(db, monkeypatch):
+async def test_a_selling_role_can_charge_once_but_not_import_refund_or_cross_branch(db, monkeypatch):
     monkeypatch.setattr(settings, "ENFORCE_PLAN_ENTITLEMENTS", False)
     tenant = Tenant(name="Checkout access test", slug=uuid.uuid4().hex,
                     currency="RWF", is_active=True, subscription_status="active")
@@ -23,7 +24,7 @@ async def test_empty_branch_manager_role_can_charge_once_but_not_import_refund_o
     await db.flush()
     branch = Branch(tenant_id=tenant.id, name="Assigned branch", is_main=True)
     other = Branch(tenant_id=tenant.id, name="Unassigned branch")
-    role = Role(tenant_id=tenant.id, name="Branch Manager", permissions=[])
+    role = Role(tenant_id=tenant.id, name="Branch Manager", permissions=await viewing_and_selling(db))
     product = Product(tenant_id=tenant.id, name="Checkout product", price=100, cost=50, stock=10)
     db.add_all([branch, other, role, product])
     await db.flush()
@@ -75,7 +76,7 @@ async def test_a_past_sale_needs_a_manager_and_a_future_date_is_refused(db, monk
     db.add(tenant)
     await db.flush()
     branch = Branch(tenant_id=tenant.id, name="Main", is_main=True)
-    role = Role(tenant_id=tenant.id, name="Cashier", permissions=[])
+    role = Role(tenant_id=tenant.id, name="Cashier", permissions=await everyday(db))
     product = Product(tenant_id=tenant.id, name="Thing", price=100, cost=50, stock=50)
     db.add_all([branch, role, product])
     await db.flush()
@@ -119,7 +120,7 @@ async def _till(db, monkeypatch, *, credit=False):
     db.add(tenant)
     await db.flush()
     branch = Branch(tenant_id=tenant.id, name="Main", is_main=True)
-    role = Role(tenant_id=tenant.id, name="Cashier", permissions=[])
+    role = Role(tenant_id=tenant.id, name="Cashier", permissions=await everyday(db))
     product = Product(tenant_id=tenant.id, name="Thing", price=1000, cost=500, stock=50)
     db.add_all([branch, role, product])
     await db.flush()
@@ -223,7 +224,7 @@ async def test_a_credit_sale_that_takes_a_client_over_the_debt_limit_waits_for_a
         from app.modules.tenants.service import ensure_permissions_seeded
         await ensure_permissions_seeded(db, )
         grant = (await db.execute(select(Permission).where(Permission.name == "credit:create"))).scalar_one()
-        seller_role = Role(tenant_id=tenant.id, name="Credit Seller", permissions=[grant])
+        seller_role = Role(tenant_id=tenant.id, name="Credit Seller", permissions=await everyday(db, grant))
         db.add(seller_role)
         await db.flush()
         cashier.role_id = seller_role.id

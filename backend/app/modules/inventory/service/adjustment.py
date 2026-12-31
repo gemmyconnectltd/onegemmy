@@ -25,10 +25,11 @@ from app.modules.inventory.service.packaging import dec, describe, packages_for,
 
 ZERO = Decimal(0)
 REASON_LABEL = {"damaged": "Damaged", "expired": "Expired", "lost": "Lost", "theft": "Theft", "found": "Found", "count_correction": "Count correction",
-                "opening_stock": "Opening stock", "internal_use": "Internal use", "sample": "Sample or gift", "other": "Other"}
+                "opening_stock": "Opening stock", "internal_use": "Internal use", "sample": "Sample or gift",
+                "spillage": "Spilled or broken", "preparation_waste": "Preparation waste", "returned_food": "Sent back by a guest", "other": "Other"}
 # The stock ledger's movement type for each reason (the movement history filters on these).
 MOVEMENT_FOR = {"damaged": "damage", "expired": "damage", "opening_stock": "opening"}
-DECREASE_ONLY = {"damaged", "expired", "lost", "theft", "internal_use", "sample"}
+DECREASE_ONLY = {"damaged", "expired", "lost", "theft", "internal_use", "sample", "spillage", "preparation_waste", "returned_food"}
 INCREASE_ONLY = {"found", "opening_stock"}
 
 
