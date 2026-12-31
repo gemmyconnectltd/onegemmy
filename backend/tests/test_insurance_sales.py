@@ -1,4 +1,5 @@
 """Insurance and the sale: optional for the customer, split at the sale, claimed from the insurer, and always balanced in the books."""
+import io
 import uuid
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
@@ -15,6 +16,7 @@ from app.modules.accounting.models.transaction import Transaction
 from app.modules.accounting.models.transaction_line import TransactionLine
 from app.modules.insurance.calculator import Cover, SaleLine, split_sale
 from app.modules.insurance.models import InsuranceClaim
+from app.modules.insurance.report import HEADERS, split_batches
 from app.modules.inventory.models.category import Category
 from app.modules.inventory.models.product import Product
 from app.modules.sales.models.customer import Customer
@@ -641,3 +643,41 @@ async def test_claims_of_other_branches_are_out_of_reach(world):
                     service.record_remittance(w.db, w.tenant.id, w.owner, pay, elsewhere)):
         with pytest.raises(AppError):
             await attempt
+
+
+def test_a_line_sold_from_two_batches_is_split_and_still_adds_up():
+    assert split_batches(D(3), D("100.00"), [("A", D(1)), ("B", D(1))]) == [("A", D(1), D("33.33")), ("B", D(1), D("33.33")), ("", D(1), D("33.34"))]
+    assert split_batches(D(2), D(80), [("A", D(5))]) == [("A", D(2), D(80))]
+
+
+@pytest.mark.db
+async def test_the_general_report_lists_each_medicine_with_its_batch_and_the_insurers_part(world, db):
+    from openpyxl import load_workbook
+
+    from app.modules.inventory.models.batch import InventoryBatch
+    w = world
+    w.tenant.industry, w.tenant.timezone, w.product.tracks_expiry = "Pharmacy", "Africa/Kigali", True
+    w.patient.name = "=NDAYISABA Jean Marie"
+    db.add_all([InventoryBatch(tenant_id=w.tenant.id, product_id=w.product.id, is_lot=True, batch_number=number, quantity=q, quantity_remaining=q, unit_cost=50,
+                               status="released", expiry_date=TODAY + timedelta(days=days)) for number, q, days in (("SHD5", 4, 40), ("FRF5", 20, 300))])
+    await db.flush()
+
+    async def report(c, **params):
+        res = await c.get(f"{INS}/claims/general-report", params=params)
+        assert res.status_code == 200, res.text
+        assert "General Report" in res.headers["content-disposition"]
+        return [list(r) for r in load_workbook(io.BytesIO(res.content)).active.iter_rows(values_only=True)]
+
+    async with w.client(w.owner) as c:
+        sold = await w.sell(c, 10)
+        await w.sell(c, 1, insured=False)
+        claim = await w.claim(c, sold["id"])
+        head, *rows = await report(c, provider_id=w.provider["id"], date_from=str(TODAY - timedelta(days=1)), date_to=str(TODAY + timedelta(days=1)))
+        assert head == list(HEADERS)
+        assert [(r[4], r[5]) for r in rows] == [("SHD5", 4), ("FRF5", 6)]
+        assert sum(r[8] for r in rows) == claim["claimed_amount"] and all(abs(r[5] * r[6] - r[8]) < 0.01 for r in rows)
+        first = rows[0]
+        assert first[2] == w.product.sku
+        assert (first[0], first[1].date().isoformat(), first[3], first[11], first[13], first[14], first[15], first[17], first[18]) == (
+            sold["order_number"], claim["claim_date"], w.product.name, "C-1", "=NDAYISABA", "Jean Marie", 20, w.provider["code"], claim["copay_amount"])
+        assert await report(c, status="Paid") == [head] and await report(c, q="nobody") == [head]

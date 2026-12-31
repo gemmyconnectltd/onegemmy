@@ -6,6 +6,7 @@ from app.modules.inventory.routes.batch import router as batch_router
 from app.modules.inventory.routes.branch_pricing import router as branch_pricing_router
 from app.modules.inventory.routes.brand import router as brand_router
 from app.modules.inventory.routes.category import router as category_router
+from app.modules.inventory.routes.lots import router as lots_router
 from app.modules.inventory.routes.packaging import router as packaging_router
 from app.modules.inventory.routes.prices import router as prices_router
 from app.modules.inventory.routes.product import router as product_router
@@ -20,6 +21,7 @@ from app.modules.inventory.routes.warehouse import router as warehouse_router
 
 inventory_router = APIRouter(dependencies=[Depends(inventory_access)])
 inventory_router.include_router(batch_router)
+inventory_router.include_router(lots_router)
 inventory_router.include_router(category_router)
 inventory_router.include_router(brand_router)
 inventory_router.include_router(unit_router)

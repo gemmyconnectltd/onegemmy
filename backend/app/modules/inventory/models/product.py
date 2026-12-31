@@ -34,6 +34,8 @@ class Product(UUIDPKMixin, TenantScopedMixin, TimestampMixin, Base):
     item_type: Mapped[str] = mapped_column(String(20), nullable=False, default="finished_good", server_default="finished_good")
     has_variants: Mapped[bool] = mapped_column(Boolean, default=False)
     tracks_serials: Mapped[bool] = mapped_column(Boolean, default=False)
+    # Pharmacies: stock comes in only with a batch number and expiry date (service/lots.py).
+    tracks_expiry: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, server_default=text("false"))
     sale_by_weight: Mapped[bool] = mapped_column(Boolean, default=False)
     conversion_factor: Mapped[float] = mapped_column(Numeric(14, 3), default=1)
     promo_price: Mapped[float | None] = mapped_column(Numeric(12, 2), nullable=True)

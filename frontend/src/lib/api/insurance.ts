@@ -1,6 +1,6 @@
 "use client";
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { qs, request } from "./client";
+import { downloadFile, qs, request } from "./client";
 import type { PaginatedResponse, SingleResponse } from "./types";
 
 /** Insurance (backend modules/insurance): insurers, their plans and coverage rules, patients' cards, the claims opened at the till and what insurers pay.
@@ -98,6 +98,8 @@ export const insuranceApi = {
   updateCard: (id: string, body: Partial<CardInput>) => send<InsuranceCard>(`${base}/cards/${id}`, "PATCH", body),
   claims: (f: ClaimFilters, page: number, pageSize: number) =>
     request<PaginatedResponse<Claim>>(`${base}/claims${qs({ status: f.status, provider_id: f.provider_id, q: f.q, overdue: f.overdue ? "true" : undefined, date_from: f.date_from, date_to: f.date_to, page, page_size: pageSize })}`),
+  /** The report an insurer asks for: one row per medicine sold, with its batch number (Excel). */
+  generalReport: (f: ClaimFilters) => downloadFile(`${base}/claims/general-report${qs({ status: f.status, provider_id: f.provider_id, q: f.q, overdue: f.overdue ? "true" : undefined, date_from: f.date_from, date_to: f.date_to })}`, "general-report.xlsx"),
   claim: (id: string) => request<SingleResponse<ClaimDetail>>(`${base}/claims/${id}`),
   submit: (claimIds: string[], insurerReference?: string | null) =>
     send<{ submitted: number }>(`${base}/claims/submit`, "POST", { claim_ids: claimIds, insurer_reference: insurerReference || null }),

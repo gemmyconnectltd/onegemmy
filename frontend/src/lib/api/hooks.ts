@@ -168,7 +168,7 @@ export const useCreateProduct = mutation((d: object) => inventoryApi.createProdu
 export const useBulkCreateProducts = mutation((items: object[]) => inventoryApi.bulkCreateProducts(items), [[...PRODUCTS], [...VALUATION], ["accounting", "reports"]]);
 export const useUpdateProduct = mutation(({ id, data }: { id: string; data: object }) => inventoryApi.updateProduct(id, data), [[...PRODUCTS], [...VALUATION], ["accounting", "reports"], ["accounting", "transactions"]]);
 export const useDeleteProduct = mutation((id: string) => inventoryApi.deleteProduct(id), [[...PRODUCTS], [...VALUATION], ["accounting", "reports"]]);
-export const useRestockProduct = mutation(({ id, data }: { id: string; data: { qty: number; mode: string; reason?: string; notes?: string; warehouse_id?: string } }) => inventoryApi.restockProduct(id, data),
+export const useRestockProduct = mutation(({ id, data }: { id: string; data: { qty: number; mode: string; reason?: string; notes?: string; warehouse_id?: string; batches?: import("@/lib/batches").BatchInput[] } }) => inventoryApi.restockProduct(id, data),
   [[...PRODUCTS], [...VALUATION], ["accounting", "reports"], ["accounting", "transactions"], ["inventory", "warehouses"], ["inventory", "stock-by-warehouse"], ["inventory", "branches"]]);
 // Branch prices (only businesses Pesaa switched it on for; everyone else gets 403 and never sees the screens).
 const BRANCH_PRICES = ["inventory", "branch-prices"] as const;
@@ -186,7 +186,7 @@ export const usePriceList = (page: number, pageSize: number, branchId: string | 
   useQ([...PRICE_LISTS, page, pageSize, branchId ?? "default", search ?? ""], () => pricesApi.list(page, pageSize, branchId, search), (r) => r.data, opts);
 export const useProductPrices = (productId: string | undefined, opts?: QueryOpts) =>
   useQ([...PRICE_LISTS, "product", productId], () => pricesApi.product(productId!), (r) => r.data, { ...opts, enabled: !!productId && (opts?.enabled ?? true) });
-export const useOpeningStock = mutation(({ id, entries }: { id: string; entries: { branch_id: string; packaging_id: string | null; quantity: number }[] }) =>
+export const useOpeningStock = mutation(({ id, entries }: { id: string; entries: { branch_id: string; packaging_id: string | null; quantity: number; batches?: import("@/lib/batches").BatchInput[] }[] }) =>
   pricesApi.openingStock(id, entries), [[...PRODUCTS], [...PRICE_LISTS]]);
 export const useSavePrices = mutation((changes: PriceChangeInput[]) => pricesApi.save(changes), [[...PRICE_LISTS], [...PRODUCTS], [...BRANCH_PRICES]]);
 export const useImportPrices = mutation(({ file, apply }: { file: File; apply: boolean }) => pricesApi.importCsv(file, apply), [[...PRICE_LISTS], [...PRODUCTS], [...BRANCH_PRICES]]);
@@ -209,7 +209,7 @@ export const useUploadProductImage = mutation(({ id, file }: { id: string; file:
 
 export const useCreateVariant = mutation(({ productId, data }: { productId: string; data: object }) => inventoryApi.createVariant(productId, data), [[...PRODUCTS], [...VARIANTS], [...VALUATION]]);
 export const useUpdateVariant = mutation(({ productId, id, data }: { productId: string; id: string; data: object }) => inventoryApi.updateVariant(productId, id, data), [[...PRODUCTS], [...VARIANTS], [...VALUATION]]);
-export const useRestockVariant = mutation(({ productId, id, data }: { productId: string; id: string; data: { qty: number; mode: string; warehouse_id?: string } }) => inventoryApi.restockVariant(productId, id, data),
+export const useRestockVariant = mutation(({ productId, id, data }: { productId: string; id: string; data: { qty: number; mode: string; warehouse_id?: string; batches?: import("@/lib/batches").BatchInput[] } }) => inventoryApi.restockVariant(productId, id, data),
   [[...PRODUCTS], [...VARIANTS], [...VALUATION], ["inventory", "warehouses"], ["inventory", "stock-by-warehouse"], ["inventory", "branches"]]);
 export const useDeleteVariant = mutation(({ productId, id }: { productId: string; id: string }) => inventoryApi.deleteVariant(productId, id), [[...PRODUCTS], [...VARIANTS], [...VALUATION]]);
 

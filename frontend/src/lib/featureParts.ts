@@ -8,6 +8,7 @@ const PAGE_PARTS: [string, string, string][] = [
   ["/inventory/transfers", "inventory.transfers", "Stock transfers"],
   ["/inventory/counts", "inventory.stock_counts", "Stock counts"],
   ["/inventory/batches", "inventory.batches", "Batch tracking"],
+  ["/inventory/expiry", "inventory.batches", "Batch tracking"],
   ["/inventory/serials", "inventory.serials", "Serial numbers"],
   ["/inventory/warranty", "inventory.warranty", "Warranty"],
   ["/inventory/brands", "inventory.brands", "Brands"],

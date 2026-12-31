@@ -2,7 +2,7 @@ import type React from "react";
 import type { LucideIcon } from "lucide-react";
 import { tillManagementEnabled } from "./features";
 import type { MfgTerm } from "./api/manufacturing";
-import { Activity, ArrowLeftRight, Award, Banknote, BarChart2, ChefHat, BookOpen, Boxes, Building2, CalendarClock, CalendarDays, ChartColumnIncreasing, ClipboardCheck, ClipboardList, Clock, CreditCard, Crown, DollarSign, Factory, FileText, Gauge, Hammer, HandCoins, Handshake, Landmark, Layers, LayoutDashboard, LifeBuoy, ListChecks, ListOrdered, Mail, Megaphone, Package, PackagePlus, Receipt, ReceiptText, RotateCcw, Scale, ScanLine, Settings, ShieldCheck, ShieldPlus, ShoppingBag, ShoppingCart, Sparkles, Star, Tag, Target, TrendingUp, Truck, UserCheck, UserCog, UserPlus, Users, UtensilsCrossed, Wallet, Warehouse } from "lucide-react";
+import { Activity, AlarmClock, ArrowLeftRight, Award, Banknote, BarChart2, ChefHat, BookOpen, Boxes, Building2, CalendarClock, CalendarDays, ChartColumnIncreasing, ClipboardCheck, ClipboardList, Clock, CreditCard, Crown, DollarSign, Factory, FileText, Gauge, Hammer, HandCoins, Handshake, Landmark, Layers, LayoutDashboard, LifeBuoy, ListChecks, ListOrdered, Mail, Megaphone, Package, PackageCheck, PackagePlus, Receipt, ReceiptText, RotateCcw, Scale, ScanLine, Settings, ShieldCheck, ShieldPlus, ShoppingBag, ShoppingCart, Sparkles, Star, Tag, Target, TrendingUp, Truck, UserCheck, UserCog, UserPlus, Users, UtensilsCrossed, Wallet, Warehouse } from "lucide-react";
 
 export type ModuleKey =
   | "debts" | "expenses" | "sales" | "services" | "accounting" | "hr" | "crm" | "procurement" | "cash"
@@ -10,6 +10,8 @@ export type ModuleKey =
 
 
 export interface NavConfigItem {
+  /** Where a business without this entry's `feature` goes when it opens the address (default: its first allowed page). */
+  instead?: string;
   nameKey: string;
   label?: string;
   href: string;
@@ -157,8 +159,11 @@ export const MODULE_NAV: Record<ModuleKey, NavConfigItem[]> = {
   inventory: [
     { nameKey: "overview",  href: "/inventory",           icon: LayoutDashboard, exact: true },
     { nameKey: "stock",     href: "/inventory/stock",      icon: Layers,
-      activeFor: ["/inventory/serials", "/inventory/batches", "/inventory/warranty"] },
+      activeFor: ["/inventory/serials", "/inventory/warranty"] },
     { nameKey: "products",  label: "Products / Items", href: "/inventory/products",   icon: Package, except: ["/inventory/products/settings"] },
+    // Pharmacies only: medicine is kept by batch and watched by expiry date (feature "batch_expiry", see backend inventory/service/lots.py).
+    { nameKey: "batchManagement", label: "Batch management", href: "/inventory/batches", icon: PackageCheck, feature: "batch_expiry", requires: "stock:read", instead: "/inventory/stock?tab=batches" },
+    { nameKey: "expiryManagement", label: "Expiry management", href: "/inventory/expiry", icon: AlarmClock, feature: "batch_expiry", requires: "stock:read" },
     // Right beside Products: a product's price per branch (only where branch prices are switched on, feature "branch_pricing").
     // Every selling price (product and package, retail and wholesale) in each branch, with CSV import and export.
     { nameKey: "priceLists", label: "Price lists", href: "/inventory/price-lists", icon: Tag },

@@ -104,6 +104,9 @@ async def get_current_tenant_entitlements(db: DbSession, current_user: CurrentUs
         # Whether this person may choose the salesperson at the POS: the business switch and its rules (who may pick).
         from app.modules.sales.service.order import may_choose_salesperson
         features["pos_salesperson_picker"] = await may_choose_salesperson(db, current_user)
+        # Pharmacies: medicine comes in with its batch number and expiry date (batch and expiry screens show only there).
+        from app.modules.inventory.service.lots import lots_on
+        features["batch_expiry"] = bool(features.get("inventory")) and await lots_on(db, current_user.tenant_id)
         from app.core.sod import is_manufacturer
         features["manufacturer"] = await is_manufacturer(db, current_user.tenant_id)  # makes its own stock: no typed-in stock
         # Whether this person sees and works in every branch (Owner, Admin, Operations Manager): the till's branch switch.

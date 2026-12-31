@@ -181,6 +181,9 @@ async def _approve_lines(db: AsyncSession, tenant_id: uuid.UUID, ret: Return, us
                                  branch_id=order.branch_id if order is not None else None)
         else:
             await _restock(db, product_id, variant_id, item.quantity, back_to)
+            from app.modules.inventory.service import lots
+            await lots.take_back(db, tenant_id, item.order_item_id, item.quantity, user_id=user_id, reference_type="return", reference_id=ret.id,
+                                 reason="Returned by the customer" + (f" ({order.order_number})" if order is not None else ""))
 
 
 async def _settle_insurer(db: AsyncSession, tenant_id: uuid.UUID, ret: Return, items: list[ReturnItem]) -> None:

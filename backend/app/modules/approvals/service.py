@@ -336,6 +336,10 @@ async def _apply(db: AsyncSession, request: ApprovalRequest) -> None:
             # Stock found of a batch-tracked finished good waits for inspection: it is not added to sellable stock.
             held = await adjust_batches(db, request.tenant_id, product, change, request.decided_by, request.reason or "Approved stock adjustment", request.id)
         target.stock = Decimal(str(total)) - held
+        from app.modules.inventory.service import lots
+        await lots.stock_went_down(db, request.tenant_id, product, variant.id if variant is not None else None, -change, user_id=request.decided_by,
+                                   reason=f"Approved stock adjustment {request.reference or ''}".strip(), branch_id=request.branch_id, warehouse_id=place,
+                                   expired_first="expired" in (request.reason or "").lower(), reference_type="approval", reference_id=request.id)
         # The books move with the stock, once per request: Dr/Cr the item's inventory account against Inventory Adjustment
         # (or Owner Equity for an opening balance).
         from app.modules.accounting.service.transaction import create_stock_adjustment_transaction

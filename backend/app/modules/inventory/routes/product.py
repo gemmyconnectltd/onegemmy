@@ -116,6 +116,7 @@ async def _scope_stock(db, user, items, branch_id, for_sale: bool) -> None:
     if warehouses is not None:
         branch_stock.apply_stock(items, await branch_stock.stock_in(db, user.tenant_id, warehouses))
     if for_sale:
+        await _hide_expired(db, user, items, branch_id, warehouse or None)
         # Made when sold (refills): what can be sold is what the recipe's materials in this warehouse make, not a stock of its own.
         from app.modules.manufacturing.service.at_sale import at_sale_ids, availability
         ids = [i.id for i in items if not getattr(i, "has_variants", False)]
@@ -130,6 +131,26 @@ async def _scope_stock(db, user, items, branch_id, for_sale: bool) -> None:
                 i.made_at_sale = True
                 i.limiting_material = info["limiting"]
                 i.unavailable_reason = info["problem"]
+
+
+async def _hide_expired(db, user, items, branch_id, warehouse_id) -> None:
+    """A pharmacy's till offers only what may be sold: stock past its expiry date is left out, and medicine with nothing else says why."""
+    from app.modules.inventory.service import lots
+    tracked = [i.id for i in items if getattr(i, "tracks_expiry", True)]
+    if not tracked or not await lots.lots_on(db, user.tenant_id):
+        return
+    past = await lots.expired_stock(db, user.tenant_id, await lots.place_of(db, user.tenant_id, branch_id, warehouse_id), tracked)
+    for i in items:
+        variants = getattr(i, "variants", None) or []
+        gone = [min(float(past.get((i.id, v.id), 0)), max(float(v.stock or 0), 0)) for v in variants]
+        for v, n in zip(variants, gone, strict=True):
+            v.stock = float(v.stock or 0) - n
+        out = min(float(past.get((i.id, None), 0)) + sum(gone), max(float(i.stock or 0), 0))
+        if out > 0:
+            i.stock = float(i.stock) - out
+            if i.stock <= 0 and hasattr(i, "unavailable_reason"):
+                i.unavailable_reason = "All of it has expired"
+                i.all_expired = True
 
 
 async def _scope_one(db, user, obj, branch_id, for_sale: bool = False) -> None:

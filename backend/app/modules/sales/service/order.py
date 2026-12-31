@@ -355,6 +355,10 @@ async def _complete_base_line(db: AsyncSession, tenant_id: uuid.UUID, item: Orde
     await db.flush()
     batch_cost = await allocate_sale(db, tenant_id, item=item, product=product, quantity=quantity, stock_before=before, order=order,
                                      user_id=user_id, batch_id=batch_id)
+    from app.modules.inventory.service import lots
+    # A pharmacy's medicine: the batch that expires first goes first, and an expired batch is never sold.
+    await lots.sell(db, tenant_id, item=item, product=product, variant_id=variant.id if variant else None, quantity=quantity, order=order,
+                    user_id=user_id, warehouse_id=stock.warehouse_id if stock else None, batch_id=batch_id)
     return float(batch_cost) if batch_cost is not None else cogs
 
 
@@ -633,8 +637,12 @@ async def correct_order(db: AsyncSession, tenant_id: uuid.UUID, id: uuid.UUID, d
         cost = float(await at_sale.issue(db, tenant_id, row, quantity, obj, sale_stock, user_id))
         cogs_total += cost
         raw_cogs += cost
+    from app.modules.inventory.service import lots
     from app.modules.manufacturing.service.batches import allocate_sale
-    for row, product, variant, quantity, stock_before, line_cogs in batch_lines:
+    for n, (row, product, variant, quantity, stock_before, line_cogs) in enumerate(batch_lines):
+        later = sum(line[3] for line in batch_lines[n + 1:] if (line[0].product_id, line[0].variant_id) == (row.product_id, row.variant_id))
+        await lots.sell(db, tenant_id, item=row, product=product, variant_id=variant.id if variant else None, quantity=quantity, order=obj,
+                        user_id=user_id, warehouse_id=sale_stock.warehouse_id, batch_id=row.requested_batch_id, pending=later)
         if variant is None:
             batch_cost = await allocate_sale(db, tenant_id, item=row, product=product, quantity=quantity, stock_before=stock_before, order=obj,
                                              user_id=user_id, batch_id=row.requested_batch_id)

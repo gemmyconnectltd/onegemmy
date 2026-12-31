@@ -2,7 +2,7 @@ import uuid
 
 from fastapi import APIRouter, Query
 
-from app.core.deps import CurrentUser, DbSession
+from app.core.deps import ActiveBranchId, CurrentUser, DbSession
 from app.core.exceptions import ValidationError
 from app.core.pagination import PageQuery
 from app.core.period import PeriodQuery
@@ -41,11 +41,11 @@ async def list_batches_route(
 
 
 @router.post("/inventory/batches")
-async def create_batch_route(data: BatchCreate, db: DbSession, current_user: CurrentUser):
+async def create_batch_route(data: BatchCreate, db: DbSession, current_user: CurrentUser, active_branch: ActiveBranchId):
     _require_tenant(current_user.tenant_id)
     from app.core.cost_visibility import guard_cost_input
     await guard_cost_input(db, current_user, data, "new batch")
-    obj = await create_batch(db, current_user.tenant_id, data, current_user)
+    obj = await create_batch(db, current_user.tenant_id, data, current_user, branch_id=active_branch)
     return success_response(data=obj.model_dump(), message="Batch created", status_code=201)
 
 
@@ -59,7 +59,7 @@ async def get_batch_route(id: uuid.UUID, db: DbSession, current_user: CurrentUse
 @router.patch("/inventory/batches/{id}")
 async def update_batch_route(id: uuid.UUID, data: BatchUpdate, db: DbSession, current_user: CurrentUser):
     _require_tenant(current_user.tenant_id)
-    obj = await update_batch(db, current_user.tenant_id, id, data)
+    obj = await update_batch(db, current_user.tenant_id, id, data, current_user)
     return success_response(data=obj.model_dump(), message="Batch updated")
 
 

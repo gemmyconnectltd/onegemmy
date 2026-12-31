@@ -127,20 +127,27 @@ async def _check_source_stock(db: AsyncSession, tenant_id: uuid.UUID, data: Stoc
 
 async def _ledger(db: AsyncSession, tenant_id: uuid.UUID, obj: StockTransfer, user_id: uuid.UUID | None, *, dispatch: bool, receive: bool, undo: bool = False) -> None:
     """Moves a warehouse transfer's quantities in the stock ledger. The business total never changes; in between, the stock is on the way."""
+    from app.modules.inventory.service import lots
     from app.modules.inventory.service.stock_ledger import move_between
+    about = {"transfer_id": obj.id, "number": obj.transfer_number, "user_id": user_id}
     items = [(i.product_id, i.variant_id, i.product_name, i.quantity) for i in obj.items if i.product_id]
     if undo:  # cancelled in transit: the stock goes back where it came from
         await move_between(db, tenant_id, items, source=None, destination=obj.from_warehouse_id, reference_type="transfer", reference_id=obj.id,
                            reference_number=f"{obj.transfer_number} (cancelled)", user_id=user_id)
+        await lots.undo(db, tenant_id, kind="transfer_out", reference_type="transfer", reference_id=obj.id, as_kind="transfer_undone", user_id=user_id,
+                        reason=f"Transfer {obj.transfer_number} cancelled")
         return
     if dispatch:
         await move_between(db, tenant_id, items, source=obj.from_warehouse_id, destination=None, reference_type="transfer", reference_id=obj.id,
                            reference_number=obj.transfer_number, user_id=user_id)
+        await lots.dispatch(db, tenant_id, [(p, v, Decimal(str(q))) for p, v, _, q in items], from_warehouse=obj.from_warehouse_id,
+                            to_warehouse=obj.to_warehouse_id, **about)
         obj.dispatched_at = datetime.now(UTC)
     if receive:
         arrived = [(p, v, n, i.received_qty if i.received_qty is not None else q) for (p, v, n, q), i in zip(items, [i for i in obj.items if i.product_id], strict=True)]
         await move_between(db, tenant_id, [a for a in arrived if Decimal(str(a[3])) > 0], source=None, destination=obj.to_warehouse_id,
                            reference_type="transfer", reference_id=obj.id, reference_number=obj.transfer_number, user_id=user_id)
+        await lots.arrive(db, tenant_id, [(p, v, Decimal(str(q))) for p, v, _, q in arrived], to_warehouse=obj.to_warehouse_id, **about)
 
 
 async def _validate_transfer_item(db: AsyncSession, tenant_id: uuid.UUID, product_id, variant_id) -> None:

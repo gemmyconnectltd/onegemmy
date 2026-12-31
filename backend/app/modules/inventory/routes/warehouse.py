@@ -10,6 +10,7 @@ from app.core.exceptions import ForbiddenError, ValidationError
 from app.core.pagination import PageQuery
 from app.core.response import paginated_response, success_response
 from app.modules.inventory.models.warehouse import MOVEMENT_TYPES
+from app.modules.inventory.schemas.batch import LotInput
 from app.modules.inventory.service import warehouse as svc
 
 router = APIRouter(tags=["Inventory - Warehouses"])
@@ -72,6 +73,7 @@ class ReceiptLine(BaseModel):
     product_id: uuid.UUID
     variant_id: uuid.UUID | None = None
     quantity: float = Field(gt=0, allow_inf_nan=False)
+    batches: list[LotInput] = Field(default=[], max_length=50)  # pharmacies: the batches of this delivery
 
 
 class ReceiptIn(BaseModel):

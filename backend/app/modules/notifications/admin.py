@@ -16,7 +16,7 @@ from app.modules.notifications.models import (
     NotificationRule,
     NotificationSetting,
 )
-from app.modules.tenants.models import Role, User
+from app.modules.tenants.models import Role, Tenant, User
 
 
 def require_admin(user: Any) -> uuid.UUID:
@@ -30,13 +30,15 @@ def require_admin(user: Any) -> uuid.UUID:
 async def overview(db: AsyncSession, user: Any) -> dict:
     tenant_id = require_admin(user)
     s = await setting_of(db, tenant_id)
+    industry = (await db.execute(select(Tenant.industry).where(Tenant.id == tenant_id))).scalar_one_or_none()
     roles = sorted({"Owner", *(r.name for r in (await db.execute(select(Role).where(Role.tenant_id == tenant_id))).scalars())})
     people = (await db.execute(select(User).where(User.tenant_id == tenant_id, User.is_active.is_(True)).order_by(User.full_name))).scalars().all()
     named = (await db.execute(select(NotificationRecipient).where(NotificationRecipient.tenant_id == tenant_id))).scalars().all()
     return {
         "settings": {"enabled": s.enabled, "in_app": s.in_app, "email": s.email, "email_from_hour": s.email_from_hour, "email_to_hour": s.email_to_hour},
         "categories": list(CATEGORIES),
-        "events": [{"event": k, "category": v["category"], "label": v["label"], "note": v.get("note"), **(await rule_of(db, tenant_id, k))} for k, v in EVENTS.items()],
+        "events": [{"event": k, "category": v["category"], "label": v["label"], "note": v.get("note"), **(await rule_of(db, tenant_id, k))} for k, v in EVENTS.items()
+                   if v.get("industry") in (None, industry)],
         "roles": roles,
         "people": [{"id": str(u.id), "name": u.full_name, "email": u.email} for u in people],
         "recipients": [{"id": str(n.id), "user_id": str(n.user_id), "event": n.event, "branch_id": str(n.branch_id) if n.branch_id else None} for n in named],

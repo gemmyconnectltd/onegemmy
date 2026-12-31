@@ -1,5 +1,6 @@
 import itertools
 import uuid
+from decimal import Decimal
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -66,6 +67,10 @@ async def create_variant(db: AsyncSession, tenant_id: uuid.UUID, product_id: uui
         from app.modules.inventory.service.product import may_classify_vat
         if not may_classify_vat(actor):
             raise ForbiddenError("Setting a variant's VAT treatment needs the tax update permission. Ask an administrator.")
+    from app.modules.inventory.service import lots
+    if data.stock and await lots.needs_lot(db, tenant_id, product):
+        message = "Save the variant with 0 in stock, then restock it with its batch number and expiry date."
+        raise ValidationError(message, field_errors={"stock": [message]})
     obj = ProductVariant(product_id=product_id, **data.model_dump())
     obj = await VariantRepository(db).save(obj)
     await db.commit()
@@ -96,6 +101,10 @@ async def update_variant(db: AsyncSession, tenant_id: uuid.UUID, product_id: uui
     for field, value in updates.items():
         setattr(obj, field, value)
     await repo.save(obj)
+    if updates.get("stock") is not None:
+        from app.modules.inventory.service import lots
+        await lots.stock_went_down(db, tenant_id, product, obj.id, Decimal(str(before["stock"] or 0)) - Decimal(str(obj.stock)),
+                                   user_id=actor.id if actor else None, reason="Stock changed on the variant", reference_type="variant", reference_id=obj.id)
     from app.modules.inventory.service.product import record_product_change
     await record_product_change(db, product, "product.updated", before, updates, actor, variant_id=str(id))
     await db.commit()
@@ -103,7 +112,7 @@ async def update_variant(db: AsyncSession, tenant_id: uuid.UUID, product_id: uui
     return VariantRead.model_validate(obj)
 
 
-async def restock_variant(db: AsyncSession, tenant_id: uuid.UUID, product_id: uuid.UUID, id: uuid.UUID, qty: float, mode: str, actor: User | None = None, reason: str | None = None, notes: str | None = None,
+async def restock_variant(db: AsyncSession, tenant_id: uuid.UUID, product_id: uuid.UUID, id: uuid.UUID, qty: float, mode: str, batches: list | None = None, actor: User | None = None, reason: str | None = None, notes: str | None = None,
                           branch_id: uuid.UUID | None = None, warehouse_id: uuid.UUID | None = None) -> VariantRead:
     await ProductRepository(db).lock_stock(tenant_id, {product_id}, {id})
     product = await _get_product_or_404(db, tenant_id, product_id)
@@ -121,9 +130,17 @@ async def restock_variant(db: AsyncSession, tenant_id: uuid.UUID, product_id: uu
     from app.modules.inventory.service.product import stock_in_route
     if after != held:
         await stock_in_route(db, tenant_id, product, obj.id, mode)
+    from app.modules.inventory.service import lots
+    if mode != "adjust" and after > held:
+        await lots.receive_lots(db, tenant_id, product, batches, after - held, variant_id=obj.id, source="restock", reason=reason or "Restocked by hand",
+                                unit_cost=obj.cost or product.cost, branch_id=branch_id, warehouse_id=place, supplier_id=product.supplier_id,
+                                user_id=actor.id if actor else None, reference_type="variant", reference_id=obj.id)
     set_reason("adjustment" if mode == "adjust" else "receipt", reference_type="variant", reference_id=obj.id, warehouse_id=place)
     obj.stock = total
     await repo.save(obj)
+    await lots.stock_went_down(db, tenant_id, product, obj.id, held - after, user_id=actor.id if actor else None, reason=reason or "Stock adjusted",
+                               branch_id=branch_id, warehouse_id=place, expired_first="expired" in (reason or "").lower(),
+                               reference_type="variant", reference_id=obj.id)
     await post_stock_value_change(db, tenant_id, actor, f"{product.name} variant", after - held, obj.cost or product.cost, reason,
                                   product.item_type, opening_balance=mode != "adjust", warehouse_id=place)
     await record_product_change(db, product, "product.adjusted" if mode == "adjust" else "product.restocked", {"stock": held}, {"stock": after}, actor, variant_id=str(id),

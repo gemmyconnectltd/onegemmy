@@ -1,5 +1,6 @@
 """The business events that notify people, with their defaults. A business overrides any of them in Settings → Notifications
-(``NotificationRule``). Roles are role names; "Owner" means the business owner(s)."""
+(``NotificationRule``). Roles are role names; "Owner" means the business owner(s). An event with
+an `industry` is listed only for businesses of that industry."""
 
 CATEGORIES = ("approvals", "pos", "inventory", "pricing", "finance", "purchasing", "sales", "system")
 OWNER = "Owner"
@@ -19,6 +20,12 @@ EVENTS: dict[str, dict] = {
                             "roles": ["Operations Manager", "Inventory Manager", "Branch Manager"], "note": "At most once a day per product and branch."},
     "inventory.out_of_stock": {"category": "inventory", "label": "Out of stock", "severity": "critical", "email": True,
                                "roles": ["Operations Manager", "Inventory Manager", "Branch Manager"], "note": "At most once a day per product and branch."},
+    "inventory.expired": {"category": "inventory", "label": "Medicine expired and still in stock", "severity": "critical", "email": True, "industry": "Pharmacy",
+                          "roles": [OWNER, "Operations Manager", "Inventory Manager", "Branch Manager"], "note": "At most once a day."},
+    "inventory.expiring": {"category": "inventory", "label": "Medicine expiring within 30 days", "severity": "warning", "email": False, "industry": "Pharmacy",
+                           "roles": [OWNER, "Operations Manager", "Inventory Manager", "Branch Manager"], "note": "At most once a week."},
+    "inventory.disposal_requested": {"category": "inventory", "label": "Disposal of medicine waiting for approval", "severity": "warning", "email": False,
+                                     "industry": "Pharmacy", "roles": [OWNER, "Operations Manager", "Inventory Manager", "Branch Manager"]},
     "transfer.requested": {"category": "inventory", "label": "Stock transfer requested", "severity": "info", "email": False,
                            "roles": ["Operations Manager", "Branch Manager"], "note": "Branch Managers of both branches."},
     "transfer.updated": {"category": "inventory", "label": "Stock dispatched, received or cancelled", "severity": "info", "email": False,

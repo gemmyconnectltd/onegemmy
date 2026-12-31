@@ -4,6 +4,7 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
+from app.modules.inventory.schemas.batch import LotInput
 from app.modules.inventory.schemas.brand import BrandRead
 from app.modules.inventory.schemas.category import CategoryRead
 from app.modules.inventory.schemas.supplier import SupplierRead
@@ -102,6 +103,8 @@ class ProductCreate(BaseModel):
     item_type: ItemType = "finished_good"
     has_variants: bool = False
     tracks_serials: bool = False
+    tracks_expiry: bool | None = None  # pharmacies: stock needs a batch and expiry date; None = on for their finished goods
+    batches: list[LotInput] = Field(default=[], max_length=50)  # pharmacies: the batches of the opening stock
     sale_by_weight: bool = False
     conversion_factor: float = 1
     promo_price: float | None = None
@@ -174,6 +177,7 @@ class ProductUpdate(BaseModel):
     item_type: ItemType | None = None
     has_variants: bool | None = None
     tracks_serials: bool | None = None
+    tracks_expiry: bool | None = None
     sale_by_weight: bool | None = None
     conversion_factor: float | None = None
     promo_price: float | None = None
@@ -203,12 +207,14 @@ class RestockRequest(BaseModel):
     warehouse_id: uuid.UUID | None = None  # with warehouses: which of the branch's warehouses the count or delivery is for
     reason: str | None = None
     notes: str | None = None
+    batches: list[LotInput] = Field(default=[], max_length=50)  # pharmacies: the batches of this delivery
 
 
 class OpeningStockEntry(BaseModel):
     branch_id: uuid.UUID
     packaging_id: uuid.UUID | None = None  # counted in this package (3 Carton); blank = the base unit
     quantity: float = Field(gt=0, allow_inf_nan=False)
+    batches: list[LotInput] = Field(default=[], max_length=50)  # in the same unit as the quantity
 
 
 class OpeningStockRequest(BaseModel):
@@ -240,6 +246,7 @@ class ProductRead(BaseModel):
     made_at_sale: bool = False
     limiting_material: str | None = None
     unavailable_reason: str | None = None
+    all_expired: bool = False  # a pharmacy's till: there is stock, but every batch of it is past its expiry date
     id: uuid.UUID
     tenant_id: uuid.UUID
     name: str
@@ -258,6 +265,7 @@ class ProductRead(BaseModel):
     item_type: str = "finished_good"
     has_variants: bool
     tracks_serials: bool = False
+    tracks_expiry: bool = False
     sale_by_weight: bool = False
     conversion_factor: float = 1
     promo_price: float | None = None

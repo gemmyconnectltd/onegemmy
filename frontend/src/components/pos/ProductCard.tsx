@@ -90,9 +90,10 @@ export function ProductCard({ product, pricing, variantPricing, inCartQty, bumpi
   const made = !!product.made_at_sale && !isVariantGroup;
   const lowStock = !outOfStock && availableStock <= (made ? MADE_AT_SALE_LOW : LOW_STOCK_THRESHOLD);
   const w = useRefillWords();
+  const outLabel = product.all_expired ? w("expired") : made ? w("outOfStock") : "Out of stock";
   // A refill shows how many its materials make ("1,401 available"); when one runs short it names it ("Not enough Chlorine: 68 left").
   const stockText = outOfStock
-    ? (made && product.limiting_material ? w("noneLeft", { m: product.limiting_material }) : made ? w("outOfStock") : "Unavailable")
+    ? (made && product.limiting_material ? w("noneLeft", { m: product.limiting_material }) : made ? w("outOfStock") : product.all_expired ? w("expired") : "Unavailable")
     : made ? w("available", { n: availableStock.toLocaleString() }) : `${availableStock} in stock`;
   const shortText = made && lowStock && product.limiting_material ? w("short", { m: product.limiting_material, n: availableStock.toLocaleString() }) : null;
   const offers = isVariantGroup ? Array.from(new Map((product.variants ?? []).flatMap(variant => variantPricing?.[variant.id]?.offers ?? []).map(offer => [offer.rule_id, { ...offer, label: "VARIANT OFFER", conditional: true }])).values()) : pricing?.offers ?? [];
@@ -157,7 +158,7 @@ export function ProductCard({ product, pricing, variantPricing, inCartQty, bumpi
 
           {/* Right affordance */}
           {outOfStock ? (
-            <span className="text-[9px] font-bold text-red-500 bg-red-500/10 px-2 py-1 rounded-full flex-shrink-0">{made ? w("outOfStock") : "Out of stock"}</span>
+            <span className="text-[9px] font-bold text-red-500 bg-red-500/10 px-2 py-1 rounded-full flex-shrink-0">{outLabel}</span>
           ) : inCartQty > 0 ? (
             <span className="w-7 h-7 rounded-full bg-accent text-white text-[12px] font-bold flex items-center justify-center flex-shrink-0 shadow-sm">{inCartQty}</span>
           ) : (
@@ -262,7 +263,7 @@ export function ProductCard({ product, pricing, variantPricing, inCartQty, bumpi
           {!!offers.length && <span className="absolute left-1 right-9 top-1 max-w-full"><ProductDiscountBadge offers={offers} currencySymbol={currencySymbol} fmt={fmt} /></span>}
           {outOfStock && (
             <div className="absolute inset-0 bg-background/70 backdrop-blur-[1px] flex items-center justify-center">
-              <span className="text-[10px] font-bold text-white bg-red-500/90 px-2 py-0.5 rounded-full shadow-sm">{made ? w("outOfStock") : "Out of stock"}</span>
+              <span className="text-[10px] font-bold text-white bg-red-500/90 px-2 py-0.5 rounded-full shadow-sm">{outLabel}</span>
             </div>
           )}
         </div>

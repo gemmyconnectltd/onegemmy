@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { AlertTriangle, Banknote, FileClock, Search, Send, ShieldPlus, XCircle } from "lucide-react";
+import { AlertTriangle, Banknote, FileClock, FileSpreadsheet, Search, Send, ShieldPlus, XCircle } from "lucide-react";
 import { ClaimDrawer, DecisionForm, PaymentForm, SendForm } from "@/components/insurance/ClaimForms";
 import { ClaimBadge, InsuranceHeader, day, money, percent, statusLabel } from "@/components/insurance/shared";
 import { Button } from "@/components/ui/Button";
@@ -16,6 +16,7 @@ import { useAuth } from "@/lib/auth";
 import { insuranceApi, useClaims, useInsuranceSummary, useInsurers, type Claim, type ClaimFilters } from "@/lib/api/insurance";
 import { fetchEvery } from "@/lib/exportTable";
 import { ALL_TIME, periodRange, type PeriodValue } from "@/lib/period";
+import { useSubmit } from "@/lib/useSubmit";
 import { useDebouncedValue } from "@/lib/useDebouncedValue";
 
 const VIEWS = [
@@ -39,6 +40,7 @@ export function ClaimsPage({ initialView = "open", initialProvider = "" }: { ini
   const [pageSize, setPageSize] = useState(20);
   const filters: ClaimFilters = { ...(view === "overdue" ? { overdue: true } : { status: view || undefined }), provider_id: provider || undefined, q: search || undefined, date_from: range.from, date_to: range.to };
   const claims = useClaims(filters, page, pageSize);
+  const report = useSubmit(insuranceApi.generalReport, { errorToast: true });
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [open, setOpen] = useState<string | null>(null);
   const [deciding, setDeciding] = useState<Claim | null>(null);
@@ -61,6 +63,7 @@ export function ClaimsPage({ initialView = "open", initialProvider = "" }: { ini
   return (
     <>
       <InsuranceHeader title="Insurance claims" description="What insurers owe you for patients' sales: send claims, record the insurer's decision and its payments.">
+        <Button variant="secondary" disabled={!claims.data?.total || report.busy} onClick={() => void report.submit(filters)}><FileSpreadsheet aria-hidden />{report.busy ? "Preparing…" : "General report (Excel)"}</Button>
         <ExportButton build={build} disabled={!claims.data?.total} />
         {canDecide && <Button onClick={() => setPaying(true)}><Banknote aria-hidden />Record insurer payment</Button>}
       </InsuranceHeader>

@@ -64,6 +64,7 @@ function apiToProduct(p: ApiProduct): Product {
     made_at_sale: p.made_at_sale ?? false,
     limiting_material: p.limiting_material ?? null,
     unavailable_reason: p.unavailable_reason ?? null,
+    all_expired: p.all_expired ?? false,
     image_url: p.image_url,
     sku: p.sku,
     barcode: p.barcode,

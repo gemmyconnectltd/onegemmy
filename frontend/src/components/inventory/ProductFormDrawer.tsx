@@ -24,6 +24,8 @@ const ITEM_TYPES: { value: ItemType; label: string }[] = [
 ];
 /** A manufacturer never types stock in: it comes from production and quality release, goods received or an approved adjustment. */
 const MANUFACTURER_STOCK_NOTE = "Stock comes from production and quality release, goods received, or an approved stock adjustment.";
+import { batchProblems, newBatch, toBatchInput, useBatchExpiryOn, type BatchInput } from "@/lib/batches";
+import { BatchLines, MONTH_ONLY_HINT } from "./BatchLines";
 import { useStockPlaces, applyStockChange, type StockPlace } from "./RestockDrawer";
 import { BranchPriceGrid } from "./BranchPriceGrid";
 import { OpeningStockPanel } from "./OpeningStockPanel";
@@ -51,6 +53,10 @@ export interface ProductFormValues {
   saleUnitId?: string;
   /** Serial-numbered products are counted one by one: no package size. */
   tracksSerials?: boolean;
+  /** Pharmacies: stock comes in with a batch number and expiry date. Left out for other businesses. */
+  tracksExpiry?: boolean;
+  /** Adding a medicine with stock: the batches of that stock. */
+  batches?: BatchInput[];
   price: number;
   cost: number;
   stock: number;
@@ -207,6 +213,13 @@ function SingleForm({ initial, onClose, onSubmit, color, stockNote, minStockLabe
   const [form, setForm] = useState(() => toForm(initial));
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<unknown>(null);
+  // Pharmacies: on for a new medicine unless switched off; a serial-numbered product can't be tracked by batch.
+  const batchOn = useBatchExpiryOn() && !initial?.tracksSerials;
+  const [trackChoice, setTrackChoice] = useState<boolean | null>(null);
+  const tracksExpiry = batchOn && (trackChoice ?? (initial ? !!initial.tracksExpiry : form.itemType === "finished_good"));
+  const [batches, setBatches] = useState(() => [newBatch()]);
+  const [problems, setProblems] = useState<Record<string, string>>({});
+  const askBatches = tracksExpiry && !initial && Number(form.stock) > 0;
   const [imageFile, setImageFile] = useState<File | null>(null);
   const [imagePreview, setImagePreview] = useState<string | null>(() => resolveUploadUrl(initial?.image_url));
   const imageInputRef = useRef<HTMLInputElement>(null);
@@ -301,11 +314,16 @@ function SingleForm({ initial, onClose, onSubmit, color, stockNote, minStockLabe
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!valid || submitting) return;
+    const missing = askBatches ? batchProblems(batches, form.stock) : {};
+    setProblems(missing);
+    if (Object.keys(missing).length) { setError({ detail: missing.batches ?? "Complete the batch number and expiry date of the opening stock." }); return; }
     setError(null);
     setSubmitting(true);
     try {
       await onSubmit({
         ...parseForm(form),
+        ...(batchOn ? { tracksExpiry } : {}),
+        ...(askBatches ? { batches: toBatchInput(batches, form.stock) } : {}),
         ...(askCost ? {} : { cost: 0 }),
         ...(stockOpen ? { stockBefore } : {}),
         ...(changedCounts.length ? { stockCounts: changedCounts.map((p) => ({ warehouseId: p.id, label: `${p.branchName} · ${p.warehouseName}`, qty: Number(countOf(p)) })) } : {}),
@@ -395,7 +413,7 @@ function SingleForm({ initial, onClose, onSubmit, color, stockNote, minStockLabe
           )}
         </div>
 
-        <FieldErrors errors={fieldErrorsOf(error)}>
+        <FieldErrors errors={{ ...fieldErrorsOf(error), ...problems }}>
         <div className="min-w-0 space-y-4">
         <Field label="Product name" required name="name">
           <Input value={form.name} onChange={(e) => set("name", e.target.value)} placeholder="e.g. Phone Case - iPhone" autoFocus />
@@ -444,6 +462,15 @@ function SingleForm({ initial, onClose, onSubmit, color, stockNote, minStockLabe
             </Select>
           </Field>
         </div>
+        {batchOn && (
+          <div className="flex items-start justify-between gap-3 rounded-xl border border-border p-3">
+            <div className="min-w-0">
+              <p className="text-sm font-semibold text-foreground">Track batch and expiry</p>
+              <p className="mt-0.5 text-xs text-muted">Every delivery of this product is received with its batch number and expiry date. Switch it off for items that don&apos;t expire.</p>
+            </div>
+            <Toggle checked={tracksExpiry} onChange={setTrackChoice} label="Track batch and expiry" />
+          </div>
+        )}
         <fieldset className="space-y-3 rounded-xl border border-border p-3">
           <legend className="px-1 text-sm font-semibold text-foreground">Units &amp; packaging</legend>
           <p className="text-xs text-muted">Stock is kept in the base unit. A package (e.g. a Box) holds a number of base units: purchase orders are entered in packages, and the wholesale price is per package.</p>
@@ -556,7 +583,7 @@ function SingleForm({ initial, onClose, onSubmit, color, stockNote, minStockLabe
           <fieldset className="space-y-2">
             <legend className="text-sm font-medium text-foreground">Opening stock per branch</legend>
             <p className="text-xs text-muted">Count it in any unit: 3 Carton is kept as its base units, in that branch only.</p>
-            <OpeningStockPanel productId={productId} />
+            <OpeningStockPanel productId={productId} name={initial?.name} tracksExpiry={initial?.tracksExpiry} />
           </fieldset>
         )}
         {perWarehouse && !(noStockYet && !isMaker) && (
@@ -612,6 +639,14 @@ function SingleForm({ initial, onClose, onSubmit, color, stockNote, minStockLabe
             <Input type="number" min="0" value={form.minStock} onChange={(e) => set("minStock", e.target.value)} placeholder="0" />
           </Field>
         </div>
+        {askBatches && (
+          <fieldset className="space-y-3 rounded-xl border border-border p-3">
+            <legend className="px-1 text-sm font-semibold text-foreground">Batch of the opening stock</legend>
+            <BatchLines name={form.name.trim() || "this product"} rows={batches} received={form.stock} unit={baseName} problem={problems.batches}
+              onChange={(rows) => { setBatches(rows); setProblems({}); setError(null); }} />
+            <p className="text-xs text-muted">{MONTH_ONLY_HINT}</p>
+          </fieldset>
+        )}
 
         {/* Tax & VAT: classified by someone allowed to make tax decisions; everyone else sees it read-only. */}
         <fieldset className="space-y-3 border-t border-border pt-4" disabled={!canClassify}>

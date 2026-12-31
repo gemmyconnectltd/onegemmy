@@ -1,10 +1,12 @@
 "use client";
-import { apiErrorMessage } from "@/lib/api/errors";
+import { apiErrorMessage, fieldErrorsOf } from "@/lib/api/errors";
 
 import { useState } from "react";
 import { PackagePlus, SlidersHorizontal, XCircle } from "lucide-react";
 import { Drawer } from "@/components/ui/Drawer";
-import { Field, Input, Select, Textarea, FormFooter } from "@/components/ui/Form";
+import { Field, FieldErrors, Input, Select, Textarea, FormFooter } from "@/components/ui/Form";
+import { batchProblems, newBatch, toBatchInput, useBatchExpiryOn, type BatchInput } from "@/lib/batches";
+import { BatchLines, MONTH_ONLY_HINT } from "./BatchLines";
 import { Button } from "@/components/ui/Button";
 import { SelectWithOther } from "@/components/ui/SelectWithOther";
 import { TableScroll } from "@/components/ui/TableScroll";
@@ -23,11 +25,13 @@ export interface RestockValues {
   warehouseId?: string;
   /** Counting several warehouses at once (an admin on "All branches"): only the ones whose count changed. */
   counts?: { warehouseId: string; label: string; qty: number }[];
+  /** Pharmacies: the batches of this delivery. */
+  batches?: BatchInput[];
 }
 
 /** Sends a stock change: one call, or one per counted warehouse. Stops at the first refusal and says how many were saved. */
-export async function applyStockChange(run: (data: { qty: number; mode: string; reason?: string; notes?: string; warehouse_id?: string }) => Promise<unknown>, v: RestockValues) {
-  if (!v.counts) return run({ qty: v.qty, mode: v.mode, reason: v.reason, notes: v.notes, warehouse_id: v.warehouseId });
+export async function applyStockChange(run: (data: { qty: number; mode: string; reason?: string; notes?: string; warehouse_id?: string; batches?: BatchInput[] }) => Promise<unknown>, v: RestockValues) {
+  if (!v.counts) return run({ qty: v.qty, mode: v.mode, reason: v.reason, notes: v.notes, warehouse_id: v.warehouseId, ...(v.batches ? { batches: v.batches } : {}) });
   let saved = 0;
   for (const c of v.counts) {
     try {
@@ -71,18 +75,23 @@ interface RestockDrawerProps {
   initialMode?: RestockMode;
   /** Opened from a branch's figure: its warehouses come first. */
   focusBranchId?: string | null;
+  /** The product comes in with a batch number and expiry date (pharmacies). */
+  tracksExpiry?: boolean;
 }
 
 const RESTOCK_REASONS = ["Purchase from supplier", "Return from customer", "Found in warehouse", "Other"];
 const ADJUST_REASONS  = ["Damaged goods", "Theft / loss", "Miscounted", "Expired", "Other"];
 
-export function RestockDrawer({ open, onClose, productId, productName, currentStock, onSubmit, color, initialMode = "restock", focusBranchId }: RestockDrawerProps) {
+export function RestockDrawer({ open, onClose, productId, productName, currentStock, onSubmit, color, initialMode = "restock", focusBranchId, tracksExpiry }: RestockDrawerProps) {
   const [mode, setMode]         = useState<RestockMode>(initialMode);
   const [qty, setQty]           = useState("");
   const [reason, setReason]     = useState(initialMode === "adjust" ? ADJUST_REASONS[0] : RESTOCK_REASONS[0]);
   const [notes, setNotes]       = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [error, setError]       = useState<string | null>(null);
+  const [batches, setBatches]   = useState(() => [newBatch()]);
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
+  const byBatch = useBatchExpiryOn() && !!tracksExpiry && mode === "restock";
   const { uses, places: offered, loading } = useStockPlaces(productId, open);
   const places = focusBranchId ? [...offered.filter((p) => p.branchId === focusBranchId), ...offered.filter((p) => p.branchId !== focusBranchId)] : offered;
   // Several warehouses on offer (an admin on "All branches", or a branch with more than one): count them all in one go.
@@ -103,7 +112,7 @@ export function RestockDrawer({ open, onClose, productId, productName, currentSt
   const valid    = many ? countsValid : qty.trim() !== "" && qtyNum >= 0 && (mode === "restock" ? qtyNum > 0 : true) && (!uses || !!place);
 
   const reset = () => {
-    setQty(""); setNotes(""); setError(null); setCounts({});
+    setQty(""); setNotes(""); setError(null); setCounts({}); setBatches([newBatch()]); setFieldErrors({});
     setMode(initialMode); setReason(initialMode === "adjust" ? ADJUST_REASONS[0] : RESTOCK_REASONS[0]);
   };
 
@@ -112,18 +121,22 @@ export function RestockDrawer({ open, onClose, productId, productName, currentSt
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!valid || submitting) return;
+    const missing = byBatch ? batchProblems(batches, qty) : {};
+    setFieldErrors(missing);
+    if (Object.keys(missing).length) { setError(missing.batches ?? "Complete the batch number and expiry date."); return; }
     setError(null);
     setSubmitting(true);
     try {
       await onSubmit(many
         ? { mode, qty: 0, reason, notes, counts: changes.map((p) => ({ warehouseId: p.id, label: p.label, qty: Number(counts[p.id]) })) }
-        : { mode, qty: qtyNum, reason, notes, newStock, warehouseId: uses ? place?.id : undefined });
+        : { mode, qty: qtyNum, reason, notes, newStock, warehouseId: uses ? place?.id : undefined, ...(byBatch ? { batches: toBatchInput(batches, qty) } : {}) });
       reset();
       onClose();
     } catch (err: unknown) {
       if (err instanceof TypeError) {
         setError("Cannot reach the server. Check your connection.");
       } else {
+        setFieldErrors(fieldErrorsOf(err));
         const detail = (err as { detail?: string })?.detail;
         setError(detail || "Something went wrong. Please try again.");
       }
@@ -261,6 +274,13 @@ export function RestockDrawer({ open, onClose, productId, productName, currentSt
           />
         </Field>
         </>}
+
+        {byBatch && (
+          <FieldErrors errors={fieldErrors}>
+            <BatchLines name={productName} rows={batches} received={qty} problem={fieldErrors.batches} onChange={(rows) => { setBatches(rows); setFieldErrors({}); setError(null); }} />
+            <p className="text-xs text-muted">{MONTH_ONLY_HINT}</p>
+          </FieldErrors>
+        )}
 
         {/* Reason */}
         <Field label="Reason">

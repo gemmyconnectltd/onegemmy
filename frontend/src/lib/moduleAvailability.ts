@@ -10,9 +10,9 @@ export function navItemForPath(path: string) {
 }
 
 /** The module (feature key and display name) whose availability controls a page, or null for pages every business has. */
-export function featureForPath(path: string): { key: string; name: string } | null {
+export function featureForPath(path: string): { key: string; name: string; instead?: string } | null {
   const child = [...MODULE_NAV.services, ...MODULE_NAV.inventory].find((link) => link.feature && (path === link.href || path.startsWith(link.href + "/")));
-  if (child?.feature) return { key: child.feature, name: child.label || child.nameKey };
+  if (child?.feature) return { key: child.feature, name: child.label || child.nameKey, ...(child.instead ? { instead: child.instead } : {}) };
   const item = navItemForPath(path);
   if (!item?.feature) return null;
   return { key: item.feature, name: item.name };

@@ -121,6 +121,9 @@ EXACT: list[tuple[str, re.Pattern[str], tuple[str, ...]]] = [
     # Stock adjustments: asking needs stock:create; deciding needs approval authority (the route checks it again).
     ("POST", re.compile(r"^/inventory/stock-adjustments/[^/]+/(approve|reject)$"), ("approvals:approve", "stock:approve")),
     ("POST", re.compile(r"^/inventory/stock-adjustments(/[^/]+/cancel)?$"), ("stock:create",)),
+    # Medicine batches: whoever updates stock quarantines one and asks for its disposal; deciding and returning to stock need approval authority.
+    ("POST", re.compile(r"^/inventory/lots/[^/]+/(release|disposal/approve|disposal/refuse)$"), ("stock:approve", "approvals:approve")),
+    ("POST", re.compile(r"^/inventory/lots/[^/]+/(quarantine|disposal)$"), ("stock:update", "stock:approve")),
     ("POST", re.compile(r"^/sales/customers(/bulk)?$"), ("contacts:create",)),
     ("POST", re.compile(r"^/sales/customers/[^/]+/status$"), ("contacts:update",)),
     ("PATCH", re.compile(r"^/sales/customers/[^/]+$"), ("contacts:update",)),

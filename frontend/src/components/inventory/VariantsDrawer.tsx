@@ -1,6 +1,8 @@
 "use client";
-import { apiErrorMessage } from "@/lib/api/errors";
-import { Input, Select } from "@/components/ui/Form";
+import { apiErrorMessage, fieldErrorsOf } from "@/lib/api/errors";
+import { batchProblems, newBatch, toBatchInput, useBatchExpiryOn } from "@/lib/batches";
+import { BatchLines, MONTH_ONLY_HINT } from "./BatchLines";
+import { FieldErrors, Input, Select } from "@/components/ui/Form";
 import { useStockPlaces } from "./RestockDrawer";
 
 import { useState } from "react";
@@ -20,6 +22,8 @@ interface Props {
   productName: string;
   variants?: ApiVariant[];
   color?: string;
+  /** The product comes in with a batch number and expiry date (pharmacies). */
+  tracksExpiry?: boolean;
 }
 
 const EMPTY_FORM = { sku: "", price: 0, cost: 0, stock: 0, min_stock: 0, is_active: true, attributes: {} as Record<string, string> };
@@ -110,7 +114,7 @@ function VariantForm({ initial, onSave, onCancel, color, stockLocked = false }: 
   );
 }
 
-export function VariantsDrawer({ open, onClose, productId, productName, variants, color = "#059669" }: Props) {
+export function VariantsDrawer({ open, onClose, productId, productName, variants, color = "#059669", tracksExpiry }: Props) {
   const { currencySymbol } = useAppConfig();
   const [showForm, setShowForm] = useState(false);
   const [editing, setEditing] = useState<ApiVariant | null>(null);
@@ -127,6 +131,9 @@ export function VariantsDrawer({ open, onClose, productId, productName, variants
   const [restockPlace, setRestockPlace] = useState("");
   const place = places.find((p) => p.id === (restockPlace || (places.length === 1 ? places[0].id : "")));
   const [restockError, setRestockError] = useState<string | null>(null);
+  const [batches, setBatches] = useState(() => [newBatch()]);
+  const [batchErrors, setBatchErrors] = useState<Record<string, string>>({});
+  const byBatch = useBatchExpiryOn() && !!tracksExpiry && restockMode === "restock";
   const deleteVariant = useDeleteVariant();
   const liveVariants = data ?? variants ?? [];
 
@@ -145,9 +152,13 @@ export function VariantsDrawer({ open, onClose, productId, productName, variants
   const handleRestock = async () => {
     if (!restocking) return;
     setRestockError(null);
+    const missing = byBatch ? batchProblems(batches, restockQty) : {};
+    setBatchErrors(missing);
+    if (Object.keys(missing).length) return;
     try {
-      await restockVariant.mutateAsync({ productId, id: restocking.id, data: { qty: restockQty, mode: restockMode, warehouse_id: uses ? place?.id : undefined } });
+      await restockVariant.mutateAsync({ productId, id: restocking.id, data: { qty: restockQty, mode: restockMode, warehouse_id: uses ? place?.id : undefined, ...(byBatch ? { batches: toBatchInput(batches, restockQty) } : {}) } });
     } catch (e) {
+      setBatchErrors(fieldErrorsOf(e));
       setRestockError(apiErrorMessage(e, "That didn't work. Please try again."));
       return;
     }
@@ -195,7 +206,7 @@ export function VariantsDrawer({ open, onClose, productId, productName, variants
                     className="w-7 h-7 flex items-center justify-center text-muted hover:text-foreground hover:bg-surface rounded-lg transition-colors">
                     <Edit2 size={13} />
                   </button>
-                  <button aria-label={`Adjust or restock ${v.sku ?? "variant"}`} onClick={() => { setRestocking(v); setRestockQty(0); setRestockMode("restock"); setRestockError(null); }}
+                  <button aria-label={`Adjust or restock ${v.sku ?? "variant"}`} onClick={() => { setRestocking(v); setRestockQty(0); setRestockMode("restock"); setRestockError(null); setBatches([newBatch()]); setBatchErrors({}); }}
                     className="w-7 h-7 flex items-center justify-center text-muted hover:text-foreground hover:bg-surface rounded-lg transition-colors">
                     <PackagePlus size={13} />
                   </button>
@@ -237,6 +248,12 @@ export function VariantsDrawer({ open, onClose, productId, productName, variants
                   )}
                   {uses && place && <p className="text-xs text-muted">For {place.label}</p>}
                   <Input type="number" value={restockQty} onChange={(e) => setRestockQty(+e.target.value)} placeholder={restockMode === "adjust" ? "Set stock to…" : "Add qty…"} className="w-full" />
+                  {byBatch && restockQty > 0 && (
+                    <FieldErrors errors={batchErrors}>
+                      <BatchLines name={attrLabel(v)} rows={batches} received={restockQty} problem={batchErrors.batches} onChange={(rows) => { setBatches(rows); setBatchErrors({}); }} />
+                      <p className="text-xs text-muted">{MONTH_ONLY_HINT}</p>
+                    </FieldErrors>
+                  )}
                   {restockError && <p role="alert" className="text-xs text-(--error)">{restockError}</p>}
                   <div className="flex gap-2">
                     <Button variant="secondary" onClick={() => setRestocking(null)} className="flex-1 rounded-lg text-sm">Cancel</Button>

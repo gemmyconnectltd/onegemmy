@@ -2,14 +2,15 @@ import uuid
 from datetime import date
 from typing import Annotated
 
-from fastapi import APIRouter, Query
+from fastapi import APIRouter, Query, Response
 
 from app.core.branches import visible_branches
 from app.core.deps import CurrentUser, DbSession
 from app.core.exceptions import ValidationError
+from app.core.filenames import content_disposition
 from app.core.pagination import PageQuery
 from app.core.response import paginated_response, success_response
-from app.modules.insurance import service, setup
+from app.modules.insurance import report, service, setup
 from app.modules.insurance.schemas import (
     CardIn,
     CardPatch,
@@ -80,6 +81,16 @@ async def claims(db: DbSession, user: CurrentUser, page_params: PageQuery, statu
                                              branch_ids=visible_branches(user, None), date_from=date_from, date_to=date_to,
                                              offset=page_params.offset, limit=page_params.limit)
     return paginated_response(items=items, total=total, page=page_params.page, page_size=page_params.page_size, message="Claims retrieved")
+
+
+@router.get("/claims/general-report")
+async def general_report(db: DbSession, user: CurrentUser, status: Annotated[str | None, Query(max_length=20)] = None, provider_id: uuid.UUID | None = None,
+                         q: Annotated[str | None, Query(max_length=100)] = None, overdue: bool = False, date_from: date | None = None, date_to: date | None = None):
+    """The insurer's general report (Excel): one row per medicine sold, with its batch number. Same filters as the claims list."""
+    _tenant(user)
+    name, content = await report.general_report(db, user, status=status, provider_id=provider_id, q=q, overdue=overdue,
+                                                branch_ids=visible_branches(user, None), date_from=date_from, date_to=date_to)
+    return Response(content, media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", headers={"Content-Disposition": content_disposition(name)})
 
 
 @router.get("/claims/{claim_id}")

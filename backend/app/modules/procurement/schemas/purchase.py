@@ -5,6 +5,7 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, computed_field, model_validator
 
+from app.modules.inventory.schemas.batch import LotInput
 from app.modules.inventory.schemas.supplier import SupplierRead
 
 
@@ -66,6 +67,7 @@ class PurchaseItemRead(BaseModel):
     packaging_id: uuid.UUID | None = None
     unit_name: str | None = None
     stock_factor: Decimal | None = None
+    needs_batch: bool = False  # received with a batch number and expiry date (set when one order is opened)
 
 
 class PurchaseCreate(BaseModel):
@@ -168,6 +170,7 @@ class PurchaseRead(BaseModel):
 class ReceiptLineInput(BaseModel):
     purchase_item_id: uuid.UUID
     quantity: Decimal = Field(gt=0, max_digits=12, decimal_places=3)
+    batches: list[LotInput] = Field(default=[], max_length=50)  # pharmacies: in the unit the order is in
 
 
 class ReceiptCreate(BaseModel):

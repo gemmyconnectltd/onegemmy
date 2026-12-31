@@ -12,6 +12,7 @@ const WORDS = {
   available: { en: "{n} available", rw: "{n} birahari", sw: "{n} zinapatikana" },
   inStock: { en: "{n} in stock", rw: "{n} biri mu bubiko", sw: "{n} ziko stoo" },
   outOfStock: { en: "Out of stock", rw: "Byashize", sw: "Zimeisha" },
+  expired: { en: "Expired", rw: "Byararengeje igihe", sw: "Zimeisha muda" },
   short: { en: "Not enough {m}: {n} left", rw: "{m} ntihagije: hasigaye {n}", sw: "{m} haitoshi: zimebaki {n}" },
   noneLeft: { en: "Not enough {m}", rw: "{m} ntihagije", sw: "{m} haitoshi" },
   limitedBy: { en: "{m} runs out first", rw: "{m} ni yo izashira mbere", sw: "{m} itaisha kwanza" },

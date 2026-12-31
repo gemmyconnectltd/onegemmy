@@ -7,7 +7,7 @@ from app.core.exceptions import ConflictError, NotFoundError, ValidationError
 from app.core.period import DatePeriod
 from app.modules.inventory.models.batch import InventoryBatch
 from app.modules.inventory.repository.batch import BatchRepository
-from app.modules.inventory.schemas.batch import BatchCreate, BatchRead, BatchUpdate
+from app.modules.inventory.schemas.batch import BatchCreate, BatchRead, BatchUpdate, LotInput
 
 
 def _to_read(obj: InventoryBatch) -> BatchRead:
@@ -50,14 +50,28 @@ async def get_batch(db: AsyncSession, tenant_id: uuid.UUID, id: uuid.UUID) -> Ba
     return (await _with_use(db, tenant_id, [_to_read(obj)]))[0]
 
 
-async def create_batch(db: AsyncSession, tenant_id: uuid.UUID, data: BatchCreate, actor=None) -> BatchRead:
+async def create_batch(db: AsyncSession, tenant_id: uuid.UUID, data: BatchCreate, actor=None, branch_id: uuid.UUID | None = None) -> BatchRead:
     from decimal import Decimal
 
     from sqlalchemy import select
 
     from app.modules.inventory.models.product import Product
+    from app.modules.inventory.service import lots
     from app.modules.manufacturing.service.batches import is_tracked, receive_for_inspection
     repo = BatchRepository(db)
+    medicine = (await db.execute(select(Product).where(Product.id == data.product_id, Product.tenant_id == tenant_id))).unique().scalar_one_or_none()
+    if medicine is not None and await lots.needs_lot(db, tenant_id, medicine):
+        if data.expiry_date is None:
+            raise ValidationError("Enter the expiry date.", field_errors={"expiry_date": ["Enter the expiry date."]})
+        if not data.batch_number.strip() or not data.quantity > 0:
+            raise ValidationError("Enter the batch number and a quantity above zero.")
+        lot = LotInput(batch_number=data.batch_number, expiry_date=data.expiry_date, manufactured_date=data.manufactured_date,
+                       quantity=Decimal(str(round(data.quantity, 3))))
+        batch = await lots.record_existing(db, tenant_id, medicine, lot, variant_id=data.variant_id, branch_id=branch_id,
+                                           unit_cost=data.unit_cost or medicine.cost, supplier_id=data.supplier_id, user_id=actor.id if actor else None)
+        batch.notes = data.notes or batch.notes
+        await db.commit()
+        return await get_batch(db, tenant_id, batch.id)
     existing = await repo.get_by_batch_number(tenant_id, data.batch_number)
     if existing:
         raise ConflictError(f"Batch number '{data.batch_number}' already exists")
@@ -93,7 +107,7 @@ async def create_batch(db: AsyncSession, tenant_id: uuid.UUID, data: BatchCreate
     return _to_read(obj)
 
 
-async def update_batch(db: AsyncSession, tenant_id: uuid.UUID, id: uuid.UUID, data: BatchUpdate) -> BatchRead:
+async def update_batch(db: AsyncSession, tenant_id: uuid.UUID, id: uuid.UUID, data: BatchUpdate, actor=None) -> BatchRead:
     repo = BatchRepository(db)
     obj = await repo.get_by_id_for_tenant(tenant_id, id)
     if obj is None:
@@ -101,8 +115,16 @@ async def update_batch(db: AsyncSession, tenant_id: uuid.UUID, id: uuid.UUID, da
     from app.modules.manufacturing.service.batches import is_tracked
     if "quantity_remaining" in data.model_dump(exclude_unset=True) and await is_tracked(db, tenant_id, obj.product_id):
         raise ValidationError("A finished-good batch's quantity changes only through sales, quality decisions and approved adjustments")
+    if obj.is_lot and "quantity_remaining" in data.model_dump(exclude_unset=True):
+        raise ValidationError("A medicine batch's quantity changes only when its stock is received, sold or adjusted")
+    if obj.is_lot and "expiry_date" in data.model_dump(exclude_unset=True) and data.expiry_date is None:
+        raise ValidationError("Enter the expiry date.", field_errors={"expiry_date": ["Enter the expiry date."]})
+    old_date = obj.expiry_date
     for field, value in data.model_dump(exclude_unset=True).items():
         setattr(obj, field, value)
+    if obj.is_lot and obj.expiry_date != old_date:
+        from app.modules.inventory.service.lot_control import date_changed
+        await date_changed(db, obj, old_date, actor)
     obj = await repo.save(obj)
     await db.commit()
     obj = await repo.get_by_id_for_tenant(tenant_id, id)

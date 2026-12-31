@@ -53,6 +53,8 @@ export interface ApiProduct {
   made_at_sale?: boolean;
   limiting_material?: string | null;
   unavailable_reason?: string | null;
+  /** The till of a pharmacy: there is stock, but all of it is past its expiry date. */
+  all_expired?: boolean;
   id: string;
   name: string;
   sku: string | null;
@@ -70,6 +72,8 @@ export interface ApiProduct {
   is_active: boolean;
   has_variants: boolean;
   tracks_serials?: boolean;
+  /** Pharmacies: stock comes in with a batch number and expiry date. */
+  tracks_expiry?: boolean;
   conversion_factor?: number;
   category_id: string | null;
   brand_id: string | null;
@@ -289,7 +293,7 @@ export const inventoryApi = {
     request<SingleResponse<{ changed: number }>>(`${BASE}/branch-prices`, { method: "PUT", body: JSON.stringify({ changes }) }),
   deleteProduct: (id: string) =>
     request<SingleResponse<null>>(`${BASE}/products/${id}`, { method: "DELETE" }),
-  restockProduct: (id: string, data: { qty: number; mode: string; reason?: string; notes?: string; warehouse_id?: string }) =>
+  restockProduct: (id: string, data: { qty: number; mode: string; reason?: string; notes?: string; warehouse_id?: string; batches?: import("@/lib/batches").BatchInput[] }) =>
     request<SingleResponse<ApiProduct>>(`${BASE}/products/${id}/restock`, { method: "POST", body: JSON.stringify(data) }),
   uploadProductImage: (id: string, file: File) => {
     const form = new FormData();
@@ -324,7 +328,7 @@ export const inventoryApi = {
     request<SingleResponse<ApiVariant>>(`${BASE}/products/${productId}/variants`, { method: "POST", body: JSON.stringify(data) }),
   updateVariant: (productId: string, id: string, data: object) =>
     request<SingleResponse<ApiVariant>>(`${BASE}/products/${productId}/variants/${id}`, { method: "PATCH", body: JSON.stringify(data) }),
-  restockVariant: (productId: string, id: string, data: { qty: number; mode: string; warehouse_id?: string }) =>
+  restockVariant: (productId: string, id: string, data: { qty: number; mode: string; warehouse_id?: string; batches?: import("@/lib/batches").BatchInput[] }) =>
     request<SingleResponse<ApiVariant>>(`${BASE}/products/${productId}/variants/${id}/restock`, { method: "POST", body: JSON.stringify(data) }),
   deleteVariant: (productId: string, id: string) =>
     request<SingleResponse<null>>(`${BASE}/products/${productId}/variants/${id}`, { method: "DELETE" }),

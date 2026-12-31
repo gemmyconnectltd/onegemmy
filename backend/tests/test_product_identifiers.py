@@ -90,6 +90,7 @@ async def test_failed_bulk_row_keeps_successful_products(monkeypatch):
     monkeypatch.setattr(service, "Product", SimpleNamespace)
     monkeypatch.setattr(service, "ProductRepository", lambda db: SimpleNamespace(save=save))
     monkeypatch.setattr(service, "_tenant_industry", AsyncMock(return_value=None))
+    monkeypatch.setattr(service.lots, "lots_on", AsyncMock(return_value=False))
     monkeypatch.setattr(service, "count_products", AsyncMock(return_value=10))
     monkeypatch.setattr(service, "_last_sku_number", AsyncMock(return_value=0))
     limit = AsyncMock()

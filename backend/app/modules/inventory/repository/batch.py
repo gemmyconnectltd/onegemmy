@@ -49,6 +49,7 @@ class BatchRepository(BaseRepository[InventoryBatch]):
             select(InventoryBatch).where(
                 InventoryBatch.tenant_id == tenant_id,
                 InventoryBatch.batch_number == batch_number,
+                InventoryBatch.is_lot.is_(False),  # a pharmacy's batches repeat per product and branch
             )
         )
         return result.scalar_one_or_none()

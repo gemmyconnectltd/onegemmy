@@ -19,6 +19,7 @@ from app.modules.inventory.models.warehouse import (
     StockMovement,
     Warehouse,
 )
+from app.modules.inventory.schemas.batch import LotInput
 from app.modules.inventory.service.branch_stock import warehouse_branch
 from app.modules.inventory.service.stock_ledger import (
     balances,
@@ -274,10 +275,18 @@ async def receive_stock(db: AsyncSession, tenant_id: uuid.UUID, user: User, ware
         raise ConflictError("This warehouse is not active")
     if not lines:
         raise ValidationError("Add at least one product to receive")
+    from app.modules.inventory.service import lots
     from app.modules.inventory.service.product import post_stock_value_change, stock_in_route
     from app.modules.manufacturing.service.batches import receive_for_inspection
     pending: list[str] = []
-    for line in lines:
+
+    async def book_lots(item: Product, index: int, batches, received, *, variant_id=None, cost=0) -> None:
+        """A pharmacy's medicine arrives with its batches, recorded in this warehouse's branch."""
+        await lots.receive_lots(db, tenant_id, item, [LotInput.model_validate(b) for b in batches or []], received, variant_id=variant_id,
+                                source="receipt", reason=label, unit_cost=cost, warehouse_id=w.id, supplier_id=item.supplier_id, user_id=user.id,
+                                reference_type="warehouse", reference_id=w.id, field=f"lines.{index}.batches")
+
+    for index, line in enumerate(lines):
         qty = _dec(line["quantity"])
         if qty <= 0:
             raise ValidationError("Every quantity must be above zero")
@@ -290,6 +299,7 @@ async def receive_stock(db: AsyncSession, tenant_id: uuid.UUID, user: User, ware
                 raise ValidationError("A variant was not found in this business")
             parent = (await db.execute(select(Product).where(Product.id == variant.product_id))).unique().scalar_one()
             await stock_in_route(db, tenant_id, parent, variant.id, "restock")
+            await book_lots(parent, index, line.get("batches"), qty, variant_id=variant.id, cost=variant.cost or parent.cost)
             variant.stock = _dec(variant.stock) + qty
             # Goods received without a purchase order: Dr Inventory / Cr Opening Balance Equity.
             await post_stock_value_change(db, tenant_id, user, f"{parent.name} variant", qty, variant.cost or parent.cost, label,
@@ -303,6 +313,7 @@ async def receive_stock(db: AsyncSession, tenant_id: uuid.UUID, user: User, ware
                                                      reason=label, reference=f"wrcv:{uuid.uuid4().hex}", branch_id=w.branch_id)
                 pending.append(batch.batch_number)
             else:
+                await book_lots(product, index, line.get("batches"), qty, cost=product.cost)
                 product.stock = _dec(product.stock) + qty
                 await post_stock_value_change(db, tenant_id, user, product.name, qty, product.cost, label, product.item_type, opening_balance=True,
                                               warehouse_id=w.id)
@@ -379,6 +390,7 @@ async def submit_count(db: AsyncSession, tenant_id: uuid.UUID, user: User, wareh
 
 
 async def _apply(db: AsyncSession, tenant_id: uuid.UUID, user: User, count: StockCount, note: str | None) -> None:
+    from app.modules.inventory.service import lots
     for line in count.lines:
         diff = _dec(line.counted_quantity) - _dec(line.expected_quantity)
         if diff == 0:
@@ -390,7 +402,7 @@ async def _apply(db: AsyncSession, tenant_id: uuid.UUID, user: User, count: Stoc
             parent = await db.get(Product, variant.product_id)
             before = _dec(variant.stock)
             variant.stock = max(ZERO, before + diff)
-            change, cost, item_type, name = _dec(variant.stock) - before, variant.cost or parent.cost, parent.item_type, f"{parent.name} variant"
+            item, change, cost, item_type, name = parent, _dec(variant.stock) - before, variant.cost or parent.cost, parent.item_type, f"{parent.name} variant"
         else:
             product = await db.get(Product, line.product_id)
             from app.modules.manufacturing.service.batches import (
@@ -408,8 +420,10 @@ async def _apply(db: AsyncSession, tenant_id: uuid.UUID, user: User, count: Stoc
                 await adjust_batches(db, tenant_id, product, diff, user.id, label, count.id)
             before = _dec(product.stock)
             product.stock = max(ZERO, before + diff)
-            change, cost, item_type, name = _dec(product.stock) - before, product.cost, product.item_type, product.name
+            item, change, cost, item_type, name = product, _dec(product.stock) - before, product.cost, product.item_type, product.name
         await db.flush()
+        await lots.stock_went_down(db, tenant_id, item, line.variant_id, -change, user_id=user.id, reason=label, warehouse_id=count.warehouse_id,
+                                   reference_type="stock_count", reference_id=count.id)
         # The books move with the count, once per line: gains Dr Inventory / Cr Inventory Adjustment, losses the reverse.
         value = (change * _dec(cost or 0)).quantize(Decimal("0.01"))
         if value:

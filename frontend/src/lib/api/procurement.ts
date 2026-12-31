@@ -21,6 +21,8 @@ export interface PurchaseItem {
   packaging_id?: string | null;
   unit_name?: string | null;
   stock_factor?: string | number | null;
+  /** Received with a batch number and expiry date (a pharmacy's medicine). */
+  needs_batch?: boolean;
 }
 
 export interface PurchaseOrder {
@@ -170,7 +172,7 @@ export interface GoodsReceipt {
   po_reference: string | null; supplier_name: string | null; currency_code: string | null;
   lines: { purchase_item_id: string; quantity: string }[];
 }
-export interface ReceiptInput { client_reference: string; due_date?: string | null; lines: { purchase_item_id: string; quantity: string }[] }
+export interface ReceiptInput { client_reference: string; due_date?: string | null; lines: { purchase_item_id: string; quantity: string; batches?: import("@/lib/batches").BatchInput[] }[] }
 export interface PurchasingBill {
   is_overdue?: boolean;
   supplier_invoice_reference?: string | null;

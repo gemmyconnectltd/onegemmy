@@ -8,6 +8,7 @@ import {
   Target, Trophy, Truck, Users, Wallet,
 } from "lucide-react";
 import { Area, AreaChart, Bar, BarChart, CartesianGrid, ResponsiveContainer, Sparkline, Tooltip, XAxis, YAxis } from "@/components/charts/lazy";
+import { ExpiringSoon } from "@/components/inventory/ExpiringSoon";
 import { DetailsLink } from "@/components/reports/parts";
 import { buttonVariants } from "@/components/ui/Button";
 import { Select } from "@/components/ui/Form";
@@ -476,6 +477,8 @@ export function Overview() {
             {mq.data.cash && <MoneyCard cash={mq.data.cash} credit={mq.data.receivables} money={money} currency={currency} branches={mq.data.branches} />}
           </div>
         )}
+
+      <ExpiringSoon />
 
       {/* Nothing in the period: one friendly note instead of empty charts and tables */}
       {o && empty && (

@@ -94,6 +94,8 @@ async def ensure_default_warehouse(db: AsyncSession, tenant_id: uuid.UUID) -> Wa
         opening.append(_movement(tenant_id, warehouse.id, product_id, variant_id, _dec(stock), "opening", note="Stock on hand when warehouses were switched on"))
     db.add_all(opening)
     await db.flush()
+    from app.modules.inventory.service import lots
+    await lots.move_all_to(db, tenant_id, warehouse.branch_id)
     await ensure_branch_warehouses(db, tenant_id)
     return warehouse
 

@@ -43,7 +43,7 @@ export const pricesApi = {
   product: (productId: string) => request<SingleResponse<ApiProductPrices>>(`/tenants/inventory/products/${productId}/prices`),
   save: (changes: PriceChangeInput[]) =>
     request<SingleResponse<{ saved: number }>>(BASE, { method: "PUT", body: JSON.stringify({ changes }) }),
-  openingStock: (productId: string, entries: { branch_id: string; packaging_id: string | null; quantity: number }[]) =>
+  openingStock: (productId: string, entries: { branch_id: string; packaging_id: string | null; quantity: number; batches?: import("@/lib/batches").BatchInput[] }[]) =>
     request<SingleResponse<unknown>>(`/tenants/inventory/products/${productId}/opening-stock`, { method: "POST", body: JSON.stringify({ entries }) }),
   exportCsv: () => downloadFile(`${BASE}/export`, "prices.csv"),
   importCsv: (file: File, apply: boolean) => {

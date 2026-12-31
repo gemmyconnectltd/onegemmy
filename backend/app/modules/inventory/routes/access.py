@@ -37,6 +37,12 @@ async def inventory_access(request: Request, user: CurrentUser) -> None:
             return
         await require_permission("stock:read" if request.method == "GET" else "stock:create")(user)
         return
+    if "/inventory/lots" in path:
+        # Medicine batches are stock: reading needs stock:read. What each action needs is decided in core/access.py and the service, which
+        # also limits a person to their own branches.
+        if request.method == "GET":
+            await require_permission("stock:read")(user)
+        return
     stock_operation = any(part in path for part in ("/restock", "/transfers", "/reports/valuation", "/low-stock"))
     # They may also count or restock their OWN branch: the service only lets them pick one of their branch's warehouses, and refuses
     # when the business has no warehouses (then stock is one company-wide figure).

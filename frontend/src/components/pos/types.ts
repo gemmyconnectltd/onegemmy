@@ -39,6 +39,8 @@ export type Product = {
   made_at_sale?: boolean;
   limiting_material?: string | null;
   unavailable_reason?: string | null;
+  /** There is stock, but all of it is past its expiry date (pharmacies): the card says "Expired", not "Out of stock". */
+  all_expired?: boolean;
 };
 
 export type SellPackage = {

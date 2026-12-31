@@ -13,6 +13,7 @@ import { Pagination } from "@/components/ui/Pagination";
 import { TableScroll } from "@/components/ui/TableScroll";
 import { Button } from "@/components/ui/Button";
 import { SerialsManager } from "@/components/inventory/SerialsManager";
+import { useBatchExpiryOn } from "@/lib/batches";
 import { BatchesManager } from "@/components/inventory/BatchesManager";
 import { TableState } from "@/components/ui/TableState";
 import { Refreshing } from "@/components/ui/LoadState";
@@ -36,6 +37,7 @@ function statusTone(status: string) {
 
 function StockContent() {
   const seeCost = useCanSeeCost();  // stock value at cost: owners, administrators and "See cost prices"
+  const pharmacy = useBatchExpiryOn();  // a pharmacy's batches have their own page
   const params = useSearchParams();
   const { currencySymbol, brandColor } = useAppConfig();
   const fmt = (v: number) => fmtMoney(v, currencySymbol);
@@ -112,7 +114,7 @@ function StockContent() {
       )}
 
       <div role="tablist" aria-label="Stock sections" className="flex gap-4 overflow-x-auto border-b border-border">
-        {TABS.map((item) => (
+        {TABS.filter((item) => item.key !== "batches" || !pharmacy).map((item) => (
           <button
             key={item.key}
             role="tab"
@@ -131,7 +133,8 @@ function StockContent() {
       </div>
 
       {tab === "serials" && <SerialsManager embedded />}
-      {tab === "batches" && <BatchesManager embedded />}
+      {tab === "batches" && !pharmacy && <BatchesManager embedded />}
+      {tab === "batches" && pharmacy && <p className="rounded-xl border border-border bg-card p-6 text-sm">Batches have their own page now. <Link href="/inventory/batches" className="font-semibold text-accent hover:underline">Open Batch management</Link></p>}
 
       {tab === "levels" && (
         <div className="overflow-hidden rounded-xl border border-border bg-card shadow-sm">

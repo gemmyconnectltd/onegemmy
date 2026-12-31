@@ -114,6 +114,11 @@ async def _create_return(db: AsyncSession, tenant_id: uuid.UUID, user_id: uuid.U
         status="Processing",
     )
     await repo.save(obj)
+    from app.core import stock_context
+    from app.modules.inventory.service import lots
+    await lots.stock_went_down(db, tenant_id, product, data.variant_id, delta, user_id=user_id, reason=f"Sent back to the supplier: {reference}",
+                               branch_id=stock_context.current_branch_id.get(), kind="supplier_return", purchase_order_id=po.id,
+                               reference_type="purchase_return", reference_id=obj.id)
     from app.modules.accounting.service.transaction import create_supplier_return_transaction
     await create_supplier_return_transaction(db, tenant_id, user_id, obj, po.branch_id, "create")
     await record_audit(db, tenant_id=tenant_id, actor_user_id=user_id, action="purchase_return.create",
@@ -189,6 +194,9 @@ async def _restore_return(db: AsyncSession, tenant_id: uuid.UUID, id: uuid.UUID,
     factor = next((Decimal(i.stock_factor) for i in lines if i.stock_factor is not None), Decimal(str(product.conversion_factor)))
     set_reason("receipt", reference_type="purchase_return", note="Supplier return reversed")
     target.stock = Decimal(str(target.stock)) + Decimal(obj.quantity) * factor
+    from app.modules.inventory.service import lots
+    await lots.undo(db, tenant_id, kind="supplier_return", reference_type="purchase_return", reference_id=obj.id, as_kind="return_undone", user_id=user_id,
+                    reason=f"Supplier return {obj.reference} reversed")
     from app.modules.accounting.service.transaction import create_supplier_return_transaction
     await create_supplier_return_transaction(db, tenant_id, user_id, obj, obj.purchase_order.branch_id, target_status.lower())
     obj.status = target_status

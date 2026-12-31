@@ -81,6 +81,7 @@ function toFormValues(p: ApiProduct): ProductFormValues {
     unitsPerPack: Number(p.conversion_factor ?? 1),
     saleUnitId: p.sale_unit_id ?? "",
     tracksSerials: !!p.tracks_serials,
+    tracksExpiry: !!p.tracks_expiry,
     price: p.price,
     cost: p.cost,
     stock: p.stock,
@@ -267,7 +268,8 @@ function ProductsContent() {
       ...(editing ? {} : { purchase_unit_id: v.packUnitId || null, conversion_factor: v.packUnitId ? v.unitsPerPack ?? 1 : 1 }), sale_unit_id: v.saleUnitId || null,
       // The product update never sends stock: a changed Stock figure is saved afterwards as a stock adjustment for its warehouse.
       // Opening stock is set on create.
-      price: v.price, cost: v.cost, ...(!editing && !restricted && can("stock","update") && v.stock ? {stock:v.stock} : {}),
+      price: v.price, cost: v.cost, ...(!editing && !restricted && can("stock","update") && v.stock ? { stock: v.stock, ...(v.batches ? { batches: v.batches } : {}) } : {}),
+      ...(v.tracksExpiry == null ? {} : { tracks_expiry: v.tracksExpiry }),
       item_type: v.itemType ?? "finished_good",
       ...(editing && ownBranch && usesWarehouses ? {} : { min_stock: v.minStock }),
       wholesale_price: v.wholesalePrice ?? null, wholesale_min_qty: v.wholesalePrice != null ? v.wholesaleMinQty ?? null : null,
@@ -634,6 +636,7 @@ function ProductsContent() {
         productId={restockTarget?.id}
         productName={restockTarget?.name ?? ""}
         currentStock={restockTarget?.stock ?? 0}
+        tracksExpiry={restockTarget?.tracks_expiry}
         onSubmit={handleRestock}
         color={INV_COLOR}
       />
@@ -643,6 +646,7 @@ function ProductsContent() {
         onClose={() => setVariantsTarget(null)}
         productId={variantsTarget?.id ?? ""}
         productName={variantsTarget?.name ?? ""}
+        tracksExpiry={variantsTarget?.tracks_expiry}
         color={INV_COLOR}
       />
 

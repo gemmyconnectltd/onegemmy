@@ -66,7 +66,7 @@ def _event(db: AsyncSession, batch: InventoryBatch, kind: str, quantity: Decimal
     event = BatchEvent(id=uuid.uuid4(), tenant_id=batch.tenant_id, batch_id=batch.id, kind=kind, from_status=from_status, to_status=batch.status,
                        quantity=quantity, available_before=avail_before, available_after=_d(batch.quantity_remaining), hold_before=hold_before,
                        hold_after=_d(batch.qty_on_hold), branch_id=batch.branch_id, reason=reason, reference_type=reference_type,
-                       reference_id=reference_id, user_id=user_id)
+                       reference_id=reference_id, user_id=user_id, created_at=datetime.now(UTC))  # the real moment: several can happen in one save
     db.add(event)
     return event
 
@@ -416,7 +416,7 @@ async def void_batch(db: AsyncSession, tenant_id: uuid.UUID, batch_id: uuid.UUID
     batch = await _lock(db, tenant_id, batch_id)
     if batch.status == "void":
         raise ConflictError("This batch is already void")
-    if await is_tracked(db, tenant_id, batch.product_id) and (_d(batch.quantity_remaining) > 0 or _d(batch.qty_on_hold) > 0):
+    if (batch.is_lot or await is_tracked(db, tenant_id, batch.product_id)) and (_d(batch.quantity_remaining) > 0 or _d(batch.qty_on_hold) > 0):
         raise ConflictError("This batch still holds stock. Reject it, or adjust its stock down through an approved adjustment, before voiding it.")
     before = (_d(batch.quantity_remaining), _d(batch.qty_on_hold), batch.status)
     batch.status = "void"
@@ -483,7 +483,10 @@ async def reverse_sale(db: AsyncSession, tenant_id: uuid.UUID, order_item_id: uu
             continue
         batch = await _lock(db, tenant_id, allocation.batch_id)
         before = (_d(batch.quantity_remaining), _d(batch.qty_on_hold))
-        if batch.status == "released":
+        if batch.is_lot:  # a pharmacy's batch: the caller put the units back in stock, so they are in stock here too
+            batch.quantity_remaining = before[0] + open_qty
+            batch.status = "released"
+        elif batch.status == "released":
             batch.quantity_remaining = before[0] + open_qty
         else:  # the batch was put on hold since: the units come back held too
             batch.qty_on_hold = before[1] + open_qty

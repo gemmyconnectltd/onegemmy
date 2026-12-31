@@ -43,7 +43,7 @@ export const warehousesApi = {
   create: (data: WarehouseInput) => request<SingleResponse<Warehouse>>(`${B}/warehouses`, { method: "POST", body: JSON.stringify(data) }),
   update: (id: string, data: Partial<WarehouseInput>) => request<SingleResponse<Warehouse>>(`${B}/warehouses/${id}`, { method: "PATCH", body: JSON.stringify(data) }),
   action: (id: string, action: "activate" | "deactivate" | "make-default") => request<SingleResponse<Warehouse>>(`${B}/warehouses/${id}/${action}`, { method: "POST" }),
-  receive: (id: string, data: { lines: { product_id: string; variant_id?: string | null; quantity: number }[]; reference?: string | null; note?: string | null }) =>
+  receive: (id: string, data: { lines: { product_id: string; variant_id?: string | null; quantity: number; batches?: import("@/lib/batches").BatchInput[] }[]; reference?: string | null; note?: string | null }) =>
     request<SingleResponse<{ received: number; warehouse: string }>>(`${B}/warehouses/${id}/receive`, { method: "POST", body: JSON.stringify(data) }),
   stock: (page = 1, f: { warehouse_id?: string; search?: string; status?: string } = {}, pageSize = 25) =>
     request<PaginatedResponse<StockRow>>(`${B}/stock-by-warehouse${qs({ page, page_size: pageSize, ...f })}`),

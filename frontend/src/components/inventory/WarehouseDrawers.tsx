@@ -1,5 +1,7 @@
 "use client";
-import { apiErrorMessage } from "@/lib/api/errors";
+import { apiErrorMessage, fieldErrorsOf } from "@/lib/api/errors";
+import { batchProblems, newBatch, toBatchInput, useBatchExpiryOn, type BatchDraft } from "@/lib/batches";
+import { BatchLines, MONTH_ONLY_HINT } from "@/components/inventory/BatchLines";
 import { useState } from "react";
 import { Plus, Trash2 } from "lucide-react";
 import type { LocationKind, Warehouse } from "@/lib/api";
@@ -8,7 +10,7 @@ import { KIND_HINT, KIND_LABEL } from "@/components/inventory/transfers";
 import { useCreateWarehouse, useMyBranches, useProducts, useReceiveStock, useSalesTeam, useUpdateWarehouse } from "@/lib/api/hooks";
 import { Button } from "@/components/ui/Button";
 import { Drawer } from "@/components/ui/Drawer";
-import { Field, Input, Select, Textarea } from "@/components/ui/Form";
+import { Field, FieldErrors, Input, Select, Textarea } from "@/components/ui/Form";
 import { FormActions, FormErrorSummary, FormSection } from "@/components/ui/FormKit";
 import { SearchSelect } from "@/components/ui/SearchSelect";
 import { useDebouncedValue } from "@/lib/useDebouncedValue";
@@ -75,32 +77,57 @@ export function WarehouseEditor({ initial, onClose }: { initial?: Warehouse; onC
   );
 }
 
-type Line = { key: string; productId: string; name: string; quantity: string };
+type Line = { key: string; productId: string; name: string; quantity: string; tracksExpiry?: boolean; batches: BatchDraft[] };
+const newLine = (): Line => ({ key: crypto.randomUUID(), productId: "", name: "", quantity: "1", batches: [newBatch()] });
 
 /** Books goods that arrived at a warehouse without a purchase order. Goods bought on a purchase order are received from Purchases. */
 export function ReceiveStockDrawer({ warehouse, onClose }: { warehouse: Warehouse; onClose: () => void }) {
   const receive = useReceiveStock();
-  const [lines, setLines] = useState<Line[]>([{ key: crypto.randomUUID(), productId: "", name: "", quantity: "1" }]);
+  const [lines, setLines] = useState<Line[]>(() => [newLine()]);
+  const batchOn = useBatchExpiryOn();
+  const [failure, setFailure] = useState<unknown>(null);
+  const [problems, setProblems] = useState<Record<string, string>>({});
   const [reference, setReference] = useState("");
   const [note, setNote] = useState("");
   const [error, setError] = useState<string | null>(null);
-  const change = (key: string, patch: Partial<Line>) => setLines((all) => all.map((l) => (l.key === key ? { ...l, ...patch } : l)));
+  // Messages are numbered by the lines sent, so any change clears them.
+  const clear = () => { setProblems({}); setFailure(null); setError(null); };
+  const change = (key: string, patch: Partial<Line>) => { clear(); setLines((all) => all.map((l) => (l.key === key ? { ...l, ...patch } : l))); };
+  const filled = lines.filter((l) => l.productId);
+  const needsBatch = (l: Line) => batchOn && !!l.tracksExpiry;
   async function submit(e: React.FormEvent) {
     e.preventDefault();
     setError(null);
-    const filled = lines.filter((l) => l.productId);
+    clear();
     if (!filled.length) return setError("Choose at least one product.");
     if (filled.some((l) => !(Number(l.quantity) > 0))) return setError("Every quantity must be above zero.");
-    try { await receive.mutateAsync({ id: warehouse.id, data: { lines: filled.map((l) => ({ product_id: l.productId, quantity: Number(l.quantity) })), reference: reference.trim() || null, note: note.trim() || null } }); onClose(); }
-    catch (cause) { setError(fail(cause)); }
+    const missing = Object.assign({}, ...filled.map((l, i) => needsBatch(l) ? batchProblems(l.batches, l.quantity, `lines.${i}.batches`) : {})) as Record<string, string>;
+    setProblems(missing);
+    if (Object.keys(missing).length) return setError("Complete the batch number and expiry date of each medicine.");
+    try { await receive.mutateAsync({ id: warehouse.id, data: { lines: filled.map((l) => ({ product_id: l.productId, quantity: Number(l.quantity), ...(needsBatch(l) ? { batches: toBatchInput(l.batches, l.quantity) } : {}) })), reference: reference.trim() || null, note: note.trim() || null } }); onClose(); }
+    catch (cause) { setError(fail(cause)); setFailure(cause); }
   }
   return (
     <Drawer open onClose={() => !receive.isPending && onClose()} side="center" size="xl" title={`Receive stock · ${warehouse.name}`} description="Goods that arrived here without a purchase order.">
       <form onSubmit={submit} className="space-y-4 p-4 sm:p-5">
         <FormErrorSummary errors={error} />
         <fieldset disabled={receive.isPending} className="space-y-3">
-          {lines.map((l, i) => <ReceiveLine key={l.key} line={l} index={i} onChange={(p) => change(l.key, p)} onRemove={lines.length > 1 ? () => setLines((all) => all.filter((x) => x.key !== l.key)) : undefined} />)}
-          <Button type="button" variant="outline" size="sm" onClick={() => setLines((all) => [...all, { key: crypto.randomUUID(), productId: "", name: "", quantity: "1" }])}><Plus size={14} aria-hidden /> Add product</Button>
+          <FieldErrors errors={{ ...(failure ? fieldErrorsOf(failure) : {}), ...problems }}>
+            {lines.map((l, i) => {
+              const prefix = `lines.${filled.indexOf(l)}.batches`;
+              return (
+                <div key={l.key} className="space-y-3">
+                  <ReceiveLine line={l} index={i} onChange={(p) => change(l.key, p)} onRemove={lines.length > 1 ? () => { clear(); setLines((all) => all.filter((x) => x.key !== l.key)); } : undefined} />
+                  {l.productId && needsBatch(l) && (
+                    <div className="rounded-lg border border-border bg-surface/40 p-3">
+                      <BatchLines name={l.name} rows={l.batches} received={l.quantity} prefix={prefix} problem={problems[prefix]} onChange={(batches) => change(l.key, { batches })} />
+                    </div>
+                  )}
+                </div>);
+            })}
+          </FieldErrors>
+          {filled.some(needsBatch) && <p className="text-xs text-muted">{MONTH_ONLY_HINT}</p>}
+          <Button type="button" variant="outline" size="sm" onClick={() => setLines((all) => [...all, newLine()])}><Plus size={14} aria-hidden /> Add product</Button>
           <FormSection title="Details" variant="plain">
             <Field label="Reference" hint="Delivery note or document number."><Input maxLength={50} value={reference} onChange={(e) => setReference(e.target.value)} /></Field>
             <Field label="Note"><Input maxLength={500} value={note} onChange={(e) => setNote(e.target.value)} /></Field>
@@ -119,7 +146,7 @@ function ReceiveLine({ line, index, onChange, onRemove }: { line: Line; index: n
     <div className="grid grid-cols-[1fr_6rem_2rem] items-start gap-2">
       <SearchSelect label={`Product ${index + 1}`} value={line.productId} selectedLabel={line.name} query={search} onQueryChange={setSearch} loading={products.isFetching} error={products.isError ? products.error : undefined} onRetry={() => void products.refetch()}
         items={(products.data?.items ?? []).filter((p) => !p.has_variants).map((p) => ({ id: p.id, label: p.name, hint: p.sku ?? undefined }))}
-        onSelect={(id) => onChange({ productId: id, name: products.data?.items.find((p) => p.id === id)?.name ?? "" })} placeholder="Search products…" emptyText="No products without variants match" />
+        onSelect={(id) => { const p = products.data?.items.find((x) => x.id === id); onChange({ productId: id, name: p?.name ?? "", tracksExpiry: p?.tracks_expiry, batches: [newBatch()] }); }} placeholder="Search products…" emptyText="No products without variants match" />
       <Input aria-label={`Quantity ${index + 1}`} inputMode="decimal" className="text-right tabular-nums" value={line.quantity} onChange={(e) => onChange({ quantity: e.target.value })} />
       {onRemove ? <Button type="button" size="sm" variant="ghost" aria-label={`Remove product ${index + 1}`} onClick={onRemove}><Trash2 size={14} /></Button> : <span />}
     </div>

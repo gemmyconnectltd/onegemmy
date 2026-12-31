@@ -24,7 +24,7 @@ export function ModuleAvailabilityGuard({ children }: { children: ReactNode }) {
   const waiting = isLoading || (!!user?.tenantId && entitlements.isPending);
   const disabled = !!target && !!entitlements.data && entitlements.data.features[target.key] !== true;
   const destination = !waiting && (denied || disabled)
-    ? firstAllowedHref(entitlements.data?.features, hasModuleAccess, hasPermission, owner)
+    ? (!denied && target?.instead) || firstAllowedHref(entitlements.data?.features, hasModuleAccess, hasPermission, owner)
     : null;
 
   useEffect(() => {

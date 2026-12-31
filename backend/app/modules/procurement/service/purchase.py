@@ -49,7 +49,25 @@ async def get_purchase(db: AsyncSession, tenant_id: uuid.UUID, id: uuid.UUID) ->
     if obj is None:
         raise NotFoundError("Purchase not found")
     state = await PurchaseOrderRepository(db).financial_states(tenant_id, [id])
-    return _purchase_read(obj, state.get(id))
+    read = _purchase_read(obj, state.get(id))
+    await _mark_batched(db, tenant_id, read)
+    return read
+
+
+async def _mark_batched(db: AsyncSession, tenant_id: uuid.UUID, read: PurchaseRead) -> None:
+    """Which lines are received with a batch number and expiry date (a pharmacy's medicine)."""
+    from app.modules.inventory.models.product import Product
+    from app.modules.inventory.models.variant import ProductVariant
+    from app.modules.inventory.service import lots
+    if not await lots.lots_on(db, tenant_id):
+        return
+    variants = [i.variant_id for i in read.items if i.variant_id]
+    parents = dict((await db.execute(select(ProductVariant.id, ProductVariant.product_id).where(ProductVariant.id.in_(variants)))).tuples().all()) if variants else {}
+    owner = {i.id: parents.get(i.variant_id) if i.variant_id else i.product_id for i in read.items if not i.is_service}
+    products = (await db.execute(select(Product).where(Product.tenant_id == tenant_id, Product.id.in_([p for p in owner.values() if p])))).unique().scalars().all()
+    needed = {p.id for p in products if await lots.needs_lot(db, tenant_id, p)}
+    for item in read.items:
+        item.needs_batch = owner.get(item.id) in needed
 
 
 async def _resolve_receiving_branch_id(
@@ -177,7 +195,8 @@ async def _purchase_unit(db: AsyncSession, tenant_id: uuid.UUID, product, varian
     return factor, product.purchase_unit.name if getattr(product, "purchase_unit", None) else None, None
 
 
-async def _apply_receive(db: AsyncSession, tenant_id: uuid.UUID, user_id: uuid.UUID, purchase: PurchaseOrder, due_date: date | None = None, quantities: dict | None = None, receipt=None) -> None:
+async def _apply_receive(db: AsyncSession, tenant_id: uuid.UUID, user_id: uuid.UUID, purchase: PurchaseOrder, due_date: date | None = None, quantities: dict | None = None, receipt=None,
+                         batches: dict | None = None) -> None:
     """Stock in all items, raise the supplier bill, and post the accounting
     entry. Caller commits."""
     await _require_purchase_actor(db, tenant_id, user_id, "update", purchase.branch_id)
@@ -186,6 +205,7 @@ async def _apply_receive(db: AsyncSession, tenant_id: uuid.UUID, user_id: uuid.U
     accounts = await PurchasePricingRepository(db).expense_accounts(tenant_id, purchase.items)
     if any(item.is_service and item.expense_account_id not in accounts for item in purchase.items):
         raise ValidationError("A service expense account is no longer active in this company")
+    from app.modules.inventory.service import lots
     changes = []
     seen = {}
     for item in purchase.items:
@@ -223,6 +243,12 @@ async def _apply_receive(db: AsyncSession, tenant_id: uuid.UUID, user_id: uuid.U
                                          branch_id=purchase.branch_id, unit_cost=new_cost, supplier_id=purchase.supplier_id,
                                          purchase_order_id=purchase.id)
         else:
+            field, entered = (batches or {}).get(item.id, ("batches", []))
+            await lots.receive_lots(db, tenant_id, product, entered, quantity, variant_id=variant.id if variant else None, factor=factor, unit_cost=new_cost,
+                                    source="purchase", reason=f"Received on {purchase.reference}" + (f" · {receipt.reference}" if receipt is not None else ""),
+                                    branch_id=purchase.branch_id, supplier_id=purchase.supplier_id, purchase_order_id=purchase.id, user_id=user_id,
+                                    reference_type="goods_receipt" if receipt is not None else "purchase",
+                                    reference_id=receipt.id if receipt is not None else purchase.id, field=field)
             set_reason("receipt", reference_type="purchase", reference_id=getattr(item, "purchase_order_id", None))
             target.stock = Decimal(str(target.stock)) + quantity * factor
         item.received_quantity = Decimal(item.received_quantity) + quantity
@@ -316,6 +342,13 @@ async def receive_purchase(db: AsyncSession, tenant_id: uuid.UUID, id: uuid.UUID
     if obj.status not in ("Draft", "Approved", "Sent", "PartiallyReceived"):
         raise ValidationError(f"Cannot receive a purchase with status '{obj.status}'")
 
+    # One press receives everything without asking anything, so it can't be used for medicine that needs its batch and expiry date.
+    preview = _purchase_read(obj)
+    await _mark_batched(db, tenant_id, preview)
+    medicine = next((i.product_name for i in preview.items if i.needs_batch and i.quantity > i.received_quantity), None)
+    if medicine:
+        first = "submit and approve it, then " if obj.status == "Draft" else ""
+        raise ValidationError(f"{medicine} is received with its batch number and expiry date. Open {obj.reference} under Purchases, {first}choose Receive to enter them.")
     from app.modules.procurement.schemas.purchase import ReceiptCreate, ReceiptLineInput
     return await confirm_receipt(db, tenant_id, id, user_id, ReceiptCreate(
         client_reference=f"legacy-{id}", due_date=due_date,
@@ -468,7 +501,8 @@ async def _confirm_receipt(db: AsyncSession, tenant_id: uuid.UUID, id: uuid.UUID
     due_date = data.due_date
     if due_date is None and purchase.payment_terms_days is not None:
         due_date = datetime.now(UTC).date() + timedelta(days=purchase.payment_terms_days)
-    await _apply_receive(db, tenant_id, user_id, purchase, due_date, quantities, receipt)
+    await _apply_receive(db, tenant_id, user_id, purchase, due_date, quantities, receipt,
+                         {line.purchase_item_id: (f"lines.{i}.batches", line.batches) for i, line in enumerate(data.lines)})
     await record_audit(db, tenant_id=tenant_id, actor_user_id=user_id, action="goods_receipt.confirm",
                        entity_type="purchase", entity_id=str(id), summary=f"Confirmed {receipt.reference}",
                        changes={"receipt_id": str(receipt.id), "branch_id": str(purchase.branch_id),

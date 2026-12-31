@@ -10,6 +10,7 @@ import {
 } from "lucide-react";
 import { DonutChart, PeriodTrendChart } from "@/components/charts/lazy";
 import { BranchesTable, ReceiveStock } from "@/components/inventory/BranchStock";
+import { ExpiringSoon } from "@/components/inventory/ExpiringSoon";
 import { DetailsLink } from "@/components/reports/parts";
 import { Button, buttonVariants } from "@/components/ui/Button";
 import { useConfirmDialog } from "@/components/ui/ConfirmDialog";
@@ -357,6 +358,8 @@ function Overview() {
           <StatCard label="Out of stock" value={o.kpis.out.toLocaleString()} icon={PackageX} tone={o.kpis.out ? "danger" : "default"} href={`/inventory/products?stock=out${branchQ}`} hint="None left" />
         </div>
       )}
+
+      <ExpiringSoon />
 
       {/* Trend and health */}
       {o && (

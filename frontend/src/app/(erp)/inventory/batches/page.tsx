@@ -1,6 +1,10 @@
-import { redirect } from "next/navigation";
+"use client";
 
-/** Batches live under the Stock workspace. */
-export default function BatchesRedirect() {
-  redirect("/inventory/stock?tab=batches");
+import { Suspense } from "react";
+import { BatchManagement } from "@/components/inventory/BatchManagement";
+import { PageLoader } from "@/components/ui/PageLoader";
+
+/** A pharmacy's Batch management. Other businesses are taken to their batches under Stock (`instead` in lib/navigation.ts). */
+export default function BatchesPage() {
+  return <Suspense fallback={<PageLoader variant="page" />}><BatchManagement /></Suspense>;
 }

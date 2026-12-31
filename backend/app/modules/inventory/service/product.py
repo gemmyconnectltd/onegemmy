@@ -24,6 +24,8 @@ from app.modules.inventory.schemas import (
     RestockRequest,
     VariantListRead,
 )
+from app.modules.inventory.schemas.batch import LotInput
+from app.modules.inventory.service import lots
 from app.modules.tenants.models import User
 from app.modules.tenants.repository import TenantRepository
 
@@ -228,8 +230,9 @@ async def create_product(db: AsyncSession, tenant_id: uuid.UUID, data: ProductCr
 
     await refuse_typed_stock(db, tenant_id, data.stock)
     await service.enforce_limit(db, tenant_id, "max_products", await count_products(db, tenant_id), noun="product")
-    payload = data.model_dump()
+    payload = data.model_dump(exclude={"batches"})
     await check_packaging(db, tenant_id, payload)
+    payload["tracks_expiry"] = await lots.default_tracks_expiry(db, tenant_id, payload)
     if not payload.get("image_url"):
         payload["image_url"] = default_product_image(await _tenant_industry(db, tenant_id))
     obj = _product_with_sku(tenant_id, payload, await _last_sku_number(db, tenant_id) + 1)
@@ -238,7 +241,10 @@ async def create_product(db: AsyncSession, tenant_id: uuid.UUID, data: ProductCr
     if Decimal(str(obj.conversion_factor or 1)) != 1:
         from app.modules.inventory.service.packaging import sync_from_product_form
         await sync_from_product_form(db, tenant_id, actor, obj)  # the form's package becomes the product's first package
-    await record_product_change(db, obj, "product.created", {}, data.model_dump(), actor)
+    if data.stock:
+        await lots.receive_lots(db, tenant_id, obj, data.batches, data.stock, source="opening", reason="Opening stock", unit_cost=data.cost,
+                                supplier_id=obj.supplier_id, user_id=actor.id if actor else None, reference_type="product", reference_id=obj.id)
+    await record_product_change(db, obj, "product.created", {}, data.model_dump(exclude={"batches"}), actor)
     await db.commit()
     obj = await ProductRepository(db).get_by_id_for_tenant(tenant_id, obj.id)
     return ProductRead.model_validate(obj)
@@ -259,11 +265,13 @@ async def bulk_create_products(db: AsyncSession, tenant_id: uuid.UUID, data: Pro
     errors: list[str] = []
     ids: list[uuid.UUID | None] = []
     next_sku = await _last_sku_number(db, tenant_id) + 1
+    by_lot = await lots.lots_on(db, tenant_id)
     for item in data.items:
         try:
             async with db.begin_nested():
-                payload = item.model_dump(exclude={"batch_number", "expiry_date", "manufactured_date"})
+                payload = item.model_dump(exclude={"batch_number", "expiry_date", "manufactured_date", "batches"})
                 await check_packaging(db, tenant_id, payload)
+                payload["tracks_expiry"] = await lots.default_tracks_expiry(db, tenant_id, payload, by_lot)
                 if not payload.get("image_url"):
                     payload["image_url"] = default_image
                 generated = not payload.get("sku")
@@ -272,7 +280,16 @@ async def bulk_create_products(db: AsyncSession, tenant_id: uuid.UUID, data: Pro
                 next_sku += 1 if generated else 0
                 await record_product_change(db, obj, "product.created", {}, payload, actor)
 
-                if item.batch_number:
+                if item.batch_number and obj.tracks_expiry:
+                    # Opening stock of a pharmacy: an expired box still on the shelf is recorded as it is.
+                    if item.expiry_date is None:
+                        raise ValidationError(f"Enter the expiry date of batch {item.batch_number}.")
+                    if item.stock > 0:
+                        entry = LotInput(batch_number=item.batch_number, expiry_date=item.expiry_date, manufactured_date=item.manufactured_date,
+                                         quantity=Decimal(str(item.stock)))
+                        await lots.receive_lots(db, tenant_id, obj, [entry], entry.quantity, source="import", reason="Opening stock (import)",
+                                                allow_expired=True, unit_cost=item.cost, supplier_id=obj.supplier_id, user_id=actor.id if actor else None)
+                elif item.batch_number:
                     if await batch_repo.get_by_batch_number(tenant_id, item.batch_number):
                         raise ValidationError(f"Batch number '{item.batch_number}' already exists")
                     batch = InventoryBatch(
@@ -307,6 +324,13 @@ async def update_product(db: AsyncSession, tenant_id: uuid.UUID, id: uuid.UUID, 
         updates.pop("conversion_factor")  # "not given", never "no package size"
     if any(k in updates for k in PACKAGING_FIELDS):
         await check_packaging(db, tenant_id, {k: updates.get(k, getattr(obj, k)) for k in PACKAGING_FIELDS})
+    if "tracks_expiry" in updates or updates.get("tracks_serials"):
+        if updates.get("tracks_expiry", obj.tracks_expiry) is None:
+            updates.pop("tracks_expiry")
+        else:
+            chosen = updates.get("tracks_expiry", obj.tracks_expiry)
+            updates["tracks_expiry"] = bool(chosen) and await lots.default_tracks_expiry(
+                db, tenant_id, {"tracks_expiry": True, "tracks_serials": updates.get("tracks_serials", obj.tracks_serials)})
     await _guard_branch_fields(db, tenant_id, obj, updates, actor)
     from app.modules.approvals.service import exempt_fields, guard_direct_change
     guard_direct_change({"price": obj.price, "promo_price": obj.promo_price, "stock": obj.stock}, updates, can_approve,
@@ -324,6 +348,11 @@ async def update_product(db: AsyncSession, tenant_id: uuid.UUID, id: uuid.UUID, 
     before = {field: getattr(obj, field) for field in updates}
     for field, value in updates.items():
         setattr(obj, field, value)
+    if before.get("tracks_expiry") and not obj.tracks_expiry:
+        await lots.stop_tracking(db, tenant_id, obj, actor.id if actor else None)
+    elif updates.get("stock") is not None:
+        await lots.stock_went_down(db, tenant_id, obj, None, Decimal(str(before["stock"] or 0)) - Decimal(str(obj.stock)), user_id=actor.id if actor else None,
+                                   reason="Stock changed on the product", reference_type="product", reference_id=obj.id)
     if "item_type" in updates and before["item_type"] != obj.item_type:
         await reclassify_item_type(db, obj, before["item_type"], actor)
     obj = await ProductRepository(db).save(obj)
@@ -484,10 +513,17 @@ async def restock_product(db: AsyncSession, tenant_id: uuid.UUID, id: uuid.UUID,
                                     pending_batch=batch.batch_number, pending_quantity=str(after - held), **(await _where(db, place)))
         await db.commit()
         return ProductRead.model_validate(await ProductRepository(db).get_by_id_for_tenant(tenant_id, id))
+    if data.mode == "restock" and after > held:
+        await lots.receive_lots(db, tenant_id, obj, data.batches, after - held, source="restock", reason=data.reason or "Restocked by hand",
+                                unit_cost=obj.cost, branch_id=branch_id, warehouse_id=place, supplier_id=obj.supplier_id,
+                                user_id=actor.id if actor else None, reference_type="product", reference_id=obj.id)
     set_reason("adjustment" if data.mode == "adjust" else "receipt", reference_type="product", reference_id=obj.id, warehouse_id=place,
                note=data.reason)
     obj.stock = total
     obj = await ProductRepository(db).save(obj)
+    await lots.stock_went_down(db, tenant_id, obj, None, held - after, user_id=actor.id if actor else None, reason=data.reason or "Stock adjusted",
+                               branch_id=branch_id, warehouse_id=place, expired_first="expired" in (data.reason or "").lower(),
+                               reference_type="product", reference_id=obj.id)
     await post_stock_value_change(db, tenant_id, actor, obj.name, after - held, obj.cost, data.reason, obj.item_type,
                                   opening_balance=data.mode != "adjust", warehouse_id=place)
     await record_product_change(db, obj, "product.adjusted" if data.mode == "adjust" else "product.restocked", {"stock": held}, {"stock": after}, actor,
@@ -518,11 +554,12 @@ async def opening_stock(db: AsyncSession, tenant_id: uuid.UUID, id: uuid.UUID, e
         size = Decimal(1)
         if entry.packaging_id is not None:
             size = Decimal(str((await pk.resolve(db, tenant_id, obj.id, entry.packaging_id, purpose="stock")).units_per_package))
-        planned.append((branch.id, Decimal(str(entry.quantity)) * size))
+        planned.append((branch.id, Decimal(str(entry.quantity)) * size,
+                        [b.model_copy(update={"quantity": b.quantity * size}) for b in entry.batches]))
     result = ProductRead.model_validate(obj)
-    for branch_id, base in planned:
+    for branch_id, base, batches in planned:
         if base > 0:
-            result = await restock_product(db, tenant_id, id, RestockRequest(qty=float(base), mode="restock", reason="Opening stock"),
+            result = await restock_product(db, tenant_id, id, RestockRequest(qty=float(base), mode="restock", reason="Opening stock", batches=batches),
                                            actor=actor, branch_id=branch_id)
     return result
 

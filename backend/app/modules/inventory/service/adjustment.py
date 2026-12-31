@@ -198,6 +198,10 @@ async def _post(db: AsyncSession, adj: StockAdjustment, actor_id: uuid.UUID | No
     target = variant if variant is not None else product
     target.stock = dec(total) - held
     await db.flush()
+    from app.modules.inventory.service import lots
+    await lots.stock_went_down(db, adj.tenant_id, product, variant.id if variant is not None else None, -delta, user_id=actor_id, reason=label,
+                               branch_id=adj.branch_id, warehouse_id=place, expired_first=adj.reason == "expired",
+                               reference_type="stock_adjustment", reference_id=adj.id)
     cost = dec((variant.cost if variant is not None and variant.cost else product.cost) or 0)
     moved = delta - held
     if moved:
