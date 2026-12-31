@@ -146,3 +146,75 @@ async def test_rules_saved_before_a_module_became_manageable_keep_its_default(db
     rules = await load_rules(db)
     assert {"discounts", "insurance", "crm", "hr"} <= set(rules.industries["Pharmacy"])
     assert "accounting" not in rules.industries["Pharmacy"]  # what the old rules turned off stays off
+
+
+async def test_pos_add_ons_are_set_by_industry_like_modules(db):
+    """Wholesale prices, the salesperson picker and sale options are Point of Sale add-ons switched by industry: applying
+    writes the business's own switch, a business Pesaa switched on by hand keeps it, and sale options need Manufacturing."""
+    await db.execute(delete(PlatformSetting).where(PlatformSetting.key.in_([RULES_KEY, APPLIED_KEY])))
+    wholesaler = await _tenant(db, "Wholesale")
+    change = await _plan(db, wholesaler)
+    assert "pos.wholesale" in change.on and not wholesaler.wholesale
+    await apply_changes(db, [change], actor_id=None, actor_name="test")
+    assert wholesaler.wholesale is True and "pos.wholesale" not in (wholesaler.module_activation or {})
+    assert await _plan(db, wholesaler) is None
+
+    # A retailer Pesaa gave wholesale by hand keeps it; only an override takes it away.
+    retailer = await _tenant(db, "Retail")
+    retailer.wholesale = True
+    await db.flush()
+    change = await _plan(db, retailer)
+    assert "pos.wholesale" in change.kept_own and "pos.wholesale" not in change.off
+    assert "pos.wholesale" in (await _plan(db, retailer, override=True)).off
+
+    # Ticking an add-on for an industry reaches its businesses; sale options bring Manufacturing with them.
+    await save_rules(db, {"Retail": ["crm", "accounting", "hr", "discounts", "pos.salesperson_picker", "pos.sale_options"]}, {},
+                     actor_id=None, actor_name="test")
+    assert {"pos.sale_options", "manufacturing"} <= (await load_rules(db)).industries["Retail"]
+    change = await _plan(db, retailer)
+    await apply_changes(db, [change], actor_id=None, actor_name="test")
+    assert retailer.pos_salesperson_picker is True and retailer.sale_options is True
+    assert retailer.module_activation.get("manufacturing") is True and retailer.wholesale is True
+
+
+async def test_unknown_pos_add_on_is_refused(db):
+    with pytest.raises(ValidationError):
+        await save_rules(db, {"Retail": ["pos.teleport"]}, {}, actor_id=None, actor_name="test")
+
+
+async def test_features_switched_off_by_industry(db):
+    """A submodule or feature switched off for an industry is restricted for its businesses when they are updated, and
+    lifted again when the industry gets it back; a part Pesaa restricted for one business by hand stays."""
+    from sqlalchemy import select
+
+    from app.modules.tenants.industry_rules import PART, PART_REASON
+    from app.modules.tenants.models import TenantFeatureRestriction
+
+    async def restricted(tenant):
+        rows = await db.execute(select(TenantFeatureRestriction.feature_key, TenantFeatureRestriction.reason)
+                                .where(TenantFeatureRestriction.tenant_id == tenant.id))
+        return dict(rows.all())
+
+    await db.execute(delete(PlatformSetting).where(PlatformSetting.key.in_([RULES_KEY, APPLIED_KEY])))
+    shop = await _tenant(db, "Retail")
+    await apply_changes(db, [await _plan(db, shop)], actor_id=None, actor_name="test")
+    db.add(TenantFeatureRestriction(tenant_id=shop.id, feature_key="inventory.transfers", reason="Asked by the owner"))
+    await db.flush()
+
+    retail = sorted(default_rules().industries["Retail"])
+    await save_rules(db, {"Retail": [*retail, PART + "inventory.batches"]}, {}, actor_id=None, actor_name="test")
+    change = await _plan(db, shop)
+    assert change.off == [PART + "inventory.batches"] and change.on == []
+    assert PART + "inventory.transfers" in change.kept_own  # Pesaa's own restriction for this business
+    await apply_changes(db, [change], actor_id=None, actor_name="test")
+    assert await restricted(shop) == {"inventory.batches": PART_REASON, "inventory.transfers": "Asked by the owner"}
+    assert await _plan(db, shop) is None
+
+    await save_rules(db, {"Retail": retail}, {}, actor_id=None, actor_name="test")
+    change = await _plan(db, shop)
+    assert change.on == [PART + "inventory.batches"]
+    await apply_changes(db, [change], actor_id=None, actor_name="test")
+    assert await restricted(shop) == {"inventory.transfers": "Asked by the owner"}
+
+    with pytest.raises(ValidationError):
+        await save_rules(db, {"Retail": [PART + "inventory.teleport"]}, {}, actor_id=None, actor_name="test")

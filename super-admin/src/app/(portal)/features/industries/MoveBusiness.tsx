@@ -29,7 +29,7 @@ export function MoveBusiness({ open, onClose, data, onDone }: { open: boolean; o
   const now = useIndustryMovePreview(picked?.id, "", "", { enabled: !!picked });
   const preview = useIndustryMovePreview(picked?.id, industry, chosenKind, { enabled: ready });
   const move = useMoveIndustry();
-  const name = (key: string) => data.modules.find((m) => m.key === key)?.name ?? key;
+  const name = (key: string) => [...data.modules, ...data.pos_addons].find((m) => m.key === key)?.name ?? key;
   const label = (value: string | null | undefined) => data.industries.find((i) => i.value === value)?.label.replace(/\s*\(.*\)$/, "") ?? value ?? "No industry";
   const kindLabel = (value: string | null | undefined) => data.industries.flatMap((i) => i.kinds).find((k) => k.value === value)?.label;
   const current = now.data?.tenant;

@@ -2,7 +2,8 @@
 
 import { useMemo, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
-import { ArrowRightLeft, Check, ChevronRight, Eye, Lock, Plus, RotateCcw, Save, Undo2, Wand2 } from "lucide-react";
+import { ArrowRightLeft, Check, ChevronRight, Eye, Lock, Plus, RotateCcw, Save, ShoppingCart, SlidersHorizontal, Undo2, Wand2 } from "lucide-react";
+import { FeaturesDialog } from "./FeaturesDialog";
 import { MoveBusiness } from "./MoveBusiness";
 import { UpdateBusinesses } from "./UpdateBusinesses";
 import type { IndustryModule, IndustryModulesOverview, IndustryModulesPreview } from "@/lib/api/admin";
@@ -54,6 +55,25 @@ function Chip({ module, on, disabled, onToggle, label, needs }: { module: Indust
   </button>;
 }
 
+/** The Point of Sale, on for every business, followed by its add-ons for this industry or kind. */
+function PosRow({ addons, on, label, needs, onToggle }: { addons: IndustryModule[]; on: string[]; label: string; needs: (m: IndustryModule) => string; onToggle: (key: string) => void }) {
+  return <div className="flex flex-wrap items-center gap-1 border-t border-dashed border-border pt-1.5">
+    <span className="inline-flex min-h-7 items-center gap-1 rounded-full border border-border bg-surface px-2.5 text-[12px] font-semibold text-foreground" title="On for every business">
+      <ShoppingCart size={12} aria-hidden /> Point of Sale <Lock size={11} aria-hidden className="text-muted" />
+    </span>
+    <span className="px-0.5 text-[12px] text-muted">add-ons:</span>
+    {addons.map((m) => <Chip key={m.key} module={m} on={on.includes(m.key)} label={`${label}, Point of Sale`} needs={needs(m)} onToggle={() => onToggle(m.key)} />)}
+  </div>;
+}
+
+/** Opens the features window for one industry or kind; shows how many features are switched off for it. */
+function FeaturesButton({ count, label, onOpen }: { count: number; label: string; onOpen: () => void }) {
+  return <button type="button" onClick={onOpen} aria-label={`Features for ${label}`}
+    className="inline-flex min-h-7 items-center gap-1.5 rounded-full border border-dashed border-border px-2.5 text-[12px] font-semibold text-muted hover:border-[var(--primary)]/50 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--primary)]/40">
+    <SlidersHorizontal size={12} aria-hidden /> Features: {count ? <span className="text-[var(--warning)]">{count} off</span> : "all on"}
+  </button>;
+}
+
 export default function ModulesByIndustryPage() {
   const query = useIndustryModules();
   const qc = useQueryClient();
@@ -67,6 +87,8 @@ export default function ModulesByIndustryPage() {
   const [result, setPreview] = useState<(IndustryModulesPreview & { key: string }) | null>(null);
   const [previewing, setPreviewing] = useState(false);
   const [moving, setMoving] = useState(false);
+  // The industry or kind whose features window is open.
+  const [features, setFeatures] = useState<{ kind: "industry" | "kind"; value: string; label: string } | null>(null);
   // The window listing the businesses to update; `saved` when it opened straight after saving the rules.
   const [listing, setListing] = useState<"saved" | "preview" | null>(null);
 
@@ -79,18 +101,24 @@ export default function ModulesByIndustryPage() {
   if (query.isLoading) return <PageLoader />;
   if (query.isError || !query.data || !draft) return <ErrorState message={failed(query.error, "Could not load modules by industry.")} onRetry={() => void query.refetch()} />;
   const data = query.data;
-  const name = (key: string) => data.modules.find((m) => m.key === key)?.name ?? key;
+  // Specialist modules, Point of Sale add-ons and the features that can be switched off (no needs of their own).
+  const switchable = [...data.modules, ...data.pos_addons, ...data.parts.map((p) => ({ key: p.key, name: `${p.module_name}: ${p.name}`, needs: [] as string[] }))];
+  const name = (key: string) => switchable.find((m) => m.key === key)?.name ?? key;
+  const isPart = (key: string) => key.startsWith("part:");
+  const core = new Set(data.core.map((c) => c.key));
+  const partsOff = (keys: string[]) => keys.filter((k) => isPart(k) && data.parts.some((p) => p.key === k && (core.has(p.module) || keys.includes(p.module)))).length;
+  const needsOf = (m: IndustryModule) => m.needs.map(name).join(", ");
   const industryLabel = (value: string | null) => data.industries.find((i) => i.value === value)?.label.replace(/\s*\(.*\)$/, "") ?? value ?? "No industry";
   const kindLabel = (value: string | null) => data.industries.flatMap((i) => i.kinds).find((k) => k.value === value)?.label;
 
   // Switching a module for an industry switches it for that industry's kinds with their own set too (their other differences stay).
   const setIndustry = (industry: string, key: string) => {
-    const next = toggle(draft.industries[industry] ?? [], key, data.modules);
+    const next = toggle(draft.industries[industry] ?? [], key, switchable);
     const on = next.includes(key);
     const kinds = { ...draft.kinds };
     for (const k of data.industries.find((i) => i.value === industry)?.kinds ?? []) {
       const own = kinds[k.value];
-      if (own && own.includes(key) !== on) kinds[k.value] = toggle(own, key, data.modules);
+      if (own && own.includes(key) !== on) kinds[k.value] = toggle(own, key, switchable);
     }
     setDraft({ ...draft, industries: { ...draft.industries, [industry]: next }, kinds });
   };
@@ -169,6 +197,12 @@ export default function ModulesByIndustryPage() {
         ? `New businesses get the new rules straight away. These ${preview.changes.length.toLocaleString()} existing business${preview.changes.length === 1 ? "" : "es"} change only if you update them.`
         : `${preview.changes.length.toLocaleString()} of ${preview.businesses.toLocaleString()} businesses would change.`}
       onClose={() => setListing(null)} onUpdate={onApply} name={name} industryLabel={industryLabel} kindLabel={kindLabel} />}
+    {features && (() => {
+      const keys = (features.kind === "industry" ? draft.industries[features.value] : draft.kinds[features.value]) ?? [];
+      const flip = (key: string) => features.kind === "industry" ? setIndustry(features.value, key) : setKind(features.value, toggle(keys, key, switchable));
+      return <FeaturesDialog open onClose={() => setFeatures(null)} label={features.label} keys={keys} parts={data.parts}
+        modulesOn={(m) => core.has(m) || keys.includes(m)} onChange={flip} />;
+    })()}
     <MoveBusiness open={moving} onClose={() => setMoving(false)} data={data} onDone={(text) => { showPreview(null); setNotice({ ok: true, text }); }} />
     <PageHeader title="Modules by industry"
       subtitle="Choose the modules each kind of business starts with. The plan still decides what a business may use."
@@ -180,7 +214,7 @@ export default function ModulesByIndustryPage() {
       {[
         ["Industries", data.industries.length],
         ["Businesses", totalBusinesses],
-        ["Modules you can set", data.modules.length],
+        ["Modules and add-ons you can set", switchable.length],
         ["Kinds customised", customKinds],
       ].map(([label, value]) => <div key={label} className="rounded-xl border border-border bg-card px-4 py-3">
         <dt className="text-[12px] text-muted">{label}</dt><dd className="text-lg sm:text-xl font-extrabold tracking-tight tabular-nums">{value}</dd>
@@ -191,7 +225,7 @@ export default function ModulesByIndustryPage() {
       <div className="flex flex-wrap items-end justify-between gap-2">
         <div>
           <h2 id="rules-heading" className="text-[15px] font-bold text-foreground"><span className="mr-2 inline-flex h-6 w-6 items-center justify-center rounded-full bg-[var(--primary)]/10 text-[12px] text-[var(--primary)]">1</span>Modules for each industry</h2>
-          <p className="mt-1 text-[13px] text-muted">Click a module to switch it on or off. Open an industry to give one kind of business its own set.</p>
+          <p className="mt-1 text-[13px] text-muted">Click a module to switch it on or off. The Point of Sale is the same for every business; its add-ons are set here like modules. Use Features to switch off parts of a module an industry doesn&apos;t need. Open an industry to give one kind of business its own set.</p>
         </div>
         <p className="flex flex-wrap items-center gap-1.5 text-[12px] text-muted"><Lock size={12} aria-hidden /> Always on: {data.core.map((c) => c.name).join(" · ")}</p>
       </div>
@@ -219,8 +253,12 @@ export default function ModulesByIndustryPage() {
                   </p>
                 </div>
               </div>
-              <div className="flex flex-wrap gap-1">
-                {data.modules.map((m) => <Chip key={m.key} module={m} on={mods.includes(m.key)} label={industryLabel(i.value)} needs={m.needs.map(name).join(", ")} onToggle={() => setIndustry(i.value, m.key)} />)}
+              <div className="space-y-1.5">
+                <div className="flex flex-wrap gap-1">
+                  {data.modules.map((m) => <Chip key={m.key} module={m} on={mods.includes(m.key)} label={industryLabel(i.value)} needs={needsOf(m)} onToggle={() => setIndustry(i.value, m.key)} />)}
+                </div>
+                <PosRow addons={data.pos_addons} on={mods} label={industryLabel(i.value)} needs={needsOf} onToggle={(key) => setIndustry(i.value, key)} />
+                <FeaturesButton count={partsOff(mods)} label={industryLabel(i.value)} onOpen={() => setFeatures({ kind: "industry", value: i.value, label: industryLabel(i.value) })} />
               </div>
             </div>
             {isOpen && <ul className="divide-y divide-border border-t border-border bg-surface/40">
@@ -233,10 +271,14 @@ export default function ModulesByIndustryPage() {
                       ? <button type="button" className="inline-flex items-center gap-1 font-semibold text-muted underline-offset-2 hover:text-foreground hover:underline" onClick={() => setKind(k.value, null)}><RotateCcw size={11} aria-hidden /> Use industry&apos;s</button>
                       : <button type="button" className="inline-flex items-center gap-1 font-semibold text-[var(--primary)] underline-offset-2 hover:underline" onClick={() => setKind(k.value, mods)}><Wand2 size={11} aria-hidden /> Customise</button>}</p>
                   </div>
-                  <div className="flex flex-wrap gap-1">
-                    {own ? data.modules.map((m) => <Chip key={m.key} module={m} on={own.includes(m.key)} label={k.label} needs={m.needs.map(name).join(", ")} onToggle={() => setKind(k.value, toggle(own, m.key, data.modules))} />)
-                      : <p className="text-[12.5px] text-muted">Same as {industryLabel(i.value)}: {mods.length ? mods.map(name).join(", ") : "no extra modules"}</p>}
+                  {own ? <div className="space-y-1.5">
+                    <div className="flex flex-wrap gap-1">
+                      {data.modules.map((m) => <Chip key={m.key} module={m} on={own.includes(m.key)} label={k.label} needs={needsOf(m)} onToggle={() => setKind(k.value, toggle(own, m.key, switchable))} />)}
+                    </div>
+                    <PosRow addons={data.pos_addons} on={own} label={k.label} needs={needsOf} onToggle={(key) => setKind(k.value, toggle(own, key, switchable))} />
+                    <FeaturesButton count={partsOff(own)} label={k.label} onOpen={() => setFeatures({ kind: "kind", value: k.value, label: k.label })} />
                   </div>
+                    : <p className="text-[12.5px] text-muted">Same as {industryLabel(i.value)}: {mods.some((m) => !isPart(m)) ? mods.filter((m) => !isPart(m)).map(name).join(", ") : "no extra modules"}{partsOff(mods) ? `; ${partsOff(mods)} feature${partsOff(mods) === 1 ? "" : "s"} off` : ""}</p>}
                 </li>;
               })}
             </ul>}

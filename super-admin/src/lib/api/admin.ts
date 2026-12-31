@@ -725,7 +725,8 @@ export interface ErpEngagementDetail {
 export interface IndustryModule { key: string; name: string; needs: string[] }
 export interface IndustryKindRule { value: string; label: string; modules: string[] | null; businesses: number }
 export interface IndustryRule { value: string; label: string; modules: string[]; businesses: number; kinds: IndustryKindRule[] }
-export interface IndustryModulesOverview { modules: IndustryModule[]; core: { key: string; name: string }[]; industries: IndustryRule[] }
+export interface IndustryPart { key: string; name: string; module: string; module_name: string; parent: string | null; level: "submodule" | "feature"; description: string | null }
+export interface IndustryModulesOverview { modules: IndustryModule[]; pos_addons: IndustryModule[]; parts: IndustryPart[]; core: { key: string; name: string }[]; industries: IndustryRule[] }
 export interface IndustryModulesChange { tenant_id: string; name: string; slug: string; industry: string | null; business_kind: string | null; on: string[]; off: string[]; kept_data: string[]; kept_own: string[] }
 export interface IndustryModulesPreview { changes: IndustryModulesChange[]; businesses: number }
 export interface CatalogueKind { value: string; label: string; template: string; template_name: string; active: boolean; builtin: boolean; businesses: number }

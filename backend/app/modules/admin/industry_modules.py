@@ -1,6 +1,6 @@
 """Super Admin › Module management › Modules by industry.
 
-Which specialist modules each industry (and kind of business) uses, and switching existing businesses
+Which specialist modules and Point of Sale add-ons each industry (and kind of business) uses, and switching existing businesses
 to match. Same rules and safeguards as scripts/apply_industry_modules.py.
 """
 
@@ -15,15 +15,21 @@ from app.core.deps import DbSession, SuperUser
 from app.core.exceptions import NotFoundError
 from app.core.response import success_response
 from app.modules.tenants.industry_catalogue import business_counts, load_catalogue
-from app.modules.tenants.industry_modules import CORE_MODULES, SPECIALIST_MODULES
+from app.modules.tenants.industry_modules import (
+    ADDON_NEEDS,
+    CORE_MODULES,
+    POS_ADDONS,
+    SPECIALIST_MODULES,
+)
 from app.modules.tenants.industry_rules import (
+    PART,
     apply_changes,
     load_rules,
     move_business,
     plan_changes,
     save_rules,
 )
-from app.modules.tenants.models import FeatureFlag, Tenant
+from app.modules.tenants.models import FeatureFlag, ModuleFeature, Tenant
 from app.modules.tenants.service.feature import DEPENDENCIES
 
 router = APIRouter(prefix="/admin/industry-modules", tags=["Super Admin"])
@@ -57,6 +63,17 @@ async def _overview(db: DbSession) -> dict:
                 "needs": [n for n in DEPENDENCIES.get(k, ()) if n in SPECIALIST_MODULES],
             }
             for k in sorted(SPECIALIST_MODULES, key=lambda k: names.get(k, k))
+        ],
+        # Submodules and features that can be switched off for an industry, as rule keys ("part:<key>").
+        "parts": [
+            {"key": PART + f.key, "name": f.name, "module": f.module_key, "module_name": names.get(f.module_key, f.module_key),
+             "parent": PART + f.parent_key if f.parent_key else None, "level": f.level, "description": f.description}
+            for f in (await db.execute(select(ModuleFeature).order_by(ModuleFeature.module_key, ModuleFeature.sort_order,
+                                                                     ModuleFeature.key))).scalars()
+        ],
+        # The Point of Sale is on for everyone; these are its add-ons, set by industry like a module.
+        "pos_addons": [
+            {"key": k, "name": name, "needs": list(ADDON_NEEDS.get(k, ()))} for k, (_column, name) in POS_ADDONS.items()
         ],
         "core": [
             {"key": k, "name": names.get(k, k)}

@@ -9,7 +9,7 @@ ones a business administrator changed by hand, and leaves the latter alone.
 import uuid
 from dataclasses import dataclass, field
 
-from sqlalchemy import select, text
+from sqlalchemy import delete, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.exceptions import ValidationError
@@ -19,10 +19,17 @@ from app.modules.tenants.industry_catalogue import OTHER, load_catalogue
 from app.modules.tenants.industry_modules import (
     INDUSTRY_MODULES,
     KIND_MODULES,
-    SPECIALIST_MODULES,
+    MANAGED,
+    POS_ADDONS,
     _with_needs,
 )
-from app.modules.tenants.models import Tenant
+from app.modules.tenants.models import ModuleFeature, Tenant, TenantFeatureRestriction
+
+# A submodule or feature switched off for an industry is kept in the same lists as "part:<key>". Updating a business then
+# restricts it there (a TenantFeatureRestriction marked with PART_REASON), and lifting it removes only such a row: a part
+# Pesaa restricted for one business by hand is that business's own and stays.
+PART = "part:"
+PART_REASON = "Switched off for its industry (Modules by industry)"
 
 RULES_KEY = "industry_modules"
 APPLIED_KEY = "industry_modules_applied"
@@ -52,7 +59,10 @@ USAGE_TABLES: dict[str, tuple[str, ...]] = {
     "queue": ("queue_entries",),
     "repairs": ("repair_jobs",),
     "insurance": ("insurance_claims", "insurance_cards"),
+    "pos.sale_options": ("manufacturing_sale_options",),
 }
+# Add-ons used when certain rows exist: table and condition.
+USAGE_WHERE: dict[str, tuple[str, str]] = {"pos.wholesale": ("sales_orders", "sales_channel = 'wholesale'")}
 
 
 
@@ -80,6 +90,13 @@ class Change:
     kept_own: list[str] = field(default_factory=list)  # the business switched it itself
 
 
+def current_switches(tenant: Tenant) -> dict:
+    """The business's module switches (module_activation) together with its POS add-ons, read from their own columns."""
+    out = dict(tenant.module_activation or {})
+    out.update({key: bool(getattr(tenant, column)) for key, (column, _name) in POS_ADDONS.items()})
+    return out
+
+
 def default_rules() -> Rules:
     return Rules(
         industries={k: _with_needs(set(v)) for k, v in INDUSTRY_MODULES.items()},
@@ -99,10 +116,11 @@ async def load_rules(db: AsyncSession) -> Rules:
     kind_values = catalogue.kind_values()
     row = await _setting(db, RULES_KEY)
     saved = row.value if row and isinstance(row.value, dict) else {}
-    newer = SPECIALIST_MODULES - set(saved.get("managed") or LEGACY_MANAGED)  # unknown when these rules were saved
+    newer = MANAGED - set(saved.get("managed") or LEGACY_MANAGED)  # unknown when these rules were saved
+    parts = await part_keys(db)
 
     def keep(keys, default: frozenset[str]) -> frozenset[str]:
-        return _with_needs((set(keys) & SPECIALIST_MODULES) | (default & newer))
+        return _with_needs((set(keys) & MANAGED) | (default & newer)) | (set(keys) & parts)
 
     for industry, keys in (saved.get("industries") or {}).items():
         if industry in rules.industries:
@@ -116,8 +134,13 @@ async def load_rules(db: AsyncSession) -> Rules:
     return rules
 
 
-def _check_keys(keys: list[str], where: str) -> set[str]:
-    unknown = sorted(set(keys) - SPECIALIST_MODULES)
+async def part_keys(db: AsyncSession) -> frozenset[str]:
+    """Every submodule and feature that can be switched off by industry, as rule keys."""
+    return frozenset(PART + k for k in (await db.execute(select(ModuleFeature.key))).scalars().all())
+
+
+def _check_keys(keys: list[str], where: str, parts: frozenset[str]) -> set[str]:
+    unknown = sorted(set(keys) - MANAGED - parts)
     if unknown:
         raise ValidationError(f"{where}: {', '.join(unknown)} cannot be set by industry.")
     return set(keys)
@@ -139,10 +162,11 @@ async def save_rules(
     if unknown:
         raise ValidationError(f"Unknown kind of business: {', '.join(unknown)}")
     before = await load_rules(db)
+    parts = await part_keys(db)
     value = {
-        "industries": {k: sorted(_with_needs(_check_keys(v, k))) for k, v in industries.items()},
-        "kinds": {k: sorted(_with_needs(_check_keys(v, k))) for k, v in kinds.items()},
-        "managed": sorted(SPECIALIST_MODULES),
+        "industries": {k: sorted(_with_needs(_check_keys(v, k, parts))) for k, v in industries.items()},
+        "kinds": {k: sorted(_with_needs(_check_keys(v, k, parts))) for k, v in kinds.items()},
+        "managed": sorted(MANAGED),
     }
     row = await _setting(db, RULES_KEY)
     if row:
@@ -181,17 +205,29 @@ async def _used(db: AsyncSession, tenant_ids: list[uuid.UUID]) -> dict[uuid.UUID
     used: dict[uuid.UUID, set[str]] = {}
     if not tenant_ids:
         return used
-    for module, tables in USAGE_TABLES.items():
-        for table in tables:
-            if not (await db.execute(text("select to_regclass(:t)"), {"t": table})).scalar():
-                continue
-            rows = await db.execute(
-                text(f"select distinct tenant_id from {table} where tenant_id = any(:ids)"),
-                {"ids": tenant_ids},
-            )
-            for (tid,) in rows:
-                used.setdefault(tid, set()).add(module)
+    checks = [(m, t, "true") for m, tables in USAGE_TABLES.items() for t in tables]
+    checks += [(m, t, where) for m, (t, where) in USAGE_WHERE.items()]
+    for module, table, where in checks:
+        if not (await db.execute(text("select to_regclass(:t)"), {"t": table})).scalar():
+            continue
+        rows = await db.execute(
+            text(f"select distinct tenant_id from {table} where tenant_id = any(:ids) and {where}"),
+            {"ids": tenant_ids},
+        )
+        for (tid,) in rows:
+            used.setdefault(tid, set()).add(module)
     return used
+
+
+async def _restrictions(db: AsyncSession, tenant_ids: list[uuid.UUID]) -> dict[uuid.UUID, dict[str, str | None]]:
+    """Each business's switched-off submodules and features, with the reason each was switched off."""
+    out: dict[uuid.UUID, dict[str, str | None]] = {}
+    if tenant_ids:
+        rows = await db.execute(select(TenantFeatureRestriction.tenant_id, TenantFeatureRestriction.feature_key,
+                                       TenantFeatureRestriction.reason).where(TenantFeatureRestriction.tenant_id.in_(tenant_ids)))
+        for tid, key, reason in rows:
+            out.setdefault(tid, {})[key] = reason
+    return out
 
 
 async def _applied(db: AsyncSession) -> dict[str, dict[str, bool]]:
@@ -229,22 +265,25 @@ async def plan_changes(
     tenants = (await db.execute(query)).scalars().all()
     used = await _used(db, [t.id for t in tenants])
     applied = await _applied(db)
+    restricted = await _restrictions(db, [t.id for t in tenants])
     changes = []
     for tenant in tenants:
-        before = dict(tenant.module_activation or {})
+        before = current_switches(tenant)
+        own_parts = restricted.get(tenant.id, {})
+        before.update({PART + k: True for k in own_parts})
         now_industry, now_kind = as_industry or (tenant.industry, tenant.business_kind)
         wanted = rules.modules_for(now_industry, now_kind)
-        ours = applied.get(str(tenant.id))
-        if (
-            ours is None
-        ):  # never switched by Pesaa: a switch that matches the original defaults counts as ours
-            first = defaults.modules_for(tenant.industry, tenant.business_kind)
-            ours = {
-                k: v for k, v in before.items() if k in SPECIALIST_MODULES and v == (k in first)
-            }
+        # A switch Pesaa never set by industry (the business is new to this, or the switch became manageable later) counts
+        # as Pesaa's when it matches the original defaults; otherwise it is the business's own and is kept.
+        first = defaults.modules_for(tenant.industry, tenant.business_kind)
+        # POS add-ons started off for every business before industries set them, so off is Pesaa's and on was a hand switch.
+        ours = {k: v for k, v in before.items() if k in MANAGED and v == (k in first and k not in POS_ADDONS)}
+        ours.update({PART + k: True for k, reason in own_parts.items() if reason == PART_REASON})
+        ours.update(applied.get(str(tenant.id)) or {})
         has_data = used.get(tenant.id, set())
         change = Change(tenant=tenant, before=before, after=dict(before))
-        for key in sorted(SPECIALIST_MODULES):
+        parts = {k for k in (*wanted, *before) if k.startswith(PART)}
+        for key in sorted(MANAGED | parts):
             target = key in wanted
             if key in before and not override and ours.get(key) != before[key]:
                 if before[key] != target:
@@ -253,9 +292,12 @@ async def plan_changes(
             if not target and key in has_data:
                 change.kept_data.append(key)
                 target = True
-            if before.get(key) != target:
+            # An unset module is on until switched; an unset part is not switched off.
+            if before.get(key, False if key.startswith(PART) else None) != target:
                 change.after[key] = target
-                (change.on if target else change.off).append(key)
+                # A part's key is on when the part is switched off: list it the way people read it.
+                switched_on = not target if key.startswith(PART) else target
+                (change.on if switched_on else change.off).append(key)
         if change.after != before:
             changes.append(change)
     return changes, len(tenants)
@@ -267,9 +309,24 @@ async def apply_changes(
     """Write the switches, remember them as Pesaa's and audit each business. Does not commit."""
     applied = await _applied(db)
     for change in changes:
-        change.tenant.module_activation = change.after
+        change.tenant.module_activation = {
+            k: v for k, v in change.after.items() if k not in POS_ADDONS and not k.startswith(PART)
+        }
+        for key, (column, _name) in POS_ADDONS.items():
+            setattr(change.tenant, column, bool(change.after.get(key)))
+        for key, off in change.after.items():
+            if not key.startswith(PART) or bool(change.before.get(key)) == off:
+                continue
+            feature = key[len(PART):]
+            if off:
+                db.add(TenantFeatureRestriction(tenant_id=change.tenant.id, feature_key=feature, reason=PART_REASON,
+                                                created_by=actor_id))
+            else:
+                await db.execute(delete(TenantFeatureRestriction).where(
+                    TenantFeatureRestriction.tenant_id == change.tenant.id, TenantFeatureRestriction.feature_key == feature))
+        # What Pesaa set; a switch kept as the business (or Pesaa by hand) had it stays theirs.
         applied[str(change.tenant.id)] = {
-            k: v for k, v in change.after.items() if k in SPECIALIST_MODULES
+            k: v for k, v in change.after.items() if (k in MANAGED or k.startswith(PART)) and k not in change.kept_own
         }
         await record_audit(
             db,
