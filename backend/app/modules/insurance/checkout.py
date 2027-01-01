@@ -46,9 +46,12 @@ def cover_of(card: InsuranceCard) -> Cover:
     return Cover(Decimal(str(percent)), None if source.maximum_amount is None else Decimal(str(source.maximum_amount)))
 
 
-def card_problem(card: InsuranceCard, on: date) -> str | None:
-    """Why this card can't be used for a sale on that day; None when it can."""
-    if not card.is_active:
+def card_problem(card: InsuranceCard, on: date, *, already_sold: bool = False) -> str | None:
+    """Why this card can't be used for a sale on that day; None when it can. A sale already made with a card (`already_sold`) keeps it
+    when it is replaced afterwards."""
+    if card.replaced_at and not already_sold:
+        return "This insurance card was replaced by a newer one"
+    if not card.is_active and not card.replaced_at:
         return "This insurance card is switched off"
     if card.expires_on and card.expires_on < on:
         return f"This insurance card expired on {card.expires_on:%d %b %Y}"
@@ -81,7 +84,7 @@ async def split_for(db: AsyncSession, tenant_id: uuid.UUID, card: InsuranceCard,
 
 
 async def price_sale(db: AsyncSession, tenant_id: uuid.UUID, card_id: uuid.UUID, customer_id: uuid.UUID | None, items, grosses: list[Decimal],
-                     on: date, currency: str, base_currency: str, expected: Decimal | None = None) -> Split:
+                     on: date, currency: str, base_currency: str, expected: Decimal | None = None, already_sold: bool = False) -> Split:
     """The split a sale is charged with. `expected` is the insurer's share the till showed: another figure stops the sale."""
     if currency != base_currency:
         raise _refuse(f"Insurance sales are made in {base_currency}. Change the sale's currency, or sell without insurance.")
@@ -90,8 +93,8 @@ async def price_sale(db: AsyncSession, tenant_id: uuid.UUID, card_id: uuid.UUID,
         raise _refuse("Choose one of the customer's insurance cards.")
     if customer_id is None or card.customer_id != customer_id:
         raise _refuse("Choose the patient on the sale: the insurance card belongs to them.")
-    if problem := card_problem(card, on):
-        raise _refuse(f"{problem}. Update the card, or sell without insurance.")
+    if problem := card_problem(card, on, already_sold=already_sold):
+        raise _refuse(f"{problem}. Check the customer's cards, or sell without insurance.")
     split = await split_for(db, tenant_id, card, items, grosses, on, currency)
     if expected is not None and abs(split.insurer - expected) > Decimal("0.01"):
         raise ConflictError(f"The insurer now covers {split.insurer:,.2f} of this sale, not {expected:,.2f}. Check the new amounts and complete the sale again.",

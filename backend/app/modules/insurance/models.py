@@ -100,7 +100,7 @@ class InsuranceCard(UUIDPKMixin, TenantScopedMixin, TimestampMixin, Base):
 
     __tablename__ = "insurance_cards"
     __table_args__ = (
-        UniqueConstraint("tenant_id", "provider_id", "member_number", name="uq_insurance_cards_member"),
+        Index("uq_insurance_cards_member", "tenant_id", "provider_id", "member_number", unique=True, postgresql_where=text("replaced_at IS NULL")),
         Index("ix_insurance_cards_customer", "tenant_id", "customer_id"),
     )
 
@@ -116,6 +116,7 @@ class InsuranceCard(UUIDPKMixin, TenantScopedMixin, TimestampMixin, Base):
     expires_on: Mapped[date | None] = mapped_column(Date, nullable=True)
     is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
     is_primary: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, server_default=text("false"))  # offered first
+    replaced_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)  # a newer card took its place; kept for its sales
     notes: Mapped[str | None] = mapped_column(Text, nullable=True)
 
     provider: Mapped[InsuranceProvider] = relationship(lazy="joined")

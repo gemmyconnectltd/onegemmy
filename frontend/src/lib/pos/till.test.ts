@@ -110,3 +110,12 @@ describe("the batch to take", () => {
     expect(names([{ product_id: "p", qty: 9 }], [lot("B", 5)])).toEqual([[["B", 5]]]);
   });
 });
+
+describe("a replaced insurance card", () => {
+  it("gives way to the customer's new card, also when the cashier had chosen it", () => {
+    const cards = [{ id: "new", unusable_reason: null, replaced_at: null }, { id: "old", unusable_reason: "replaced", replaced_at: "2027-01-02T08:00:00Z" }];
+    expect(cardForSale("old", cards)).toBe("new");
+    expect(cardForSale(null, cards)).toBeNull();
+    expect(cardForSale(undefined, cards)).toBe("new");
+  });
+});

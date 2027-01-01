@@ -216,6 +216,11 @@ async def add_common_providers(db: AsyncSession, tenant_id: uuid.UUID, user, pic
 
 # ── Cards ───────────────────────────────────────────────────────────────────
 
+def _on_a_sale():
+    """Whether a card was used: on a sale (one waiting for approval too) or on a claim."""
+    return or_(select(Order.id).where(Order.insurance_card_id == InsuranceCard.id).exists(), select(InsuranceClaim.id).where(InsuranceClaim.card_id == InsuranceCard.id).exists())
+
+
 def card_read(c: InsuranceCard, customer_name: str | None = None, today: date | None = None) -> dict:
     today = today or datetime.now(UTC).date()
     return {
@@ -226,6 +231,7 @@ def card_read(c: InsuranceCard, customer_name: str | None = None, today: date | 
         "effective_coverage_percent": float(cover_of(c).coverage_percent), "valid_from": c.valid_from.isoformat() if c.valid_from else None,
         "expires_on": c.expires_on.isoformat() if c.expires_on else None, "notes": c.notes, "is_active": c.is_active, "is_primary": c.is_primary,
         "expired": bool(c.expires_on and c.expires_on < today), "unusable_reason": card_problem(c, today),
+        "replaced_at": c.replaced_at.isoformat() if c.replaced_at else None,
     }
 
 
@@ -233,7 +239,7 @@ async def list_cards(db: AsyncSession, tenant_id: uuid.UUID, customer_id: uuid.U
                      provider_id: uuid.UUID | None = None, limit: int = 50) -> list[dict]:
     query = (select(InsuranceCard, Customer.name).join(Customer, Customer.id == InsuranceCard.customer_id)
              .where(InsuranceCard.tenant_id == tenant_id)
-             .order_by(Customer.name, InsuranceCard.is_primary.desc(), InsuranceCard.created_at.desc()).limit(limit))
+             .order_by(Customer.name, InsuranceCard.replaced_at.desc().nulls_first(), InsuranceCard.is_primary.desc(), InsuranceCard.created_at.desc()).limit(limit))
     if customer_id:
         query = query.where(InsuranceCard.customer_id == customer_id)
     if provider_id:
@@ -245,18 +251,34 @@ async def list_cards(db: AsyncSession, tenant_id: uuid.UUID, customer_id: uuid.U
     return [card_read(c, name, today) for c, name in (await db.execute(query)).all()]
 
 
-async def _card(db: AsyncSession, tenant_id: uuid.UUID, card_id: uuid.UUID) -> InsuranceCard:
-    c = await db.get(InsuranceCard, card_id)
-    if c is None or c.tenant_id != tenant_id:
+async def _card(db: AsyncSession, tenant_id: uuid.UUID, card_id: uuid.UUID) -> tuple[InsuranceCard, bool]:
+    """A card about to change, locked, and whether it was used. A replaced card never changes again."""
+    c = (await db.execute(select(InsuranceCard).where(InsuranceCard.id == card_id, InsuranceCard.tenant_id == tenant_id)
+                          .with_for_update(of=InsuranceCard).execution_options(populate_existing=True))).scalar_one_or_none()
+    if c is None:
         raise NotFoundError("Insurance card not found")
-    return c
+    if c.replaced_at:
+        raise ConflictError("This is an old insurance card, kept as it was for its past sales. Use the customer's new card.", code="CARD_REPLACED")
+    return c, bool((await db.execute(select(_on_a_sale()).where(InsuranceCard.id == card_id))).scalar_one())
+
+
+# What may still change on a card already used in a sale: the rest is what its past sales were made with.
+CARD_SWITCHES = {"is_active", "is_primary", "notes"}
+
+
+def _same(old, new) -> bool:
+    return old == new or (isinstance(new, float) and old is not None and Decimal(str(old)) == Decimal(str(new)))
 
 
 async def save_card(db: AsyncSession, tenant_id: uuid.UUID, user, data, card_id: uuid.UUID | None = None, *, commit: bool = True, prefix: str = "") -> dict:
-    """Add or change an insurance card. commit=False joins the caller's transaction (a customer created together with their card);
+    """Add or change an insurance card. A patient's new card with an insurer goes on top of their card there: the new one is used from now on
+    and the old one is kept as it was for its past sales. commit=False joins the caller's transaction (a customer created together with their card);
     `prefix` is where the card's fields sit in the caller's form."""
     values = data.model_dump(exclude_unset=card_id is not None)
-    card = await _card(db, tenant_id, card_id) if card_id else None
+    card, used = await _card(db, tenant_id, card_id) if card_id else (None, False)
+    if card and used and any(not _same(getattr(card, k), v) for k, v in values.items() if k not in CARD_SWITCHES):
+        raise ConflictError("This insurance card was already used in a sale, so its details can't change. Add the new card; this one is kept for its past sales.",
+                            code="CARD_USED")
     today = await business_today(db, tenant_id)
     customer_id = card.customer_id if card else values["customer_id"]
     customer = await db.get(Customer, customer_id)
@@ -273,13 +295,23 @@ async def save_card(db: AsyncSession, tenant_id: uuid.UUID, user, data, card_id:
     if not plan_id and (card is None or moved or card.plan_id) and await has_open_plans(db, tenant_id, provider.id, today):
         raise field_error(ValidationError, f"{prefix}plan_id", f"Choose the {provider.name} plan on the card.")
     check_range(values.get("valid_from", card.valid_from if card else None), values.get("expires_on", card.expires_on if card else None), f"{prefix}expires_on")
+    if card is None:
+        current = (await db.execute(select(InsuranceCard).where(InsuranceCard.tenant_id == tenant_id, InsuranceCard.customer_id == customer_id,
+                                    InsuranceCard.provider_id == provider.id, InsuranceCard.replaced_at.is_(None)).with_for_update(of=InsuranceCard))).scalars().all()
+        starts = values.get("valid_from")
+        if starts and starts > today and any(card_problem(c, today) is None for c in current):
+            raise field_error(ValidationError, f"{prefix}valid_from", f"This card starts on {starts:%d %b %Y}. Add it on that day: until then the customer's current {provider.name} card is used.")
+        for old in current:
+            values["is_primary"] = values.get("is_primary") or old.is_primary
+            old.replaced_at, old.is_active, old.is_primary = datetime.now(UTC), False, False
+        await db.flush()
     member = values.get("member_number", card.member_number if card else None)
     clash = (await db.execute(select(InsuranceCard.id).where(
-        InsuranceCard.tenant_id == tenant_id, InsuranceCard.provider_id == provider.id, func.lower(InsuranceCard.member_number) == member.lower(),
+        InsuranceCard.tenant_id == tenant_id, InsuranceCard.provider_id == provider.id, func.lower(InsuranceCard.member_number) == member.lower(), InsuranceCard.replaced_at.is_(None),
         InsuranceCard.id != card_id if card_id else True))).first()
     if clash:
         raise field_error(ConflictError, f"{prefix}member_number", f"{provider.name} member number {member} is already on another card.")
-    others = InsuranceCard.tenant_id == tenant_id, InsuranceCard.customer_id == customer_id, InsuranceCard.id != card_id if card_id else True
+    others = InsuranceCard.tenant_id == tenant_id, InsuranceCard.customer_id == customer_id, InsuranceCard.replaced_at.is_(None), InsuranceCard.id != card_id if card_id else True
     if card is None and not (await db.execute(select(InsuranceCard.id).where(*others).limit(1))).first():
         values["is_primary"] = True  # the only card is the main one
     if values.get("is_primary"):
@@ -592,7 +624,8 @@ async def summary(db: AsyncSession, tenant_id: uuid.UUID, branch_ids: list[uuid.
         .where(*mine, open_).group_by(InsuranceProvider.id, InsuranceProvider.name).order_by(func.sum(owed).desc(), InsuranceProvider.name).limit(5))).all()
     setup = {}
     for key, model in (("insurers", InsuranceProvider), ("plans", InsurancePlan), ("rules", InsuranceRule), ("cards", InsuranceCard)):
-        n, active = (await db.execute(select(func.count(), func.count().filter(model.is_active.is_(True))).select_from(model).where(model.tenant_id == tenant_id))).one()
+        n, active = (await db.execute(select(func.count(), func.count().filter(model.is_active.is_(True))).select_from(model)
+                                      .where(model.tenant_id == tenant_id, InsuranceCard.replaced_at.is_(None) if model is InsuranceCard else True))).one()
         setup[key] = {"total": n, "active": active}
     return {
         "open_claims": row[0], "outstanding": float(row[1]), "overdue": float(row[2]), "to_send": row[3], "to_send_amount": float(row[4]),

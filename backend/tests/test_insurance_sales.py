@@ -489,7 +489,7 @@ async def test_setup_refuses_what_would_make_the_split_unclear(world):
         status, fields = await post("cards", {"customer_id": str(w.other.id), "provider_id": w.provider["id"], "plan_id": old["id"], "member_number": "X"})
         assert status == 422 and "plan_id" in fields
         await w.sell(c, 1)
-        assert (await c.patch(f"{INS}/cards/{w.coverage['id']}", json={"member_number": "C-2"})).status_code == 200
+        assert (await c.patch(f"{INS}/cards/{w.coverage['id']}", json={"member_number": "C-2"})).status_code == 409  # used: a new card is added instead
         assert (await c.get(f"{INS}/claims")).json()["data"]["items"][0]["member_number"] == "C-1"  # a claim keeps the number it was made with
         assert "plan_id" in (await post("cards", {"customer_id": str(w.patient.id), "provider_id": w.provider["id"], "member_number": "C-4"}))[1]  # this insurer has plans
         second = await w_make(c, "cards", {"customer_id": str(w.patient.id), "provider_id": w.provider["id"], "plan_id": w.plan["id"], "member_number": "C-3", "is_primary": True})
@@ -578,9 +578,11 @@ async def test_an_insurer_without_plans_uses_its_own_share_limit_and_rules(world
         await make("rules", {"provider_id": fund["id"], "product_id": str(w.product.id), "coverage_percent": 20})
         assert await covered(10) == 200
         # the card's own share is only the default: the rule still decides this product
-        assert (await c.patch(f"{INS}/cards/{card['id']}", json={"coverage_percent": 90})).json()["data"]["effective_coverage_percent"] == 90
+        card = await make("cards", {"customer_id": str(w.other.id), "provider_id": fund["id"], "member_number": "N-1", "coverage_percent": 90})
+        assert card["effective_coverage_percent"] == 90
         assert await covered(10) == 200
         # a card can't take another insurer's plan
+        card = await make("cards", {"customer_id": str(w.other.id), "provider_id": fund["id"], "member_number": "N-2"})
         res = await c.patch(f"{INS}/cards/{card['id']}", json={"plan_id": w.plan["id"]})
         assert res.status_code == 422 and "plan_id" in res.json()["field_errors"]
 
@@ -698,3 +700,47 @@ async def test_rwandas_common_insurers_are_added_in_one_go(world):
         assert (await c.post(f"{INS}/providers/common", json={"codes": ["NOPE"]})).status_code == 422
         mine = {p["code"]: p["coverage_percent"] for p in (await c.get(f"{INS}/providers")).json()["data"]}
         assert mine["CBHI"] == 90 and mine["MMI"] == 85 and mine[None] == 85 and "RSSB" not in mine
+
+
+@pytest.mark.db
+async def test_a_new_card_goes_on_top_and_the_old_one_keeps_its_sales(world):
+    w, url = world, f"{INS}/cards/{world.coverage['id']}"
+    new = {"customer_id": str(w.patient.id), "provider_id": w.provider["id"], "plan_id": w.plan["id"], "member_number": "C-1", "coverage_percent": 50}
+    async with w.client(w.owner) as c:
+        order = await w.sell(c)
+        for change in ({"member_number": "C-2"}, {"coverage_percent": 90}, {"expires_on": TODAY.isoformat()}):
+            res = await c.patch(url, json=change)
+            assert res.status_code == 409 and res.json()["code"] == "CARD_USED", res.text
+        card = await w_make(c, "cards", new)  # a renewed card often keeps its number
+        top, old = (await c.get(f"{INS}/cards", params={"customer_id": str(w.patient.id)})).json()["data"]
+        assert top["id"] == card["id"] and top["is_primary"] and top["unusable_reason"] is None
+        assert old["id"] == w.coverage["id"] and old["replaced_at"] and not old["is_primary"] and old["effective_coverage_percent"] == 80
+        assert (await c.patch(url, json={"is_active": True})).json()["code"] == "CARD_REPLACED"
+        claim = await w.claim(c, order["id"])
+        assert claim["member_number"] == "C-1" and D(claim["claimed_amount"]) == 800
+        res = await c.post(f"{API}/sales/orders", json=w.body())
+        assert res.status_code == 422 and "replaced" in res.json()["message"], res.text
+        w.coverage = card
+        assert D((await w.claim(c, (await w.sell(c))["id"]))["claimed_amount"]) == 500
+        fund = await w_make(c, "providers", {"name": "Second Fund", "coverage_percent": 70})
+        await w_make(c, "cards", {"customer_id": str(w.patient.id), "provider_id": fund["id"], "member_number": "S-1"})
+        cards = (await c.get(f"{INS}/cards", params={"customer_id": str(w.patient.id)})).json()["data"]
+        assert sorted(x["member_number"] for x in cards if not x["unusable_reason"]) == ["C-1", "S-1"]  # another insurer's card stays in use
+
+
+@pytest.mark.db
+async def test_a_refused_new_card_leaves_the_current_one_in_use(world):
+    w = world
+    async with w.client(w.owner) as c:
+        mine = {"customer_id": str(w.patient.id), "provider_id": w.provider["id"], "plan_id": w.plan["id"]}
+        await w_make(c, "cards", {**mine, "customer_id": str(w.other.id), "member_number": "C-9"})
+        for body, field, status in (({"member_number": "C-9"}, "member_number", 409), ({"member_number": "C-1", "valid_from": (TODAY + timedelta(days=9)).isoformat()}, "valid_from", 422)):
+            async with w.db.begin_nested() as nested:  # on the server the request's session closes without saving
+                res = await c.post(f"{INS}/cards", json={**mine, **body})
+                await nested.rollback()
+            assert res.status_code == status and field in res.json()["field_errors"], res.text
+            w.db.expire_all()
+            for row in (w.tenant, w.owner, w.patient, w.other):
+                await w.db.refresh(row)
+        card = (await c.get(f"{INS}/cards", params={"customer_id": mine["customer_id"]})).json()["data"][0]
+        assert card["replaced_at"] is None and card["unusable_reason"] is None

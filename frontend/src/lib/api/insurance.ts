@@ -29,6 +29,8 @@ export interface InsuranceCard {
   valid_from: string | null; expires_on: string | null; notes: string | null; is_active: boolean; is_primary: boolean; expired: boolean;
   /** Why it can't be used for a sale today; null when it can. */
   unusable_reason: string | null;
+  /** When the customer's new card with this insurer took its place; it is kept for its past sales. */
+  replaced_at: string | null;
 }
 export interface CardInput {
   customer_id?: string; provider_id: string; plan_id?: string | null; member_number: string; insurance_type?: string | null; holder_name?: string | null;
@@ -100,7 +102,6 @@ export const insuranceApi = {
   updateInsurer: (id: string, body: Partial<InsurerInput>) => send<Insurer>(`${base}/providers/${id}`, "PATCH", body),
   cards: (f: { customer_id?: string; provider_id?: string; q?: string } = {}) => request<SingleResponse<InsuranceCard[]>>(`${base}/cards${qs(f)}`),
   addCard: (body: CardInput) => send<InsuranceCard>(`${base}/cards`, "POST", body),
-  updateCard: (id: string, body: Partial<CardInput>) => send<InsuranceCard>(`${base}/cards/${id}`, "PATCH", body),
   claims: (f: ClaimFilters, page: number, pageSize: number) =>
     request<PaginatedResponse<Claim>>(`${base}/claims${qs({ status: f.status, provider_id: f.provider_id, q: f.q, overdue: f.overdue ? "true" : undefined, date_from: f.date_from, date_to: f.date_to, page, page_size: pageSize })}`),
   /** The report an insurer asks for: one row per medicine sold, with its batch number (Excel). */

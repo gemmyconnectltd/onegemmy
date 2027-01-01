@@ -29,7 +29,7 @@ export function SaleInsurance({ customerId, customerName, value, undecided, onCh
   const [adding, setAdding] = useState<Insurer | "any" | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
-  const list = cards.data ?? [];
+  const list = (cards.data ?? []).filter((c) => !c.replaced_at);
   const usable = (providerId: string) => list.filter((c) => c.provider_id === providerId && !c.unusable_reason).sort((a, b) => Number(b.is_primary) - Number(a.is_primary));
   const chosen = list.find((c) => c.id === value);
   const several = undecided && !value ? usableCards(list).length : 0;
@@ -52,7 +52,7 @@ export function SaleInsurance({ customerId, customerName, value, undecided, onCh
     const card = usable(p.id)[0];
     if (card) { onChange(card.id); return; }
     const refused = list.find((c) => c.provider_id === p.id)?.unusable_reason;
-    if (refused) { setNotice(`${customerName}'s ${p.name} card can't be used: ${refused}`); return; }
+    if (refused) { setNotice(`${customerName}'s ${p.name} card can't be used: ${refused}.${canAdd ? " Use Add card for their new card." : ""}`); return; }
     if (canAdd) setAdding(p);
     else setNotice(`${customerName} has no ${p.name} card. Ask someone who can add insurance cards.`);
   };
@@ -81,7 +81,7 @@ export function SaleInsurance({ customerId, customerName, value, undecided, onCh
       {value && (error ? <p role="alert" className="text-xs text-red-600">{apiErrorMessage(error, "The insurer's share could not be calculated.")} <button type="button" className={retryClass} onClick={onRetry}>Try again</button></p>
         : checking ? <p role="status" className="text-xs text-muted">Calculating the insurer&apos;s share…</p>
         : preview?.sale_capped ? <p className="text-xs text-muted">The insurer&apos;s limit for one sale is reached.</p> : null)}
-      {adding && customerId && <CardForm card={null} insurer={adding === "any" ? undefined : adding} patient={{ id: customerId, name: customerName }} onClose={() => setAdding(null)}
+      {adding && customerId && <CardForm insurer={adding === "any" ? undefined : adding} patient={{ id: customerId, name: customerName }} onClose={() => setAdding(null)}
         onSaved={(card) => { if (card.unusable_reason) setNotice(`The card is saved but can't be used: ${card.unusable_reason}`); else onChange(card.id); }} />}
     </section>
   );

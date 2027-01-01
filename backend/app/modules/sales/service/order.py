@@ -1791,7 +1791,7 @@ async def _insurance_split(db: AsyncSession, tenant_id: uuid.UUID, obj: Order, b
     from app.modules.insurance.checkout import order_grosses, price_sale
     items = list(obj.items)
     return await price_sale(db, tenant_id, obj.insurance_card_id, obj.customer_id, items, order_grosses(items),
-                            await _business_day(db, tenant_id, obj.ordered_at), obj.currency_code or base_ccy, base_ccy)
+                            await _business_day(db, tenant_id, obj.ordered_at), obj.currency_code or base_ccy, base_ccy, already_sold=True)
 
 
 async def update_order(db: AsyncSession, tenant_id: uuid.UUID, id: uuid.UUID, data: OrderUpdate, user_id: uuid.UUID | None = None, user_name: str | None = None,

@@ -6,7 +6,7 @@ import { CardForm } from "@/components/insurance/CardForm";
 import { Badge, day, percent } from "@/components/insurance/shared";
 import { Button } from "@/components/ui/Button";
 import { LoadError } from "@/components/ui/LoadState";
-import { useCustomerCards, type InsuranceCard } from "@/lib/api/insurance";
+import { useCustomerCards } from "@/lib/api/insurance";
 import { useCan } from "@/lib/can";
 import { useInsuranceOn } from "@/lib/insurance";
 
@@ -15,13 +15,13 @@ export function CustomerInsurancePanel({ customerId, customerName }: { customerI
   const on = useInsuranceOn();
   const can = useCan();
   const cards = useCustomerCards(customerId, on);
-  const [open, setOpen] = useState<InsuranceCard | "new" | null>(null);
+  const [open, setOpen] = useState(false);
   if (!on) return null;
   return (
     <section aria-label="Insurance" className="rounded-xl border border-border bg-card p-4">
       <div className="flex items-center justify-between gap-3">
         <h2 className="pesaa-card-title flex items-center gap-2"><ShieldPlus size={15} className="text-primary" aria-hidden />Insurance</h2>
-        {can("insurance", "create") && <Button size="sm" variant="outline" onClick={() => setOpen("new")}><Plus size={14} aria-hidden />Add card</Button>}
+        {can("insurance", "create") && <Button size="sm" variant="outline" onClick={() => setOpen(true)}><Plus size={14} aria-hidden />Add card</Button>}
       </div>
       {cards.isError ? <div className="mt-3"><LoadError error={cards.error} onRetry={() => void cards.refetch()} /></div>
         : cards.isLoading ? <p className="mt-2 text-xs text-muted">Loading…</p>
@@ -34,14 +34,13 @@ export function CustomerInsurancePanel({ customerId, customerName }: { customerI
                   <p className="text-xs text-muted">Card <span className="font-mono">{card.member_number}</span> · Insurer pays {percent(card.effective_coverage_percent)} by default{card.expires_on ? ` · Until ${day(card.expires_on)}` : ""}</p>
                   <p className="mt-1 flex flex-wrap gap-1.5">
                     {card.is_primary && card.is_active && <Badge tone="neutral">Main card</Badge>}
-                    {card.unusable_reason ? <span className="pesaa-badge pesaa-badge-warning whitespace-normal">{card.unusable_reason}</span> : <Badge tone="success">Can be used</Badge>}
+                    {card.replaced_at ? <Badge tone="neutral">Old card</Badge> : card.unusable_reason ? <span className="pesaa-badge pesaa-badge-warning whitespace-normal">{card.unusable_reason}</span> : <Badge tone="success">Can be used</Badge>}
                   </p>
                 </div>
-                {can("insurance", "update") && <Button size="sm" variant="outline" onClick={() => setOpen(card)}>Edit</Button>}
               </li>
             ))}
           </ul>}
-      {open && <CardForm card={open === "new" ? null : open} patient={{ id: customerId, name: customerName }} onClose={() => setOpen(null)} />}
+      {open && <CardForm patient={{ id: customerId, name: customerName }} onClose={() => setOpen(false)} />}
     </section>
   );
 }

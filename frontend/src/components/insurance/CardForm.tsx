@@ -8,7 +8,7 @@ import { FormActions, FormErrorSummary } from "@/components/ui/FormKit";
 import { SearchSelect } from "@/components/ui/SearchSelect";
 import { Toggle } from "@/components/ui/Toggle";
 import { useCustomers } from "@/lib/api/hooks";
-import { insuranceApi, useInsuranceRefresh, useInsurers, usePlans, type CardInput, type InsuranceCard, type Insurer, type Relationship } from "@/lib/api/insurance";
+import { insuranceApi, useCustomerCards, useInsuranceRefresh, useInsurers, usePlans, type CardInput, type InsuranceCard, type Insurer, type Relationship } from "@/lib/api/insurance";
 import { useDebouncedValue } from "@/lib/useDebouncedValue";
 import { useSubmit } from "@/lib/useSubmit";
 
@@ -88,44 +88,42 @@ export function CardFields({ card, onChange, problems = {}, prefix = "", lockIns
   );
 }
 
-/** Add or change a patient's insurance card. `patient` fixes the patient (used at the till, where the customer is already chosen). */
-export function CardForm({ card, patient, insurer, onClose, onSaved }: {
-  card: InsuranceCard | null; patient?: { id: string; name: string }; /** Already chosen for a new card. */ insurer?: Insurer; onClose: () => void; onSaved?: (card: InsuranceCard) => void;
+/** Add a patient's insurance card. Cards are never edited: a new one goes on top, and the old one is kept for its past sales. `patient` fixes
+ *  the patient (used at the till, where the customer is already chosen). */
+export function CardForm({ patient, insurer, onClose, onSaved }: {
+  patient?: { id: string; name: string }; /** Already chosen for a new card. */ insurer?: Insurer; onClose: () => void; onSaved?: (card: InsuranceCard) => void;
 }) {
   const refresh = useInsuranceRefresh();
   const [search, setSearch] = useState("");
-  const customers = useCustomers(1, 20, useDebouncedValue(search) || undefined, undefined, { enabled: !card && !patient });
-  const [who, setWho] = useState({ id: card?.customer_id ?? patient?.id ?? "", name: card?.customer_name ?? patient?.name ?? "" });
-  const [values, setValues] = useState<CardValues>(card ? {
-    providerId: card.provider_id, planId: card.plan_id ?? "", member: card.member_number, type: card.insurance_type ?? "", relationship: card.relationship_to_holder,
-    holder: card.holder_name ?? "", coverage: card.coverage_percent != null ? String(card.coverage_percent) : "", from: card.valid_from ?? "", expires: card.expires_on ?? "",
-    needsPlan: !!card.plan_id,
-  } : { ...EMPTY_CARD, providerId: insurer?.id ?? "", needsPlan: !!insurer?.plans });
-  const [active, setActive] = useState(card?.is_active ?? true);
-  const [primary, setPrimary] = useState(card?.is_primary ?? false);
-  const [notes, setNotes] = useState(card?.notes ?? "");
+  const customers = useCustomers(1, 20, useDebouncedValue(search) || undefined, undefined, { enabled: !patient });
+  const [who, setWho] = useState({ id: patient?.id ?? "", name: patient?.name ?? "" });
+  const [values, setValues] = useState<CardValues>({ ...EMPTY_CARD, providerId: insurer?.id ?? "", needsPlan: !!insurer?.plans });
+  const [primary, setPrimary] = useState(false);
+  const [notes, setNotes] = useState("");
   const [tried, setTried] = useState(false);
-  const save = useSubmit((body: CardInput) => (card ? insuranceApi.updateCard(card.id, body) : insuranceApi.addCard(body)).then((r) => r.data), {
-    success: card ? "Insurance card updated." : "Insurance card added.",
+  const save = useSubmit((body: CardInput) => insuranceApi.addCard(body).then((r) => r.data), {
+    success: "Insurance card added.",
     onSuccess: (saved) => { void refresh(); onSaved?.(saved); onClose(); },
   });
+  const current = useCustomerCards(who.id || null).data?.find((c) => c.provider_id === values.providerId && !c.replaced_at);
   const problems = { ...(who.id ? {} : { customer_id: "Select the patient." }), ...cardProblems(values) } as Record<string, string>;
   const shown: Record<string, string> = tried ? problems : {};
   function submit(e: React.FormEvent) {
     e.preventDefault();
     setTried(true);
     if (Object.keys(problems).length) return;
-    void save.submit({ ...(card ? {} : { customer_id: who.id }), ...cardBody(values), notes: notes.trim() || null, is_active: active, is_primary: primary });
+    void save.submit({ customer_id: who.id, ...cardBody(values), notes: notes.trim() || null, is_primary: primary });
   }
   return (
-    <Drawer open side="center" size="lg" onClose={() => !save.busy && onClose()} title={card ? "Edit insurance card" : "Add an insurance card"}
+    <Drawer open side="center" size="lg" onClose={() => !save.busy && onClose()} title="Add an insurance card"
       description="The till bills the insurer's share of each sale to this card; the patient pays the rest.">
       <form onSubmit={submit} noValidate className="space-y-4 p-4 sm:p-5">
         <FormErrorSummary errors={Object.values(shown)} error={save.error} />
+        {current && <p role="status" className="rounded-lg border border-border bg-surface px-3 py-2 text-sm text-muted">{who.name} already has a {current.provider_name} card (<span className="font-mono">{current.member_number}</span>). The new card will be used from now on. The old one is kept for its past sales.</p>}
         <FieldErrors errors={save.fieldErrors}>
           <fieldset disabled={save.busy} className="grid gap-3 sm:grid-cols-2">
             <Field label="Patient" required name="customer_id" error={shown.customer_id} className="sm:col-span-2">
-              {card || patient ? <p className="rounded-lg border border-border bg-surface px-3 py-2 text-sm">{who.name || "—"}</p> : (
+              {patient ? <p className="rounded-lg border border-border bg-surface px-3 py-2 text-sm">{who.name || "—"}</p> : (
                 <SearchSelect label="Patient" value={who.id} selectedLabel={who.name} query={search} onQueryChange={setSearch}
                   loading={customers.isFetching} error={customers.isError ? customers.error : undefined} onRetry={() => void customers.refetch()}
                   items={(customers.data?.items ?? []).map((c) => ({ id: c.id, label: c.name, hint: c.phone ?? undefined }))}
@@ -139,13 +137,9 @@ export function CardForm({ card, patient, insurer, onClose, onSaved }: {
               <span><span className="block text-sm font-medium">Main card</span><span className="block text-xs text-muted">Listed first at the till.</span></span>
               <Toggle checked={primary} onChange={setPrimary} label="Main card" />
             </div>
-            <div className="flex items-center justify-between gap-3 rounded-lg border border-border px-3 py-2.5">
-              <span><span className="block text-sm font-medium">Card in use</span><span className="block text-xs text-muted">A switched-off card can&apos;t be used at the till.</span></span>
-              <Toggle checked={active} onChange={setActive} label="Card in use" />
-            </div>
           </fieldset>
         </FieldErrors>
-        <FormActions onCancel={onClose} busy={save.busy} submitLabel={card ? "Save changes" : "Add card"} />
+        <FormActions onCancel={onClose} busy={save.busy} submitLabel="Add card" />
       </form>
     </Drawer>
   );
