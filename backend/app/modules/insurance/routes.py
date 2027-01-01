@@ -15,6 +15,7 @@ from app.modules.insurance.schemas import (
     CardIn,
     CardPatch,
     ClaimNotes,
+    CommonProvidersIn,
     DecisionIn,
     PlanIn,
     PlanPatch,
@@ -50,6 +51,18 @@ async def providers(db: DbSession, user: CurrentUser, active: bool = False):
 @router.post("/providers")
 async def add_provider(data: ProviderIn, db: DbSession, user: CurrentUser):
     return success_response(data=await service.save_provider(db, _tenant(user), user, data), message="Insurer added", status_code=201)
+
+
+@router.get("/providers/common")
+async def common_providers(db: DbSession, user: CurrentUser):
+    return success_response(data=await service.common_providers(db, _tenant(user)))
+
+
+@router.post("/providers/common")
+async def add_common_providers(data: CommonProvidersIn, db: DbSession, user: CurrentUser):
+    result = await service.add_common_providers(db, _tenant(user), user, data.codes)
+    n = len(result["added"])
+    return success_response(data=result, message=f"{n} insurer{'s' if n != 1 else ''} added" if n else "These insurers were already added", status_code=201 if n else 200)
 
 
 @router.patch("/providers/{provider_id}")

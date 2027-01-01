@@ -11,17 +11,20 @@ import { TableScroll } from "@/components/ui/TableScroll";
 
 import { orderBaseOutstanding, orderBasePaid, orderBaseTotal } from "@/lib/baseMoney";
 import { fmtMoney } from "@/lib/config";
-import { fmtDateTime } from "@/lib/date";
+import { fmtDate, fmtDateTime } from "@/lib/date";
 import { useAppConfig } from "@/lib/appConfig";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { CustomerActionsMenu } from "@/components/customers/CustomerActionsMenu";
+import { toast } from "@/lib/feedback";
 import { useState, useMemo } from "react";
 import {
   Users, Plus, Search, Phone, Mail, MapPin, TrendingUp, Star,
-  Edit2, Trash2, AlertCircle, ShoppingCart, CheckCircle2,
-  UserX, Building2, Upload,
+  Edit2, Trash2, AlertCircle, ShoppingCart, Wallet,
+  Building2, Upload,
 } from "lucide-react";
-import { useCustomers, useOrders, useCreateCustomer, useUpdateCustomer, useDeleteCustomer, useBulkCreateCustomers } from "@/lib/api/hooks";
-import type { ApiCustomer, ApiOrder } from "@/lib/api/sales";
+import { useCustomers, useOrders, useCreateCustomer, useUpdateCustomer, useDeleteCustomer, useBulkCreateCustomers, useSetCustomerStatus } from "@/lib/api/hooks";
+import type { ApiCustomer, ApiOrder, CustomerStatusFilter } from "@/lib/api/sales";
 import { NewCustomerPage } from "@/components/insurance/NewCustomerPage";
 import { CustomerInsurancePanel } from "@/components/insurance/CustomerInsurance";
 import { useInsuranceOn } from "@/lib/insurance";
@@ -88,14 +91,19 @@ function initials(name: string) {
   return name.split(" ").map((w) => w[0]).join("").slice(0, 2).toUpperCase();
 }
 
-function typeBadge(type: string) {
-  const map: Record<string, string> = {
-    individual: "bg-blue-100 text-blue-700",
-    business:   "bg-purple-100 text-purple-700",
-    vip:        "bg-amber-100 text-amber-700",
-    wholesale:  "bg-emerald-100 text-emerald-700",
-  };
-  return map[type] ?? "bg-surface text-muted";
+const TYPE_LABEL: Record<string, string> = { individual: "Individual", business: "Business", vip: "VIP", wholesale: "Wholesale", distributor: "Distributor", reseller: "Reseller" };
+const STATUS_FILTERS: [CustomerStatusFilter, string][] = [["current", "All statuses"], ["active", "Active"], ["inactive", "Inactive"], ["archived", "Archived"], ["all", "Including archived"]];
+
+function Avatar({ name }: { name: string }) {
+  return <span aria-hidden className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-(--primary)/10 text-[11px] font-bold text-(--primary)">{initials(name)}</span>;
+}
+function TypeBadge({ type }: { type: string }) {
+  return <span className="pesaa-badge pesaa-badge-neutral">{TYPE_LABEL[type] ?? type}</span>;
+}
+function StatusBadge({ customer }: { customer: ApiCustomer }) {
+  const status = customer.status ?? (customer.is_active ? "active" : "inactive");
+  const [label, tone] = status === "active" ? ["Active", "success"] : status === "archived" ? ["Archived", "neutral"] : ["Inactive", "warning"];
+  return <span className={`pesaa-badge pesaa-badge-${tone}`}><span className="h-1 w-1 rounded-full bg-current" aria-hidden />{label}</span>;
 }
 
 export default function CustomersPage() {
@@ -111,6 +119,8 @@ export default function CustomersPage() {
   const [search, setSearch] = useState("");
   const debouncedSearch = useDebouncedValue(search);
   const [typeFilter, setTypeFilter] = useState("All");
+  const [statusFilter, setStatusFilter] = useState<CustomerStatusFilter>("current");
+  const router = useRouter();
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(20);
   const [showAdd, setShowAdd] = useState(false);
@@ -125,11 +135,12 @@ export default function CustomersPage() {
   // Reset to page 1 right where a filter changes, not via an effect.
   const onSearchChange = (v: string) => { setSearch(v); setPage(1); };
   const onTypeFilterChange = (t: string) => { setTypeFilter(t); setPage(1); };
+  const onStatusFilterChange = (v: CustomerStatusFilter) => { setStatusFilter(v); setPage(1); };
   const [period, setPeriod] = useState<PeriodValue>(ALL_TIME);
   const range = periodRange(period);
   const onPeriodChange = (v: PeriodValue) => { setPeriod(v); setPage(1); };
 
-  const customersQ = useCustomers(page, pageSize, debouncedSearch || undefined, typeFilter === "All" ? undefined : typeFilter, undefined, range);
+  const customersQ = useCustomers(page, pageSize, debouncedSearch || undefined, typeFilter === "All" ? undefined : typeFilter, undefined, range, statusFilter, true);
   // Order history feeds the revenue/top-spender stats and each row's per-customer
   // totals; it's independent of which page of customers is showing.
   const ordersQ = useOrders(1, 500);
@@ -174,6 +185,17 @@ export default function CustomersPage() {
     return os[0]?.ordered_at ?? null;
   };
 
+  // Each row's figures come from the server (figures=true); the order history is only a fallback for an older server.
+  const orderCount = (c: ApiCustomer) => c.orders_count ?? (ordersByCustomer[c.id] ?? []).length;
+  const spentOf = (c: ApiCustomer) => (c.total_spent != null ? Number(c.total_spent) : totalSpent(c.id));
+  const owedOf = (c: ApiCustomer) => (c.outstanding != null ? Number(c.outstanding) : 0);
+  const lastOf = (c: ApiCustomer) => c.last_order_at ?? lastOrder(c.id);
+  const setStatus = useSetCustomerStatus();
+  const rowActions = (c: ApiCustomer) => (
+    <CustomerActionsMenu customer={c} onEdit={() => openEdit(c)} onDelete={() => handleDelete(c.id)}
+      onStatus={(status) => setStatus.mutate({ id: c.id, status }, { onSuccess: () => toast(`${c.name} is now ${status}.`, "success"), onError: (e) => toast(apiErrorMessage(e, "Couldn't change the status"), "error") })} />
+  );
+
   // stats — computed from order history directly (not the current customers
   // page) so they stay correct regardless of which page/filter is showing.
   const completedOrders = useMemo(() => orders.filter((o) => o.status === "Completed"), [orders]);
@@ -189,10 +211,15 @@ export default function CustomersPage() {
     return [...totals.values()].sort((a, b) => b.total - a.total)[0];
   }, [completedOrders]);
 
-  const stats = [
-    { label: "Total Customers", value: String(total),             icon: Users,       color: COLOR },
-    { label: "Total Revenue",   value: fmt(totalRevenue),         icon: TrendingUp,  color: "#0284c7" },
-    { label: "Top Spender",     value: topSpender ? topSpender.name.split(" ")[0] : "—", icon: Star, color: "#b45309" },
+  const buyers = new Set(completedOrders.map((o) => o.customer_id).filter(Boolean)).size;
+  const owedOrders = orders.filter((o) => o.customer_id && o.status !== "Cancelled" && orderBaseOutstanding(o) > 0);
+  const owedTotal = owedOrders.reduce((s, o) => s + orderBaseOutstanding(o), 0);
+  const owing = new Set(owedOrders.map((o) => o.customer_id)).size;
+  const stats: { label: string; value: string; hint: string; icon: typeof Users; tone?: "default" | "warning"; href?: string }[] = [
+    { label: "Customers", value: total.toLocaleString(), hint: statusFilter === "current" ? "Active and inactive, not archived" : STATUS_FILTERS.find(([v]) => v === statusFilter)?.[1] ?? "", icon: Users },
+    { label: "Revenue", value: fmt(totalRevenue), hint: buyers ? `${buyers} buying customer${buyers === 1 ? "" : "s"} · ${fmt(totalRevenue / buyers)} each on average` : "No completed sales yet", icon: TrendingUp },
+    { label: "Owed to you", value: fmt(owedTotal), hint: owing ? `${owing} customer${owing === 1 ? "" : "s"} still to pay` : "Nobody owes you", icon: Wallet, tone: owedTotal > 0 ? "warning" : "default", href: owedTotal > 0 ? "/debts/receivables" : undefined },
+    { label: "Top spender", value: topSpender ? topSpender.name : "—", hint: topSpender ? `${fmt(topSpender.total)} in completed sales` : "No completed sales yet", icon: Star },
   ];
 
   const bulk = useBulkSelection(customers.map((c) => c.id));
@@ -300,159 +327,137 @@ export default function CustomersPage() {
     <div className="space-y-6">
       {confirmDialog}
       {/* Header */}
-      <div className="flex items-center justify-between pesaa-responsive-toolbar">
+      <div className="flex flex-wrap items-start justify-between gap-3 pesaa-responsive-toolbar">
         <div>
           <h1 className="pesaa-page-title text-foreground">Customers</h1>
-          <p className="text-sm text-muted mt-0.5">{loading ? "Loading..." : `${total} total customer${total === 1 ? "" : "s"}`}</p>
+          <p className="text-sm text-muted mt-0.5">People and businesses you sell to, what they bought and what they owe.</p>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <ExportButton build={async () => {
-            const items = await fetchEvery((p, s) => salesApi.listCustomers(p, s, debouncedSearch || undefined, typeFilter === "All" ? undefined : typeFilter, range), 500);
+            const items = await fetchEvery((p, s) => salesApi.listCustomers(p, s, debouncedSearch || undefined, typeFilter === "All" ? undefined : typeFilter, range, statusFilter), 500);
             return { filename: "customers", headers: CUSTOMER_CSV_HEADERS, rows: items.map((c) => [c.name, c.email, c.phone, c.address, c.customer_type]) };
           }} />
           <Button variant="secondary" onClick={() => setShowImport(true)}><Upload size={15} /> Import</Button>
-          <Button color={COLOR} onClick={openAdd}><Plus size={15} /> Add Customer</Button>
+          <Button onClick={openAdd}><Plus size={15} /> Add Customer</Button>
         </div>
       </div>
 
       {error && (
-        <div className="flex items-center gap-2 text-sm text-red-600 bg-red-50 border border-red-200 rounded-xl px-4 py-3">
-          <AlertCircle size={15} /> {error}
+        <div role="alert" className="flex items-center gap-2 rounded-xl border border-(--error)/30 bg-(--error)/5 px-4 py-3 text-sm text-(--error)">
+          <AlertCircle size={15} aria-hidden /> {error}
           <button className="ml-auto text-xs underline" onClick={() => setError(null)}>Dismiss</button>
         </div>
       )}
 
       {/* Stats */}
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-        {stats.map((s) => <StatCard key={s.label} label={s.label} value={s.value} icon={s.icon} color={s.color} loading={loading} />)}
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
+        {stats.map((s) => <StatCard key={s.label} label={s.label} value={s.value} hint={s.hint} icon={s.icon} tone={s.tone} href={s.href} loading={loading} />)}
       </div>
 
-      {/* Filters */}
-      <div className="flex flex-wrap items-center gap-3">
-        <div className="flex items-center gap-2 bg-card border border-border rounded-xl px-3 py-2 w-64 focus-within:border-foreground/20 transition-colors pesaa-responsive-toolbar">
-          <Search size={14} className="text-muted flex-shrink-0" />
-          <input value={search} onChange={(e) => onSearchChange(e.target.value)}
-            placeholder="Search name, phone, email..."
-            className="flex-1 text-[13px] outline-none bg-transparent text-foreground placeholder:text-muted" />
-        </div>
-        <div className="flex items-center gap-1 bg-surface border border-border rounded-xl p-1">
-          {["All", ...TYPE_OPTS.filter((t) => wholesaleOn || t !== "wholesale")].map((t) => (
-            <button key={t} onClick={() => onTypeFilterChange(t)}
-              className={`px-3 py-1.5 text-[12px] font-semibold rounded-lg transition-colors capitalize ${typeFilter === t ? "text-white" : "text-foreground/50 hover:text-foreground"}`}
-              style={typeFilter === t ? { backgroundColor: COLOR } : undefined}>
-              {t}
-            </button>
-          ))}
-        </div>
-        <PeriodFilter value={period} onChange={onPeriodChange} label="Added" />
-      </div>
+      {bulk.count > 0 && <BulkActionBar count={bulk.count} label="customer" onDelete={confirmBulkDelete} onClear={bulk.clear} deleting={bulkDeleting} />}
 
-      {/* Table */}
-      {loading || listFailed ? (
-        <TableState loading={loading} error={listFailed ? customersQ.error : undefined} onRetry={() => void customersQ.refetch()} />
-      ) : customers.length === 0 ? (
-        <div className="py-20 text-center bg-card border border-border rounded-xl">
-          <Users size={32} className="text-border mx-auto mb-3" />
-          <p className="text-sm font-semibold text-muted">No customers found</p>
-          <p className="text-xs text-muted mt-1 mb-4">Add your first customer to start tracking purchases</p>
-          <Button color={COLOR} size="sm" onClick={openAdd}><Plus size={13} /> Add Customer</Button>
+      {/* Filters and list, in one panel like Products */}
+      <div className="min-w-0 overflow-hidden rounded-xl border border-border bg-card shadow-sm">
+        <div className="flex flex-wrap items-center gap-2 border-b border-border p-3 xl:flex-nowrap">
+          <div className="relative w-full lg:w-auto lg:min-w-[12rem] lg:flex-1">
+            <Search size={14} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-muted" aria-hidden />
+            <Input className="pl-9" value={search} onChange={(e) => onSearchChange(e.target.value)} placeholder="Search customer by name, phone, email or TIN…" aria-label="Search customers" />
+          </div>
+          <Select aria-label="Customer type" value={typeFilter} onChange={(e) => onTypeFilterChange(e.target.value)} className="min-w-0 flex-1 sm:w-44 sm:flex-none lg:shrink-0">
+            <option value="All">All types</option>
+            {TYPE_OPTS.filter((t) => wholesaleOn || t !== "wholesale").map((t) => <option key={t} value={t}>{TYPE_LABEL[t] ?? t}</option>)}
+          </Select>
+          <Select aria-label="Status" value={statusFilter} onChange={(e) => onStatusFilterChange(e.target.value as CustomerStatusFilter)} className="min-w-0 flex-1 sm:w-44 sm:flex-none lg:shrink-0">
+            {STATUS_FILTERS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+          </Select>
+          <PeriodFilter value={period} onChange={onPeriodChange} label="Added" />
         </div>
-      ) : (
-        <div className="space-y-3">
-          {bulk.count > 0 && (
-            <BulkActionBar count={bulk.count} label="customer" onDelete={confirmBulkDelete} onClear={bulk.clear} deleting={bulkDeleting} />
-          )}
-        <div className="space-y-3 md:hidden" aria-label="Customer cards">
-          <label className="flex min-h-11 items-center gap-3 text-sm"><input type="checkbox" checked={bulk.allSelected} ref={(el) => { if (el) el.indeterminate = bulk.someSelected; }} onChange={bulk.toggleAll} />Select this page</label>
-          {customers.map((c) => <article key={c.id} className="min-w-0 rounded-xl border border-border bg-card p-4"><div className="flex items-start justify-between gap-3"><div className="min-w-0"><button className="text-left text-sm font-semibold text-accent" onClick={() => setViewing(c)}>{c.name}</button><p className="break-all text-sm text-muted">{c.email || c.phone || "No contact details"}</p><p className="text-xs capitalize text-muted">{c.customer_type} · {c.is_active ? "Active" : "Inactive"}</p></div><label className="flex h-11 w-11 shrink-0 items-center justify-center"><input type="checkbox" aria-label={`Select ${c.name}`} checked={bulk.selected.has(c.id)} onChange={() => bulk.toggle(c.id)} /></label></div><dl className="my-3 grid grid-cols-2 gap-3 text-sm"><div><dt className="text-xs text-muted">Orders</dt><dd>{(ordersByCustomer[c.id] ?? []).length}</dd></div><div><dt className="text-xs text-muted">Total spent</dt><dd>{fmt(totalSpent(c.id))}</dd></div></dl><div className="flex flex-wrap gap-2"><Button variant="outline" onClick={() => setViewing(c)}>View</Button><Button variant="outline" onClick={() => openEdit(c)}>Edit</Button><Button variant="destructive" onClick={() => handleDelete(c.id)}>Delete</Button></div></article>)}
+
+        {(loading || listFailed) ? (
+          <div className="p-4"><TableState loading={loading} error={listFailed ? customersQ.error : undefined} onRetry={() => void customersQ.refetch()} /></div>
+        ) : customers.length === 0 ? (
+          <div className="px-4 py-16 text-center">
+            <Users size={32} className="mx-auto mb-3 text-border" aria-hidden />
+            <p className="text-sm font-semibold text-foreground">{search || typeFilter !== "All" || statusFilter !== "current" || period.key !== "all" ? "No customers match" : "No customers yet"}</p>
+            <p className="mt-1 mb-4 text-xs text-muted">{search || typeFilter !== "All" || statusFilter !== "current" || period.key !== "all" ? "Try another search or filter." : "Add your first customer to follow what they buy and owe."}</p>
+            <Button size="sm" onClick={openAdd}><Plus size={13} /> Add Customer</Button>
+          </div>
+        ) : (<>
+        <div className="md:hidden" aria-label="Customer cards">
+          <label className="flex min-h-11 items-center gap-3 border-b border-border px-4 text-sm"><input type="checkbox" checked={bulk.allSelected} ref={(el) => { if (el) el.indeterminate = bulk.someSelected; }} onChange={bulk.toggleAll} />Select this page</label>
+          <div className="grid gap-3 p-3 sm:grid-cols-2">
+            {customers.map((c) => <article key={c.id} className="min-w-0 rounded-xl border border-border bg-card p-4">
+              <div className="flex items-start gap-3">
+                <Avatar name={c.name} />
+                <div className="min-w-0 flex-1">
+                  <Link href={`/customers/${c.id}`} className="break-words text-sm font-semibold text-accent hover:underline">{c.name}</Link>
+                  <p className="break-all text-xs text-muted">{c.phone || c.email || "No contact details"}</p>
+                  {c.address && <p className="flex items-center gap-1 text-xs text-muted"><MapPin size={11} className="shrink-0" aria-hidden /><span className="truncate">{c.address}</span></p>}
+                  <div className="mt-1.5 flex flex-wrap gap-1"><TypeBadge type={c.customer_type} /><StatusBadge customer={c} /></div>
+                </div>
+                <label className="flex h-11 w-11 shrink-0 items-center justify-center"><input type="checkbox" aria-label={`Select ${c.name}`} checked={bulk.selected.has(c.id)} onChange={() => bulk.toggle(c.id)} /></label>
+              </div>
+              <dl className="mt-3 grid grid-cols-2 gap-3 text-sm">
+                <div><dt className="text-xs text-muted">Orders</dt><dd className="font-semibold tabular-nums">{orderCount(c)}</dd></div>
+                <div><dt className="text-xs text-muted">Total spent</dt><dd className="font-semibold tabular-nums">{spentOf(c) > 0 ? fmt(spentOf(c)) : "—"}</dd></div>
+                {owedOf(c) > 0 && <div className="col-span-2"><dt className="text-xs text-muted">Owes you</dt><dd className="font-semibold tabular-nums text-(--warning)">{fmt(owedOf(c))}</dd></div>}
+              </dl>
+              <div className="mt-3 flex justify-end">{rowActions(c)}</div>
+            </article>)}
+          </div>
         </div>
-        <div className="hidden md:block bg-card border border-border rounded-xl overflow-hidden"><Refreshing busy={isRefreshing(customersQ)} className="overflow-x-auto">
+        <Refreshing busy={isRefreshing(customersQ)} className="hidden md:block overflow-x-auto">
           <TableScroll><table className="w-full min-w-160">
             <thead>
-              <tr className="border-b border-border text-left">
+              <tr className="border-b border-border bg-surface/50 text-left">
                 <th className="px-4 py-3 w-10">
-                  <input type="checkbox" checked={bulk.allSelected} ref={(el) => { if (el) el.indeterminate = bulk.someSelected; }} onChange={bulk.toggleAll} className="w-4 h-4 rounded" />
+                  <input type="checkbox" aria-label="Select all customers on this page" checked={bulk.allSelected} ref={(el) => { if (el) el.indeterminate = bulk.someSelected; }} onChange={bulk.toggleAll} className="w-4 h-4 rounded" />
                 </th>
-                <th className="px-4 py-3 text-[11px] font-semibold text-muted uppercase tracking-wide">Customer</th>
-                <th className="px-4 py-3 text-[11px] font-semibold text-muted uppercase tracking-wide">Contact</th>
-                <th className="px-4 py-3 text-[11px] font-semibold text-muted uppercase tracking-wide">Type</th>
-                <th className="px-4 py-3 text-[11px] font-semibold text-muted uppercase tracking-wide">Orders</th>
-                <th className="px-4 py-3 text-[11px] font-semibold text-muted uppercase tracking-wide">Last Order</th>
-                <th className="px-4 py-3 text-[11px] font-semibold text-muted uppercase tracking-wide text-right">Total Spent</th>
-                <th className="px-4 py-3 text-[11px] font-semibold text-muted uppercase tracking-wide">Status</th>
-                <th className="px-4 py-3" />
+                {["Customer", "Location", "Type"].map((h) => <th key={h} className="px-3 py-4 text-xs font-semibold text-muted">{h}</th>)}
+                {["Orders", "Total spent", "Owes you"].map((h) => <th key={h} className="px-3 py-4 text-right text-xs font-semibold text-muted">{h}</th>)}
+                <th className="px-3 py-4 text-xs font-semibold text-muted">Last order</th>
+                <th className="px-3 py-4 text-xs font-semibold text-muted">Status</th>
+                <th className="px-3 py-4"><span className="sr-only">Actions</span></th>
               </tr>
             </thead>
             <tbody className="divide-y divide-border">
               {customers.map((c) => {
-                const spent = totalSpent(c.id);
-                const orderCount = (ordersByCustomer[c.id] ?? []).length;
-                const last = lastOrder(c.id);
+                const spent = spentOf(c), owed = owedOf(c), last = lastOf(c);
                 return (
-                  <tr key={c.id} className="hover:bg-surface/50 transition-colors group cursor-pointer"
-                    onClick={() => setViewing(c)}>
+                  <tr key={c.id} className="cursor-pointer transition-colors hover:bg-surface/50" onClick={() => router.push(`/customers/${c.id}`)}>
                     <td className="px-4 py-3" onClick={(e) => e.stopPropagation()}>
-                      <input type="checkbox" checked={bulk.selected.has(c.id)} onChange={() => bulk.toggle(c.id)} className="w-4 h-4 rounded" />
+                      <input type="checkbox" aria-label={`Select ${c.name}`} checked={bulk.selected.has(c.id)} onChange={() => bulk.toggle(c.id)} className="w-4 h-4 rounded" />
                     </td>
-                    <td className="px-4 py-3">
+                    <td className="px-3 py-3">
                       <div className="flex items-center gap-3">
-                        <div className="w-8 h-8 rounded-full flex items-center justify-center text-[11px] font-bold text-white flex-shrink-0"
-                          style={{ backgroundColor: COLOR }}>
-                          {initials(c.name)}
+                        <Avatar name={c.name} />
+                        <div className="min-w-0">
+                          <Link href={`/customers/${c.id}`} onClick={(e) => e.stopPropagation()} className="block whitespace-nowrap text-sm font-semibold text-foreground hover:text-accent hover:underline focus-visible:outline-2 focus-visible:outline-accent">{c.name}</Link>
+                          <span className="block max-w-[12rem] truncate text-xs text-muted">{[c.phone || c.email, c.tin && `TIN ${c.tin}`].filter(Boolean).join(" · ") || "No contact details"}</span>
                         </div>
-                        <Link href={`/customers/${c.id}`} className="text-sm font-semibold text-foreground hover:text-accent hover:underline focus-visible:outline-2 focus-visible:outline-accent">{c.name}</Link>
                       </div>
                     </td>
-                    <td className="px-4 py-3">
-                      <div className="space-y-0.5">
-                        {c.phone && <div className="flex items-center gap-1.5 text-[12px] text-muted"><Phone size={11} /> {c.phone}</div>}
-                        {c.email && <div className="flex items-center gap-1.5 text-[12px] text-muted"><Mail size={11} /> {c.email}</div>}
-                        {c.tin && <div className="text-[12px] text-muted">TIN: <span className="font-medium text-foreground">{c.tin}</span></div>}
-                        {!c.phone && !c.email && <span className="text-[12px] text-muted">—</span>}
-                      </div>
-                    </td>
-                    <td className="px-4 py-3">
-                      <span className={`text-[11px] font-semibold px-2.5 py-1 rounded-full capitalize ${typeBadge(c.customer_type)}`}>
-                        {c.customer_type}
-                      </span>
-                    </td>
-                    <td className="px-4 py-3 text-sm text-muted tabular-nums">{orderCount}</td>
-                    <td className="px-4 py-3 text-sm text-muted whitespace-nowrap">{last ? fmtDateTime(last) : "—"}</td>
-                    <td className="px-4 py-3 text-right text-sm font-bold text-foreground tabular-nums font-mono">
-                      {spent > 0 ? fmt(spent) : "—"}
-                    </td>
-                    <td className="px-4 py-3">
-                      <span className={`inline-flex items-center gap-1 text-[11px] font-semibold px-2 py-0.5 rounded-full ${c.is_active ? "bg-emerald-100 text-emerald-700" : "bg-red-100 text-red-600"}`}>
-                        {c.is_active ? <CheckCircle2 size={10} /> : <UserX size={10} />}
-                        {c.is_active ? "Active" : "Inactive"}
-                      </span>
-                    </td>
-                    <td className="px-4 py-3">
-                      <div className="flex items-center gap-1.5"
-                        onClick={(e) => e.stopPropagation()}>
-                        <button onClick={() => openEdit(c)} aria-label="Edit customer"
-                          className="flex items-center gap-1.5 px-2.5 h-7 rounded-lg bg-surface text-muted hover:text-accent hover:bg-accent/10 transition-colors text-[12px] font-semibold disabled:opacity-50">
-                          <Edit2 size={13} /> Edit
-                        </button>
-                        <button onClick={() => handleDelete(c.id)} aria-label="Delete customer"
-                          className="flex items-center gap-1.5 px-2.5 h-7 rounded-lg bg-surface text-muted hover:text-red-500 hover:bg-red-500/10 transition-colors text-[12px] font-semibold disabled:opacity-50">
-                          <Trash2 size={13} /> Delete
-                        </button>
-                      </div>
-                    </td>
+                    <td className="max-w-[8rem] px-3 py-3 text-sm">{c.address ? <span className="flex items-center gap-1.5 text-muted" title={c.address}><MapPin size={12} className="shrink-0" aria-hidden /><span className="truncate">{c.address}</span></span> : <span className="text-muted">—</span>}</td>
+                    <td className="px-3 py-3"><TypeBadge type={c.customer_type} /></td>
+                    <td className="px-3 py-3 text-right text-sm tabular-nums">{orderCount(c)}</td>
+                    <td className="whitespace-nowrap px-3 py-3 text-right text-sm font-semibold tabular-nums">{spent > 0 ? fmt(spent) : "—"}</td>
+                    <td className={`whitespace-nowrap px-3 py-3 text-right text-sm tabular-nums ${owed > 0 ? "font-semibold text-(--warning)" : "text-muted"}`}>{owed > 0 ? fmt(owed) : "—"}</td>
+                    <td className="px-3 py-3 text-sm text-muted whitespace-nowrap">{last ? fmtDate(last) : "—"}</td>
+                    <td className="px-3 py-3"><StatusBadge customer={c} /></td>
+                    <td className="px-3 py-3 text-right" onClick={(e) => e.stopPropagation()}>{rowActions(c)}</td>
                   </tr>
                 );
               })}
             </tbody>
-          </table></TableScroll></Refreshing>
-          <Pagination page={page} pageSize={pageSize} total={total} onPageChange={setPage} onPageSizeChange={(n) => { setPageSize(n); setPage(1); }} itemLabel="customers" color={COLOR} />
-        </div>
-        </div>
-      )}
+          </table></TableScroll>
+        </Refreshing>
+        <Pagination page={page} pageSize={pageSize} total={total} onPageChange={setPage} onPageSizeChange={(n) => { setPageSize(n); setPage(1); }} itemLabel="customers" />
+        </>)}
+      </div>
 
       {/* View Drawer */}
-      <Drawer open={!!viewing} onClose={() => setViewing(null)}
-        title={viewing?.name ?? ""} description={viewing?.customer_type} size="md">
+      <Drawer open={!!viewing} onClose={() => setViewing(null)} side="center"
+        title={viewing?.name ?? ""} description={viewing?.customer_type} size="lg">
         {viewing && (
           <div className="p-5 space-y-5">
             {/* info */}
@@ -608,10 +613,10 @@ export default function CustomersPage() {
         office={{ types: TYPE_OPTS.filter((t) => wholesaleOn || t !== "wholesale"), creditCurrency: hasPermission("credit:approve") ? currency : undefined, onOpenExisting: (c) => { closeDrawer(); setViewing(c); } }} />}
 
       {/* Add / Edit Drawer */}
-      <Drawer open={(showAdd && !insuranceOn) || !!editing} onClose={closeDrawer}
+      <Drawer open={(showAdd && !insuranceOn) || !!editing} onClose={closeDrawer} side="center"
         title={editing ? "Edit Customer" : "New Customer"}
         description={editing ? editing.name : "Add a customer to track their orders and spending"}
-        size="md">
+        size="document">
         <form onSubmit={handleSubmit} className="space-y-5 p-4 sm:p-5">
           <FormErrorSummary errors={formError} error={formFailure} />
           <FieldErrors errors={fieldErrorsOf(formFailure)}>

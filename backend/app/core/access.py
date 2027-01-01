@@ -80,7 +80,7 @@ EXACT: list[tuple[str, re.Pattern[str], tuple[str, ...]]] = [
     ("POST", re.compile(r"^/hospitality/starter$"), ("hospitality:approve",)),
     *(("GET", re.compile(rf"^/hospitality/{p}$"), ("hospitality:approve",)) for p in ("dashboard", "reports")),
     # Insurance: insurers, their plans and rules, claim decisions and insurers' payments are recorded by whoever holds insurance:approve.
-    ("POST", re.compile(r"^/insurance/(providers|plans|rules)$"), ("insurance:approve",)),
+    ("POST", re.compile(r"^/insurance/(providers(/common)?|plans|rules)$"), ("insurance:approve",)),
     ("PATCH", re.compile(r"^/insurance/(providers|plans|rules)/[^/]+$"), ("insurance:approve",)),
     ("POST", re.compile(r"^/insurance/claims/[^/]+/decision$"), ("insurance:approve",)),
     ("POST", re.compile(r"^/insurance/remittances(/[^/]+/reverse)?$"), ("insurance:approve",)),

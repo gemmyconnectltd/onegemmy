@@ -154,6 +154,66 @@ async def save_provider(db: AsyncSession, tenant_id: uuid.UUID, user, data, prov
     return provider_read(p, (await _provider_stats(db, tenant_id)).get(p.id))
 
 
+# Rwanda's common health insurers, to add in one go. The share is a starting point: each business checks it against its agreement
+# with the insurer and edits it, like any insurer it adds itself. (code, name, share the insurer pays %, kind, what it is)
+COMMON_RW = (
+    ("RSSB", "RSSB Medical Scheme (RAMA)", 85, "public", "Public servants and employees of member companies; the patient pays 15%."),
+    ("CBHI", "Mutuelle de Santé (CBHI)", 90, "community", "Community-based health insurance run by RSSB; the patient pays 10%."),
+    ("MMI", "MMI (Military Medical Insurance)", 85, "public", "Military, police and their families; the patient pays 15%."),
+    ("MIS-UR", "MIS-UR (University of Rwanda)", 80, "employer", "University of Rwanda staff and students' medical scheme."),
+    ("RADIANT", "Radiant Insurance", 80, "private", "Private insurer: the share depends on the member's scheme."),
+    ("SANLAM", "Sanlam Allianz", 80, "private", "Private insurer (formerly Sanlam and Allianz Rwanda): the share depends on the scheme."),
+    ("BRITAM", "Britam Insurance", 80, "private", "Private insurer: the share depends on the member's scheme."),
+    ("PRIME", "Prime Insurance", 80, "private", "Private insurer: the share depends on the member's scheme."),
+    ("OLDMUTUAL", "Old Mutual Insurance (formerly UAP)", 80, "private", "Private insurer: the share depends on the member's scheme."),
+    ("SONARWA", "SONARWA General Insurance", 80, "private", "Private insurer: the share depends on the member's scheme."),
+    ("BKGI", "BK General Insurance", 80, "private", "Private insurer: the share depends on the member's scheme."),
+    ("EDENCARE", "Eden Care Medical", 80, "private", "Private health insurer: the share depends on the member's plan."),
+    ("MAYFAIR", "Mayfair Insurance", 80, "private", "Private insurer: the share depends on the member's scheme."),
+)
+
+
+async def _have(db: AsyncSession, tenant_id: uuid.UUID) -> tuple[set[str], set[str]]:
+    rows = (await db.execute(select(InsuranceProvider.code, InsuranceProvider.name).where(InsuranceProvider.tenant_id == tenant_id))).all()
+    return {(c or "").strip().upper() for c, _ in rows if c}, {n.strip().lower() for _, n in rows}
+
+
+def _already(code: str, name: str, codes: set[str], names: set[str]) -> bool:
+    """Added already: same code, same name, or an insurer named by the code alone (an "RSSB" added by hand is RSSB)."""
+    return code in codes or name.lower() in names or code.lower() in names
+
+
+async def common_providers(db: AsyncSession, tenant_id: uuid.UUID) -> list[dict]:
+    """The common insurers, each marked if the business already has it (same code or name)."""
+    codes, names = await _have(db, tenant_id)
+    return [{"code": c, "name": n, "coverage_percent": pct, "kind": kind, "description": text, "added": _already(c, n, codes, names)}
+            for c, n, pct, kind, text in COMMON_RW]
+
+
+async def add_common_providers(db: AsyncSession, tenant_id: uuid.UUID, user, picked: list[str]) -> dict:
+    """Add the chosen common insurers in one save; one the business already has is left as it is."""
+    known = {c: (n, pct, text) for c, n, pct, _, text in COMMON_RW}
+    unknown = [c for c in picked if c not in known]
+    if unknown:
+        raise ValidationError(f"Unknown insurer: {', '.join(unknown)}.", field_errors={"codes": ["Choose insurers from the list."]})
+    codes, names = await _have(db, tenant_id)
+    added = []
+    for code in dict.fromkeys(picked):
+        name, pct, text = known[code]
+        if _already(code, name, codes, names):
+            continue
+        p = InsuranceProvider(tenant_id=tenant_id, name=name, code=code, coverage_percent=pct, payment_terms_days=30,
+                              notes=f"{text} Check the share and payment days against your agreement.")
+        db.add(p)
+        added.append(p)
+    await db.flush()
+    for p in added:
+        await _audit(db, tenant_id, user.id, user.full_name, "insurance.provider_create", "insurance_provider", p.id, f"Insurer {p.name} added (common in Rwanda)",
+                     {"after": {"name": p.name, "code": p.code, "coverage_percent": str(p.coverage_percent)}})
+    await db.commit()
+    return {"added": [p.name for p in added], "skipped": len(dict.fromkeys(picked)) - len(added)}
+
+
 # ── Cards ───────────────────────────────────────────────────────────────────
 
 def card_read(c: InsuranceCard, customer_name: str | None = None, today: date | None = None) -> dict:

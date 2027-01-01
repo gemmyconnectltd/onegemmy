@@ -48,6 +48,10 @@ class ProviderIn(BaseModel):
     is_active: bool = True
 
 
+class CommonProvidersIn(BaseModel):
+    codes: list[Annotated[str, Field(min_length=2, max_length=30)]] = Field(..., min_length=1, max_length=30)
+
+
 class ProviderPatch(_Patch):
     REQUIRED = ("name", "coverage_percent", "payment_terms_days", "is_active")
 

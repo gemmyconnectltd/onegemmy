@@ -169,7 +169,27 @@ async def _resolve_modules(db: AsyncSession, tenant_id: uuid.UUID) -> dict[str, 
             states[f.key] = AVAILABLE
         else:
             states[f.key] = ENABLED
+    for key in INDUSTRY_GATED:
+        if states.get(key) == ENABLED and activation.get(key) is not True and overrides.get(key) is not True \
+                and not await _fits_industry(db, tenant, key):
+            states[key] = AVAILABLE  # off until the business (or Pesaa) switches it on
     return states
+
+
+# Modules that only make sense for some industries: on only where Modules by industry includes them, where the
+# business or Pesaa switched them on, or where the business already has records in them.
+INDUSTRY_GATED = ("insurance",)
+
+
+async def _fits_industry(db: AsyncSession, tenant: Tenant, key: str) -> bool:
+    from sqlalchemy import text
+    from app.modules.tenants.industry_rules import USAGE_TABLES, load_rules
+    if key in (await load_rules(db)).modules_for(tenant.industry, tenant.business_kind):
+        return True
+    for table in USAGE_TABLES.get(key, ()):
+        if (await db.execute(text(f"SELECT 1 FROM {table} WHERE tenant_id = :t LIMIT 1"), {"t": tenant.id})).first():
+            return True
+    return False
 
 
 async def get_effective_features(db: AsyncSession, tenant_id: uuid.UUID) -> dict[str, bool]:
@@ -250,6 +270,8 @@ async def set_module_activation(db: AsyncSession, tenant_id: uuid.UUID, key: str
     current = dict(getattr(tenant, "module_activation", None) or {})
     if enabled:
         current.pop(key, None)
+        if key in INDUSTRY_GATED:
+            current[key] = True  # a choice of its own, kept even where its industry leaves it off
     else:
         current[key] = False
     tenant.module_activation = current

@@ -9,6 +9,9 @@ import type { PaginatedResponse, SingleResponse } from "./types";
 export type ClaimStatus = "Pending" | "Submitted" | "Approved" | "PartlyPaid" | "Paid" | "Rejected" | "Cancelled";
 export type Relationship = "self" | "spouse" | "child" | "parent" | "other";
 
+/** One of Rwanda's common health insurers, offered to add in one go; `added` when the business already has it. */
+export interface CommonInsurer { code: string; name: string; coverage_percent: number; kind: string; description: string; added: boolean }
+
 export interface Insurer {
   id: string; name: string; code: string | null; coverage_percent: number; payment_terms_days: number; maximum_amount: number | null; contact_name: string | null;
   phone: string | null; email: string | null; notes: string | null; is_active: boolean;
@@ -92,6 +95,8 @@ export const insuranceApi = {
   summary: () => request<SingleResponse<InsuranceSummary>>(`${base}/summary`),
   insurers: (activeOnly = false) => request<SingleResponse<Insurer[]>>(`${base}/providers${qs({ active: activeOnly ? "true" : undefined })}`),
   addInsurer: (body: InsurerInput) => send<Insurer>(`${base}/providers`, "POST", body),
+  commonInsurers: () => request<SingleResponse<CommonInsurer[]>>(`${base}/providers/common`),
+  addCommonInsurers: (codes: string[]) => send<{ added: string[]; skipped: number }>(`${base}/providers/common`, "POST", { codes }),
   updateInsurer: (id: string, body: Partial<InsurerInput>) => send<Insurer>(`${base}/providers/${id}`, "PATCH", body),
   cards: (f: { customer_id?: string; provider_id?: string; q?: string } = {}) => request<SingleResponse<InsuranceCard[]>>(`${base}/cards${qs(f)}`),
   addCard: (body: CardInput) => send<InsuranceCard>(`${base}/cards`, "POST", body),
@@ -122,6 +127,8 @@ const KEY = ["insurance"] as const;
 export const useInsuranceSummary = () => useQuery({ queryKey: [...KEY, "summary"], queryFn: () => insuranceApi.summary().then((r) => r.data) });
 export const useInsurers = (activeOnly = false) =>
   useQuery({ queryKey: [...KEY, "insurers", activeOnly], queryFn: () => insuranceApi.insurers(activeOnly).then((r) => r.data), staleTime: 30_000 });
+export const useCommonInsurers = (enabled = true) =>
+  useQuery({ queryKey: [...KEY, "insurers", "common"], queryFn: () => insuranceApi.commonInsurers().then((r) => r.data), enabled, staleTime: 30_000 });
 export const useInsuranceCards = (f: { customer_id?: string; provider_id?: string; q?: string } = {}, enabled = true) =>
   useQuery({ queryKey: [...KEY, "cards", f], queryFn: () => insuranceApi.cards(f).then((r) => r.data), enabled, placeholderData: keepPreviousData });
 export const useClaims = (f: ClaimFilters, page: number, pageSize = 25) =>

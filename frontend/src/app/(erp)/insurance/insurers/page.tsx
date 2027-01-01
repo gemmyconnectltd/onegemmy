@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { Pencil, Plus } from "lucide-react";
+import { Check, ListPlus, Pencil, Plus } from "lucide-react";
 import { Badge, InsuranceHeader, money, percent } from "@/components/insurance/shared";
 import { Button } from "@/components/ui/Button";
 import { Drawer } from "@/components/ui/Drawer";
@@ -12,7 +12,7 @@ import { TableState } from "@/components/ui/TableState";
 import { Toggle } from "@/components/ui/Toggle";
 import { useAuth } from "@/lib/auth";
 import { useAppConfig } from "@/lib/appConfig";
-import { insuranceApi, useInsuranceRefresh, useInsurers, type Insurer, type InsurerInput } from "@/lib/api/insurance";
+import { insuranceApi, useCommonInsurers, useInsuranceRefresh, useInsurers, type CommonInsurer, type Insurer, type InsurerInput } from "@/lib/api/insurance";
 import { useSubmit } from "@/lib/useSubmit";
 
 /** The insurers the business bills: how much each pays by default and how long it takes to pay. */
@@ -21,15 +21,17 @@ export default function InsurersPage() {
   const { hasPermission } = useAuth();
   const canManage = hasPermission("insurance:approve");
   const [editing, setEditing] = useState<Insurer | "new" | null>(null);
+  const [common, setCommon] = useState(false);
   const rows = insurers.data ?? [];
   return (
     <>
       <InsuranceHeader title="Insurers" description="Who you bill for patients' medicines, the share each pays and how soon it pays.">
+        {canManage && <Button variant="secondary" onClick={() => setCommon(true)}><ListPlus aria-hidden />Add Rwanda&apos;s insurers</Button>}
         {canManage && <Button onClick={() => setEditing("new")}><Plus aria-hidden />Add insurer</Button>}
       </InsuranceHeader>
       <TableState loading={insurers.isLoading} error={insurers.error} onRetry={() => void insurers.refetch()} empty={!insurers.isLoading && rows.length === 0}
         title="No insurers yet" hint="Add the insurers your patients use (for example RSSB, MMI or a private insurer). Then add patients' cards."
-        action={canManage ? <Button size="sm" onClick={() => setEditing("new")}><Plus aria-hidden />Add insurer</Button> : undefined} />
+        action={canManage ? <Button size="sm" onClick={() => setCommon(true)}><ListPlus aria-hidden />Add Rwanda&apos;s insurers</Button> : undefined} />
       {rows.length > 0 && (
         <TableWrap>
           <table>
@@ -56,6 +58,7 @@ export default function InsurersPage() {
           </table>
         </TableWrap>
       )}
+      {common && <CommonInsurers onClose={() => setCommon(false)} />}
       {editing && <InsurerForm insurer={editing === "new" ? null : editing} onClose={() => setEditing(null)} />}
     </>
   );
@@ -75,6 +78,8 @@ function InsurerForm({ insurer, onClose }: { insurer: Insurer | null; onClose: (
     success: insurer ? "Insurer updated." : "Insurer added.",
     onSuccess: () => { void refresh(); onClose(); },
   });
+  const presets = useCommonInsurers(!insurer);
+  const pick = (c: CommonInsurer) => set({ name: c.name, code: c.code, coverage: String(c.coverage_percent), notes: `${c.description} Check the share and payment days against your agreement.` });
   const coverage = Number(values.coverage);
   const terms = Number(values.terms);
   const problems = {
@@ -100,6 +105,16 @@ function InsurerForm({ insurer, onClose }: { insurer: Insurer | null; onClose: (
       description="The share is what the insurer pays by default. Its plans, coverage rules or a patient's card can say otherwise.">
       <form onSubmit={submit} noValidate className="space-y-4 p-4 sm:p-5">
         <FormErrorSummary errors={list} error={save.error} />
+        {!insurer && (presets.data ?? []).some((c) => !c.added) && (
+          <div>
+            <p className="mb-1.5 text-xs font-medium text-muted">Common in Rwanda: pick one to fill in the form</p>
+            <div className="flex flex-wrap gap-1.5">
+              {(presets.data ?? []).filter((c) => !c.added).map((c) => (
+                <Button key={c.code} type="button" size="sm" variant={values.code === c.code ? "primary" : "secondary"} onClick={() => pick(c)}>{c.code}</Button>
+              ))}
+            </div>
+          </div>
+        )}
         <FieldErrors errors={save.fieldErrors}>
           <fieldset disabled={save.busy} className="grid gap-3 sm:grid-cols-2">
             <Field label="Name" required name="name" error={shown("name")}><Input maxLength={150} value={values.name} onChange={(e) => set({ name: e.target.value })} placeholder="RSSB" /></Field>
@@ -120,6 +135,49 @@ function InsurerForm({ insurer, onClose }: { insurer: Insurer | null; onClose: (
           </fieldset>
         </FieldErrors>
         <FormActions onCancel={onClose} busy={save.busy} submitLabel={insurer ? "Save changes" : "Add insurer"} />
+      </form>
+    </Drawer>
+  );
+}
+
+const KINDS: Record<string, string> = { public: "Public", community: "Community", employer: "Employer scheme", private: "Private" };
+
+/** Rwanda's common health insurers, all ticked to start: the business unticks the ones it doesn't work with and adds the rest in one save. */
+function CommonInsurers({ onClose }: { onClose: () => void }) {
+  const list = useCommonInsurers();
+  const refresh = useInsuranceRefresh();
+  const rows = list.data ?? [];
+  const [off, setOff] = useState<Set<string>>(new Set());
+  const chosen = rows.filter((c) => !c.added && !off.has(c.code)).map((c) => c.code);
+  const save = useSubmit((codes: string[]) => insuranceApi.addCommonInsurers(codes), {
+    success: (res) => `${res.data.added.length} insurer${res.data.added.length === 1 ? "" : "s"} added.`,
+    onSuccess: () => { void refresh(); onClose(); },
+  });
+  const toggle = (code: string) => setOff((s) => { const n = new Set(s); if (n.has(code)) n.delete(code); else n.add(code); return n; });
+  return (
+    <Drawer open side="center" size="xl" onClose={() => !save.busy && onClose()} title="Add Rwanda's insurers"
+      description="All are ticked: untick the ones you don't work with. The share each pays is a starting point; check it against your agreement and edit it later.">
+      <form onSubmit={(e) => { e.preventDefault(); if (chosen.length) void save.submit(chosen); }} noValidate className="space-y-4 p-4 sm:p-5">
+        <FormErrorSummary errors={[]} error={save.error} />
+        <TableState loading={list.isLoading} error={list.error} onRetry={() => void list.refetch()} empty={false} />
+        <fieldset disabled={save.busy} className="grid gap-2 sm:grid-cols-2">
+          <legend className="sr-only">Insurers to add</legend>
+          {rows.map((c) => {
+            const on = !c.added && !off.has(c.code);
+            return (
+              <label key={c.code} className={`flex items-start gap-3 rounded-lg border px-3 py-2.5 ${c.added ? "border-border bg-muted/30 opacity-70" : on ? "border-(--primary) bg-(--primary)/5" : "border-border"}`}>
+                {c.added ? <Check size={16} className="mt-0.5 shrink-0 text-(--primary)" aria-hidden />
+                  : <input type="checkbox" className="mt-0.5 h-4 w-4 shrink-0 accent-[var(--primary)]" checked={on} onChange={() => toggle(c.code)} aria-label={`Add ${c.name}`} />}
+                <span className="min-w-0">
+                  <span className="block text-sm font-medium">{c.name}</span>
+                  <span className="block text-xs text-muted">{c.added ? "Already added" : `${KINDS[c.kind] ?? c.kind} · pays ${percent(c.coverage_percent)}`}</span>
+                </span>
+              </label>
+            );
+          })}
+        </fieldset>
+        <FormActions onCancel={onClose} busy={save.busy} disabled={!chosen.length}
+          submitLabel={chosen.length ? `Add ${chosen.length} insurer${chosen.length === 1 ? "" : "s"}` : "All added"} />
       </form>
     </Drawer>
   );

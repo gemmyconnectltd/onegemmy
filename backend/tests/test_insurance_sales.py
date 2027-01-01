@@ -70,7 +70,7 @@ def test_caps_limit_the_line_and_the_sale_and_the_parts_always_add_up():
 def test_only_approvers_set_up_answer_and_record_the_insurers_money():
     held = ["insurance:update", "insurance:create"]
     assert access.decide("insurance", "POST", "/insurance/claims/submit", held)[0]
-    for path in ("claims/1/decision", "remittances", "remittances/1/reverse", "providers", "plans", "rules"):
+    for path in ("claims/1/decision", "remittances", "remittances/1/reverse", "providers", "providers/common", "plans", "rules"):
         assert not access.decide("insurance", "POST", f"/insurance/{path}", held)[0], path
         assert access.decide("insurance", "POST", f"/insurance/{path}", ["insurance:approve"])[0], path
     for path in ("plans/1", "rules/1"):
@@ -681,3 +681,20 @@ async def test_the_general_report_lists_each_medicine_with_its_batch_and_the_ins
         assert (first[0], first[1].date().isoformat(), first[3], first[11], first[13], first[14], first[15], first[17], first[18]) == (
             sold["order_number"], claim["claim_date"], w.product.name, "C-1", "=NDAYISABA", "Jean Marie", 20, w.provider["code"], claim["copay_amount"])
         assert await report(c, status="Paid") == [head] and await report(c, q="nobody") == [head]
+
+
+@pytest.mark.db
+async def test_rwandas_common_insurers_are_added_in_one_go(world):
+    w = world
+    async with w.client(w.owner) as c:
+        await c.post(f"{INS}/providers", json={"name": "RSSB", "coverage_percent": 85})  # already added by hand, without a code
+        listed = (await c.get(f"{INS}/providers/common")).json()["data"]
+        assert {x["code"] for x in listed} >= {"RSSB", "CBHI", "MMI", "RADIANT", "SANLAM", "BRITAM"}
+        assert [x["added"] for x in listed if x["code"] == "RSSB"] == [True]
+        res = await c.post(f"{INS}/providers/common", json={"codes": ["RSSB", "CBHI", "MMI"]})
+        assert res.status_code == 201 and res.json()["data"] == {"added": ["Mutuelle de Santé (CBHI)", "MMI (Military Medical Insurance)"], "skipped": 1}
+        again = await c.post(f"{INS}/providers/common", json={"codes": ["CBHI"]})
+        assert again.status_code == 200 and again.json()["data"]["added"] == []
+        assert (await c.post(f"{INS}/providers/common", json={"codes": ["NOPE"]})).status_code == 422
+        mine = {p["code"]: p["coverage_percent"] for p in (await c.get(f"{INS}/providers")).json()["data"]}
+        assert mine["CBHI"] == 90 and mine["MMI"] == 85 and mine[None] == 85 and "RSSB" not in mine

@@ -218,3 +218,25 @@ async def test_features_switched_off_by_industry(db):
 
     with pytest.raises(ValidationError):
         await save_rules(db, {"Retail": [PART + "inventory.teleport"]}, {}, actor_id=None, actor_name="test")
+
+
+@pytest.mark.db
+async def test_insurance_shows_only_for_industries_that_use_it(db):
+    import uuid
+    from app.modules.tenants.models import Tenant
+    from app.modules.tenants.service.feature import resolve_modules, set_module_activation
+
+    async def state(**kw):
+        t = Tenant(name="Gate", slug=uuid.uuid4().hex, **kw)
+        db.add(t)
+        await db.flush()
+        return t, (await resolve_modules(db, t.id)).get("insurance")
+
+    assert (await state(industry="Pharmacy"))[1] == "enabled"
+    assert (await state(industry="Healthcare"))[1] == "enabled"
+    assert (await state(industry="Retail"))[1] == "available"
+    shop, s = await state(industry=None)
+    assert s == "available"
+    assert (await state(industry="Retail", features={"insurance": True}))[1] == "enabled"  # Pesaa switched it on
+    await set_module_activation(db, shop.id, "insurance", True)  # the business switches it on itself
+    assert (await resolve_modules(db, shop.id))["insurance"] == "enabled"

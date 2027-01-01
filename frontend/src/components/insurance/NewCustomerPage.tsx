@@ -106,11 +106,11 @@ export function NewCustomerPage({ initialName = "", customers, sale, office, onC
   const primary = save.busy ? "Saving…" : usesExisting ? `Use ${duplicate?.name}` : step === "card" ? "Save customer and card" : insurer ? `Next: record ${insurer.name} card` : office ? "Add customer" : "Save & select";
 
   return (
-    <Drawer open side="center" size="page" onClose={() => { if (!save.busy) onClose(); }} dirty={!!(who.name.trim() !== initialName || who.phone || insurer)}
+    <Drawer open side="center" size={sale ? "wide" : "document"} onClose={() => { if (!save.busy) onClose(); }} dirty={!!(who.name.trim() !== initialName || who.phone || insurer)}
       title={step === "details" ? "New customer" : `${insurer?.name} card`}
       description={step === "details" ? office ? "The name and TIN are needed. The rest can wait." : "Only the name is needed. The rest can wait." : `For ${who.name.trim()}. Copy it from the card.`}>
-      <div className="grid min-h-full gap-4 bg-background p-3 sm:p-4 lg:grid-cols-[minmax(0,1fr)_20rem]">
-        <form id={formId} onSubmit={submit} noValidate className="flex min-w-0 flex-col rounded-2xl border border-border bg-card">
+      <div className={sale ? "grid gap-4 bg-background p-3 sm:rounded-b-2xl sm:p-4 lg:grid-cols-[minmax(0,1fr)_15rem]" : ""}>
+        <form id={formId} onSubmit={submit} noValidate className={sale ? "flex min-w-0 flex-col rounded-2xl border border-border bg-card" : "flex min-w-0 flex-col"}>
           <div className="flex-1 space-y-5 p-4 sm:p-6">
             <FormErrorSummary errors={Object.values(shown)} error={save.error} />
             <FieldErrors errors={save.fieldErrors}>
@@ -140,7 +140,7 @@ export function NewCustomerPage({ initialName = "", customers, sale, office, onC
                         <div><h3 className="pesaa-card-title">Does the customer have insurance?</h3><p className="mt-0.5 text-sm text-muted">Pick the insurer, then record the card on the next step.</p></div>
                         {insurers.isError ? <p role="alert" className="text-sm text-red-600">{apiErrorMessage(insurers.error, "The insurers could not be loaded.")} <button type="button" className="font-semibold underline" onClick={() => void insurers.refetch()}>Try again</button></p>
                           : insurers.isLoading ? <p role="status" className="text-sm text-muted">Loading insurers…</p>
-                          : <div role="group" aria-label="Insurer" className="grid grid-cols-3 gap-2 sm:grid-cols-4 xl:grid-cols-7">
+                          : <div role="group" aria-label="Insurer" className="grid grid-cols-3 gap-2 sm:grid-cols-4">
                               {(insurers.data ?? []).map((p) => <InsurerTile key={p.id} id={p.id} name={p.name} selected={insurer?.id === p.id} onSelect={() => pickInsurer(p)} />)}
                               <InsurerTile id={null} name="None" selected={!insurer} onSelect={() => pickInsurer(null)} />
                             </div>}
@@ -157,19 +157,19 @@ export function NewCustomerPage({ initialName = "", customers, sale, office, onC
           </div>
         </form>
 
-        <aside aria-label={sale ? "Current sale" : "Summary"} className="flex min-w-0 flex-col gap-4 rounded-2xl border border-border bg-card p-4">
-          {sale ? <>
+        {sale && <aside aria-label="Current sale" className="flex min-w-0 flex-col gap-4 rounded-2xl border border-border bg-card p-4">
+          <>
           <div><h3 className="pesaa-card-title">Current sale</h3><p className="mt-0.5 text-xs text-muted">Your sale stays open here</p></div>
           {sale.lines.length === 0 ? <p className="text-sm text-muted">No products yet.</p> : <ul className="divide-y divide-border">
             {sale.lines.map((l) => <li key={l.id} className="flex items-start justify-between gap-3 py-2"><span className="min-w-0"><span className="block break-words text-sm font-medium text-foreground">{l.name}</span><span className="block text-xs text-muted">{l.note}</span></span><span className="shrink-0 text-sm font-semibold tabular-nums">{sale.money(l.total)}</span></li>)}
           </ul>}
           <div className="flex items-baseline justify-between gap-3 border-t border-border pt-3"><span className="text-sm font-semibold">Total</span><span className="text-lg font-extrabold tracking-tight tabular-nums sm:text-xl">{sale.money(sale.total)}</span></div>
-          </> : <h3 className="pesaa-card-title">Summary</h3>}
+          </>
           <dl className="space-y-2">
             {([["Customer", who.name.trim() ? `${who.name.trim()} (new)` : "Not named yet"], ["Insurance", insurer ? [insurer.name, card.member.trim()].filter(Boolean).join(" · ") : "None: pays all"]] as const).map(([k, v]) => <div key={k} className="rounded-xl border border-border bg-surface px-3 py-2"><dt className="text-xs text-muted">{k}</dt><dd className="break-words text-sm font-semibold text-foreground">{v}</dd></div>)}
           </dl>
-          <Button type="button" variant="outline" className="mt-auto w-full" disabled={save.busy} onClick={onClose}>{sale ? "Back to sale" : "Back to customers"}</Button>
-        </aside>
+          <Button type="button" variant="outline" className="mt-auto w-full" disabled={save.busy} onClick={onClose}>Back to sale</Button>
+        </aside>}
       </div>
     </Drawer>
   );
