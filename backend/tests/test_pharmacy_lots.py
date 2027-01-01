@@ -461,3 +461,18 @@ async def test_the_medicine_page_compares_the_last_purchase_price_with_the_one_b
         assert (await receive(s, second, 10, [lot(s, "P-2", 10, days=300)])).status_code == 200
         got = await month()
     assert got["last_purchase"]["unit_cost"] == 530 and got["price_change"]["percent"] == 6
+
+
+@pytest.mark.db
+async def test_the_till_is_told_which_batches_the_sale_will_take(pharmacy):
+    s = pharmacy
+    await shelf(s, ("LATE", 5, 300), ("OLD", 4, -1), ("SOON", 2, 20))
+    cashier = await person(s, "Cashier", "pos:create", "orders:create", "orders:read", "items:read")
+    async with s.client(cashier) as c:
+        async def told():
+            res = await c.get(f"{LOTS}/till", params={"product_id": [str(s.product.id)]})
+            assert res.status_code == 200, res.text
+            return [(b["batch_number"], b["remaining"], b["days_left"]) for b in res.json()["data"]]
+        assert await told() == [("SOON", 2, 20), ("LATE", 5, 300)]  # never the expired one
+        assert (await c.post(ORDERS, json=cart(s, 3))).status_code == 201
+        assert await told() == [("LATE", 4, 300)]  # and the sale took them in that order

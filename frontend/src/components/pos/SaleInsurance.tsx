@@ -8,13 +8,16 @@ import { Select } from "@/components/ui/Form";
 import { useCustomerCards, useInsurers, usePlans, type Insurer, type Preview } from "@/lib/api/insurance";
 import { apiErrorMessage } from "@/lib/api/errors";
 import { useCan } from "@/lib/can";
+import { usableCards } from "@/lib/pos/insuranceCard";
 
 const retryClass = "font-semibold underline";
 
-/** Who pays for this sale: every insurer the business works with, always in view. It starts at "No insurance": using a card is the
- *  cashier's choice, sale by sale. Picking an insurer uses the customer's card with it, or opens the form to add one. */
-export function SaleInsurance({ customerId, customerName, value, onChange, preview, checking, error, onRetry, onNeedCustomer, disabled }: {
-  customerId: string | null; customerName: string; value: string | null; onChange: (cardId: string | null) => void;
+/** Who pays for this sale: every insurer the business works with, always in view. A customer with one card that can be used starts
+ *  on it; with several, or none, it starts at "No insurance" and the cashier chooses. Picking an insurer uses the customer's card with it, or opens the form to add one. */
+export function SaleInsurance({ customerId, customerName, value, undecided, onChange, preview, checking, error, onRetry, onNeedCustomer, disabled }: {
+  customerId: string | null; customerName: string; value: string | null;
+  /** The cashier has not chosen yet: the card, if any, is the customer's only one. */
+  undecided: boolean; onChange: (cardId: string | null) => void;
   preview?: Preview; checking: boolean; error?: unknown; onRetry: () => void; onNeedCustomer: () => void; disabled?: boolean;
 }) {
   const can = useCan();
@@ -29,6 +32,8 @@ export function SaleInsurance({ customerId, customerName, value, onChange, previ
   const list = cards.data ?? [];
   const usable = (providerId: string) => list.filter((c) => c.provider_id === providerId && !c.unusable_reason).sort((a, b) => Number(b.is_primary) - Number(a.is_primary));
   const chosen = list.find((c) => c.id === value);
+  const several = undecided && !value ? usableCards(list).length : 0;
+  const refusedCard = undecided && !value && !several ? list.find((c) => c.unusable_reason) : undefined;
   const alternatives = chosen ? usable(chosen.provider_id) : [];
 
   /** The share on the tile: the customer's own card, else the range over the insurer's plans, else its default. */
@@ -65,6 +70,8 @@ export function SaleInsurance({ customerId, customerName, value, onChange, previ
             <InsurerTile id={null} name="No insurance" note="Pays all" selected={!value} disabled={disabled} onSelect={() => { setNotice(null); onChange(null); }} />
           </div>}
       {cards.isError && <p role="alert" className="text-xs text-red-600">{apiErrorMessage(cards.error, "The customer's insurance cards could not be loaded.")} <button type="button" className={retryClass} onClick={() => void cards.refetch()}>Try again</button></p>}
+      {!notice && several > 1 && <p role="status" className="text-xs font-medium text-amber-700 dark:text-amber-300">{customerName} has {several} insurance cards. Choose one.</p>}
+      {!notice && refusedCard && <p role="status" className="text-xs font-medium text-amber-700 dark:text-amber-300">The {refusedCard.provider_name} card can&apos;t be used: {refusedCard.unusable_reason}</p>}
       {notice && <p role="status" className="text-xs font-medium text-amber-700 dark:text-amber-300">{notice}</p>}
       {chosen && (alternatives.length > 1
         ? <Select aria-label={`${chosen.provider_name} card`} value={chosen.id} disabled={disabled} onChange={(e) => onChange(e.target.value)}>

@@ -143,6 +143,9 @@ export const useRules = (f: SetupFilters, page = 1, pageSize = 25) =>
 /** One customer's cards. Never shows another customer's while a new one loads. */
 export const useCustomerCards = (customerId: string | null, enabled = true) =>
   useQuery({ queryKey: [...KEY, "cards", { customer_id: customerId }], queryFn: () => insuranceApi.cards({ customer_id: customerId! }).then((r) => r.data), enabled: enabled && !!customerId });
+/** Cards found by their number, or by the patient's name or phone. */
+export const useCardSearch = (q: string, enabled = true) =>
+  useQuery({ queryKey: [...KEY, "cards", { q }], queryFn: () => insuranceApi.cards({ q }).then((r) => r.data), enabled: enabled && q.length >= 3 });
 /** The split of the current cart, never an earlier one's. */
 export const useInsurancePreview = (input: PreviewInput | null) =>
   useQuery({ queryKey: [...KEY, "preview", input], queryFn: () => insuranceApi.preview(input!).then((r) => r.data), enabled: !!input, staleTime: 0, retry: false });

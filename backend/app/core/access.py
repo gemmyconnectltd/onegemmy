@@ -151,6 +151,7 @@ EXACT: list[tuple[str, re.Pattern[str], tuple[str, ...]]] = [
 # also allowed to people holding any permission in the listed resources, so hiding a module never breaks the screen that borrows from it.
 READ_ALSO: list[tuple[re.Pattern[str], tuple[str, ...]]] = [
     (re.compile(r"^/insurance/(cards|providers|plans)"), ("pos", "orders")),  # the till looks up a patient's insurance card
+    (re.compile(r"^/inventory/lots/till$"), ("pos", "orders")),  # the till names the batch to take from the shelf
     (re.compile(r"^/hr/employees"), ("services", "appointments", "queue", "service_commissions", "orders", "pos")),
     (re.compile(r"^/sales/customers"), ("services", "appointments", "queue", "accounts_receivable", "accounts_payable", "repairs", "items")),
     (re.compile(r"^/accounting/tax/rates"), ("orders", "pos", "invoices", "items")),

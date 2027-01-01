@@ -440,6 +440,24 @@ async def expired_stock(db: AsyncSession, tenant_id: uuid.UUID, place: Place, pr
     return {(p, v): _d(q) for p, v, q in rows}
 
 
+async def for_till(db: AsyncSession, user, product_ids: Sequence[uuid.UUID], branch_id: uuid.UUID | None) -> list[dict]:
+    """The batches the till may sell of these products, in the order `sell` takes them, so the cashier takes the right box."""
+    from app.modules.inventory.service.branch_stock import restricted_branches
+    if user.tenant_id is None or not product_ids or not await lots_on(db, user.tenant_id):
+        return []
+    mine = restricted_branches(user)
+    if mine is not None and branch_id not in mine:
+        branch_id = user.branch_id
+    place, today = await place_of(db, user.tenant_id, branch_id), await business_today(db, user.tenant_id)
+    rows = (await db.execute(select(InventoryBatch.product_id, InventoryBatch.variant_id, InventoryBatch.batch_number, InventoryBatch.expiry_date, InventoryBatch.quantity_remaining)
+        .join(Product, Product.id == InventoryBatch.product_id).where(
+        InventoryBatch.tenant_id == user.tenant_id, InventoryBatch.is_lot.is_(True), InventoryBatch.quantity_remaining > 0, Product.tracks_expiry.is_(True),
+        or_(InventoryBatch.expiry_date.is_(None), InventoryBatch.expiry_date >= today), InventoryBatch.product_id.in_(list(product_ids)), *_at(place))
+        .order_by(InventoryBatch.expiry_date.asc().nulls_last(), InventoryBatch.received_at, InventoryBatch.id))).all()
+    return [{"product_id": r.product_id, "variant_id": r.variant_id, "batch_number": r.batch_number, "expiry_date": r.expiry_date,
+             "days_left": (r.expiry_date - today).days if r.expiry_date else None, "remaining": float(r.quantity_remaining)} for r in rows]
+
+
 async def stop_tracking(db: AsyncSession, tenant_id: uuid.UUID, product: Product, user_id: uuid.UUID | None) -> None:
     """Batch and expiry was switched off for a product: its stock stays, no longer divided into batches. Refused while some is in
     quarantine, which must be decided first."""

@@ -6,6 +6,7 @@ import { Check, Plus, Search, UserRound, X } from "lucide-react";
 import type { ApiCustomer } from "@/lib/api";
 import { useCreateCustomer } from "@/lib/api/hooks";
 import { useCan } from "@/lib/can";
+import { matchesCustomer } from "@/lib/pos/customerSearch";
 
 /** Who will owe the balance of a partial or credit sale, picked (or added) right in the checkout — no dialog, no going back
  *  to the cart. Adding needs only a name; the phone is what lets the business remind them later. */
@@ -23,7 +24,7 @@ export function DebtCustomer({ customers, customerId, customerName, owes, money,
   const digits = (v: string | null | undefined) => (v ?? "").replace(/\D/g, "");
   const matches = useMemo(() => {
     if (!term) return [];
-    return customers.filter((c) => c.name.toLowerCase().includes(term) || (digits(term) && digits(c.phone).includes(digits(term))) || (c.email ?? "").toLowerCase().includes(term)).slice(0, 6);
+    return customers.filter((c) => matchesCustomer(c, term)).slice(0, 6);
   }, [customers, term]);
   // A phone that already belongs to a customer means it's them: use that record instead of a duplicate.
   const samePhone = adding && digits(phone).length >= 6 ? customers.find((c) => digits(c.phone) === digits(phone)) : undefined;

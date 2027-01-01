@@ -127,6 +127,7 @@ export function MobilePosProvider({ children }: { children: ReactNode }) {
       id: `H-${Date.now()}`,
       label: customerName.trim() || `Parked ${timeLabel()}`,
       time: timeLabel(),
+      heldAt: Date.now(),
       cart,
       customerName,
       notes,

@@ -11,13 +11,17 @@ import { QtyInput } from "./QtyInput";
 import { IconBadge, getProductIcon, productAccent } from "./icons";
 import { resolveUploadUrl } from "@/lib/api/client";
 import type { CartItem } from "./types";
+import type { BatchTake } from "@/lib/pos/cartBatches";
+import { fmtDate } from "@/lib/date";
 import { type ApiCustomer } from "@/lib/api";
 import { useCreateCustomer, useUpdateCustomer, useCustomerDebtSnapshot } from "@/lib/api/hooks";
 import { useCan } from "@/lib/can";
 import { Input } from "@/components/ui/Form";
 import { FormErrorSummary } from "@/components/ui/FormKit";
-import { percent } from "@/components/insurance/shared";
-import type { Preview } from "@/lib/api/insurance";
+import { useCardSearch } from "@/lib/api/insurance";
+import { matchesCustomer } from "@/lib/pos/customerSearch";
+import { useDebouncedValue } from "@/lib/useDebouncedValue";
+import { EditCustomerPage } from "@/components/insurance/EditCustomerPage";
 import { NewCustomerPage } from "@/components/insurance/NewCustomerPage";
 import { useInsuranceOn } from "@/lib/insurance";
 import { SaleDate } from "./SaleDate";
@@ -35,8 +39,8 @@ interface CartPanelProps {
   onCustomerChange: (id: string, name: string) => void;
   /** The card of a customer just added here with insurance, to use for this sale. */
   onInsuranceCard?: (cardId: string) => void;
-  /** An insured sale: the insurer and what each side pays of each line, in the cart's order. */
-  insurance?: { name: string; lines: Preview["lines"] };
+  /** Pharmacies: the batches each line takes, in the cart's order. */
+  batches?: BatchTake[][];
   /** The whole sale, shown next to the new customer form. */
   saleTotal?: number;
   saleAt: string | null;
@@ -66,7 +70,7 @@ interface CartPanelProps {
 
 export function CartPanel({
   cart, customers, customerId, customerName, notes, currencySymbol, fmt,
-  onCustomerChange, onInsuranceCard, insurance, saleTotal = 0, saleAt, onSaleAtChange, team = [], salespersonId = "", onSalespersonChange, onNotesChange, onUpdateQty, onRemoveItem, onClear, onHold, onQuote, quoting = false,
+  onCustomerChange, onInsuranceCard, batches, saleTotal = 0, saleAt, onSaleAtChange, team = [], salespersonId = "", onSalespersonChange, onNotesChange, onUpdateQty, onRemoveItem, onClear, onHold, onQuote, quoting = false,
   onUpdatePrice, onChangeUnit, priceEditingDisabled, linePricing, lineVat,
 }: CartPanelProps) {
   const totalItems = cart.reduce((s, i) => s + i.qty, 0);
@@ -88,8 +92,9 @@ export function CartPanel({
   const [editingId, setEditingId] = useState<string | null>(null);
   const updateCustomer = useUpdateCustomer();
   const [custError, setCustError] = useState<unknown>(null);
-  // A business that works with insurers adds a customer in a full window, with their insurance; everyone else in the short form below.
+  // A business that works with insurers adds and edits a customer in a full window, with their insurance; everyone else in the short form below.
   const insuranceOn = useInsuranceOn();
+  const [editPage, setEditPage] = useState<ApiCustomer | null>(null);
   const [newPage, setNewPage] = useState<{ name: string } | null>(null);
   const [savingCust, setSavingCust] = useState(false);
 
@@ -101,14 +106,13 @@ export function CartPanel({
     return () => document.removeEventListener("mousedown", handler);
   }, []);
 
-  const filteredCustomers = customers.filter((c) => {
-    const q = custQ.toLowerCase();
-    return (
-      c.name.toLowerCase().includes(q) ||
-      (c.email ?? "").toLowerCase().includes(q) ||
-      (c.phone ?? "").toLowerCase().includes(q)
-    );
-  }).slice(0, 30);
+  // With insurers, a patient is also found by their card number. Cards name customers the list may not have loaded (it holds 500).
+  const cardQ = useDebouncedValue(custQ.trim());
+  const cardHits = useCardSearch(cardQ, insuranceOn && custOpen).data?.filter(() => cardQ === custQ.trim() && cardQ.length >= 3) ?? [];
+  const cardNote = (id: string) => { const card = cardHits.find((c) => c.customer_id === id && c.member_number.toLowerCase().includes(cardQ.toLowerCase())); return card ? `${card.provider_name} · ${card.member_number}` : null; };
+  const byCard = cardHits.filter((c, i) => cardHits.findIndex((x) => x.customer_id === c.customer_id) === i && (customers.length >= 500 || customers.some((x) => x.id === c.customer_id)))
+    .map((c) => customers.find((x) => x.id === c.customer_id) ?? { id: c.customer_id, name: c.customer_name ?? "Customer", phone: null, email: null });
+  const filteredCustomers = [...byCard, ...customers.filter((c) => matchesCustomer(c, custQ) && !byCard.some((x) => x.id === c.id))].slice(0, 30);
 
   const pickCustomer = (id: string, name: string) => {
     onCustomerChange(id, name);
@@ -129,6 +133,7 @@ export function CartPanel({
   const startEditing = () => {
     const current = customers.find((c) => c.id === customerId);
     if (!current) return;
+    if (insuranceOn) { setCustOpen(false); setEditPage(current); return; }
     setNewCust({ type: current.customer_type === "business" ? "business" : "individual", name: current.name, phone: current.phone ?? "", email: current.email ?? "", address: current.address ?? "", tin: current.tin ?? "" });
     setEditingId(current.id); setCustError(null); setAdding(true); setCustOpen(false);
   };
@@ -158,11 +163,11 @@ export function CartPanel({
 
       {/* Header: compact, one row */}
       <div className="flex shrink-0 items-center gap-2 border-b border-border px-3 py-1.5">
-        <ShoppingCart size={15} className="text-accent" aria-hidden />
-        <span className="text-[14px] font-bold text-foreground">Current sale</span>
+        <ShoppingCart size={15} className="shrink-0 text-accent xl:hidden 2xl:block" aria-hidden />
+        <span className="whitespace-nowrap text-[14px] font-bold text-foreground">Current sale</span>
         {totalItems > 0 && <span className="rounded-full bg-accent px-2 py-0.5 text-[11px] font-bold tabular-nums text-white">{totalItems}</span>}
         <div className="ml-auto flex items-center gap-1">
-          {!partsOff.has("pos.hold") && <button type="button" onClick={onHold} disabled={cart.length === 0} aria-keyshortcuts="F8" title="Park this sale and serve someone else (F8)" className="flex items-center gap-1 rounded-md px-2 py-1 text-[12px] font-semibold text-muted transition-colors hover:bg-surface hover:text-foreground disabled:opacity-40"><Pause size={12} aria-hidden /> Hold<kbd className="hidden rounded border border-border px-1 font-mono text-[10px] font-normal xl:inline">F8</kbd></button>}
+          {!partsOff.has("pos.hold") && <button type="button" onClick={onHold} disabled={cart.length === 0} aria-keyshortcuts="F8" title="Park this sale and serve someone else (F8)" className="flex items-center gap-1 rounded-md px-2 py-1 text-[12px] font-semibold text-muted transition-colors hover:bg-surface hover:text-foreground disabled:opacity-40"><Pause size={12} aria-hidden /> Hold<kbd className="hidden rounded border border-border px-1 font-mono text-[10px] font-normal 2xl:inline">F8</kbd></button>}
           {onQuote && !partsOff.has("pos.quotes") && <button type="button" onClick={onQuote} disabled={cart.length === 0 || quoting} title="Save these products as a quotation to share with the customer" className="flex items-center gap-1 rounded-md px-2 py-1 text-[12px] font-semibold text-muted transition-colors hover:bg-surface hover:text-foreground disabled:opacity-40"><FileText size={12} aria-hidden /> {quoting ? "Saving…" : "Quote"}</button>}
           <button type="button" onClick={onClear} disabled={cart.length === 0} className="rounded-md px-2 py-1 text-[12px] font-semibold text-muted transition-colors hover:bg-red-500/10 hover:text-red-600 disabled:opacity-40">Clear</button>
         </div>
@@ -173,16 +178,16 @@ export function CartPanel({
         <div ref={custRef} className="relative">
           <div className="flex items-stretch gap-2">
             <button id="pos-customer" type="button" aria-haspopup="listbox" aria-expanded={custOpen} aria-keyshortcuts="F4" onClick={() => { setAdding(false); setCustOpen((v) => !v); }}
-              className="flex h-10 lg:h-11 min-w-0 flex-1 items-center gap-2.5 rounded-xl border border-border bg-surface px-3 text-left transition-colors hover:border-accent/60 focus-visible:outline-2 focus-visible:outline-accent">
+              title={customerName || undefined} className="flex min-h-10 lg:min-h-11 min-w-0 flex-1 items-center gap-2.5 py-1 rounded-xl border border-border bg-surface px-3 text-left transition-colors hover:border-accent/60 focus-visible:outline-2 focus-visible:outline-accent">
               <span className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full ${customerName ? "bg-accent/15 text-accent" : "bg-card text-muted"}`}><UserRound size={14} aria-hidden /></span>
               <span className="min-w-0 flex-1">
                 <span className="block text-[10px] font-semibold uppercase leading-none tracking-wider text-muted">Customer</span>
-                <span className={`mt-0.5 block truncate text-[13px] font-semibold leading-tight ${customerName ? "text-foreground" : "text-foreground/80"}`}>{customerName || "Walk-in customer"}{owes > 0 && <span className="ml-1.5 text-[11px] font-medium text-amber-700 dark:text-amber-300">Owes {currencySymbol} {fmt(owes)}</span>}</span>
+                <span className={`mt-0.5 line-clamp-2 break-words text-[13px] font-semibold leading-tight ${customerName ? "text-foreground" : "text-foreground/80"}`}>{customerName || "Walk-in customer"}{owes > 0 && <span className="ml-1.5 text-[11px] font-medium text-amber-700 dark:text-amber-300">Owes {currencySymbol} {fmt(owes)}</span>}</span>
               </span>
-              <kbd className="hidden shrink-0 rounded border border-border px-1 font-mono text-[10px] text-muted xl:inline">F4</kbd>
+              {!customerId && <kbd className="hidden shrink-0 rounded border border-border px-1 font-mono text-[10px] text-muted xl:inline">F4</kbd>}
               <ChevronDown size={14} className="shrink-0 text-muted" aria-hidden />
             </button>
-            {can("contacts", "create") && !partsOff.has("pos.new_customer") && <button type="button" onClick={() => startAdding()} className="flex h-11 shrink-0 items-center justify-center gap-1.5 rounded-xl bg-accent px-3.5 text-[13px] font-semibold text-white transition-colors hover:bg-accent/90 focus-visible:outline-2 focus-visible:outline-accent"><Plus size={15} aria-hidden />New</button>}
+            {can("contacts", "create") && !partsOff.has("pos.new_customer") && <button type="button" onClick={() => startAdding()} className="flex h-11 shrink-0 items-center justify-center gap-1.5 rounded-xl bg-accent px-3.5 text-[13px] font-semibold text-white transition-colors hover:bg-accent/90 focus-visible:outline-2 focus-visible:outline-accent"><Plus size={15} aria-hidden />{customerId ? <span className="sr-only">New customer</span> : "New"}</button>}
             {customerId && can("contacts", "update") && <button type="button" onClick={startEditing} aria-label="Edit this customer" title="Edit this customer" className="flex h-10 lg:h-11 w-10 lg:w-11 shrink-0 items-center justify-center rounded-xl border border-border bg-surface text-muted transition-colors hover:text-accent focus-visible:outline-2 focus-visible:outline-accent"><Pencil size={15} aria-hidden /></button>}
           </div>
           {custOpen && !adding && (
@@ -192,7 +197,8 @@ export function CartPanel({
                 autoFocus
                 value={custQ}
                 onChange={(e) => setCustQ(e.target.value)}
-                placeholder="Search customers…"
+                aria-label="Search customers"
+                placeholder={insuranceOn ? "Name, phone or card number" : "Name or phone"}
                 className="w-full text-[12px] px-3 py-2 border-b border-border outline-none bg-transparent placeholder:text-muted/60"
               />
               <div className="max-h-48 overflow-y-auto">
@@ -223,8 +229,8 @@ export function CartPanel({
                     <UserRound size={12} className="text-muted flex-shrink-0" />
                     <span className="min-w-0">
                       <span className="block text-[12px] font-medium text-foreground truncate">{c.name}</span>
-                      {(c.email || c.phone) && (
-                        <span className="block text-[10px] text-muted truncate">{c.email ?? c.phone}</span>
+                      {(cardNote(c.id) || c.phone || c.email) && (
+                        <span className="block text-xs text-muted truncate">{cardNote(c.id) ?? c.phone ?? c.email}</span>
                       )}
                     </span>
                     {customerId === c.id && <Check size={12} className="ml-auto text-accent flex-shrink-0" />}
@@ -274,7 +280,6 @@ export function CartPanel({
               const priced = linePricing?.find(line => line.ref === String(index));
               const appliedDiscount = priced ? Number(priced.discount) : item.discount;
               const lineTotal = priced ? Number(priced.net) : item.price * item.qty - item.discount;
-              const covered = insurance?.lines[index];
               const vatLine = lineVat?.find(line => line.ref === String(index));
               const vatNote = vatLine && vatLine.treatment !== "standard" && vatLine.treatment !== "not_registered" ? VAT_LABELS[vatLine.treatment] : null;
               const variant = item.variant_attributes && Object.keys(item.variant_attributes).length > 0 ? Object.entries(item.variant_attributes).map(([k, v]) => `${k}: ${v}`).join(" · ") : "";
@@ -321,10 +326,8 @@ export function CartPanel({
                         <button aria-label={`Remove ${item.name}`} onClick={() => onRemoveItem(item.id)} className="flex h-7 w-7 items-center justify-center rounded-lg text-muted transition-colors hover:bg-red-500/10 hover:text-red-600 focus-visible:outline-2 focus-visible:outline-accent"><Trash2 size={13} /></button>
                       </div>
                     </div>
-                    {covered && insurance && <dl className="mt-1.5 flex flex-wrap justify-between gap-x-3 rounded-md bg-surface px-2 py-1 text-xs">
-                      <div className="flex min-w-0 gap-1"><dt className="truncate text-muted">{insurance.name} {percent(covered.percent)}{covered.capped ? " (limit)" : ""}</dt><dd className="shrink-0 font-semibold tabular-nums text-accent">{fmt(Number(covered.insurer_amount))}</dd></div>
-                      <div className="flex gap-1"><dt className="text-muted">Customer</dt><dd className="font-semibold tabular-nums text-foreground">{fmt(Number(covered.patient_amount))}</dd></div>
-                    </dl>}
+                    {!!batches?.[index]?.length && <p className="mt-1 text-xs text-muted">{batches[index].map((b, i) => <span key={b.number + i} className="block break-words">
+                      Take {batches[index].length > 1 && `${b.take.toLocaleString()} `}from <span className="font-mono font-semibold text-foreground">{b.number}</span>{b.expires && <> · <span className={b.daysLeft !== null && b.daysLeft <= 30 ? "font-semibold text-(--error)" : b.daysLeft !== null && b.daysLeft <= 90 ? "font-semibold text-(--warning)" : ""}>expires {fmtDate(b.expires)}</span></>}</span>)}</p>}
                   </div>
                 </div>
               );
@@ -334,6 +337,7 @@ export function CartPanel({
       </div>
 
 
+      {editPage && <EditCustomerPage customer={editPage} onClose={() => setEditPage(null)} onSaved={(id, name) => { setEditPage(null); pickCustomer(id, name); }} />}
       {newPage && <NewCustomerPage initialName={newPage.name} customers={customers} sale={{ total: saleTotal, money: (v) => `${currencySymbol} ${fmt(v)}`,
         lines: cart.map((item, index) => { const priced = linePricing?.find((line) => line.ref === String(index)); return { id: item.id, name: item.name, note: `${item.qty} × ${currencySymbol} ${fmt(item.price)}`, total: priced ? Number(priced.net) : item.price * item.qty - item.discount }; }) }}
         onClose={() => setNewPage(null)} onPicked={(id, name, cardId) => { setNewPage(null); pickCustomer(id, name); if (cardId) onInsuranceCard?.(cardId); }} />}

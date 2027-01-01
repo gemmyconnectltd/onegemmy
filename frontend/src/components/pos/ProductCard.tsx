@@ -272,6 +272,7 @@ export function ProductCard({ product, pricing, variantPricing, inCartQty, bumpi
         <div className="flex w-full flex-1 flex-col gap-0.5 p-2">
           <p className="line-clamp-3 min-h-[2.2em] text-[12px] font-semibold leading-tight text-foreground" title={fullTitle}>{product.name}</p>
           {details && <p className="truncate text-[10px] font-medium text-muted" title={details}>{details}</p>}
+          {code && !isVariantGroup && <p className="truncate font-mono text-[10px] text-muted" title={code}>{code}</p>}
           {shortText && <p className="truncate text-[10px] font-semibold text-amber-700 dark:text-amber-400" title={shortText}>{shortText}</p>}
           {!options && <><div className="flex items-center justify-between gap-1">
             {isVariantGroup ? <p className="min-h-8 text-xs text-muted">Choose a variant</p> : <CardPrice regular={product.price} pricing={pricing} currencySymbol={currencySymbol} fmt={fmt} />}
@@ -281,7 +282,7 @@ export function ProductCard({ product, pricing, variantPricing, inCartQty, bumpi
           </div>
           <div className="flex items-center justify-between gap-1 text-[10px]">
             <span className="truncate text-muted">
-              {isVariantGroup ? <span className="inline-flex items-center gap-0.5 font-semibold text-accent">{product.variants?.length} variants <ChevronDown size={10} className={`transition-transform ${expanded ? "rotate-180" : ""}`} /></span> : <>{code ? <span className="font-mono">{code} · </span> : ""}{stockText}</>}
+              {isVariantGroup ? <span className="inline-flex items-center gap-0.5 font-semibold text-accent">{product.variants?.length} variants <ChevronDown size={10} className={`transition-transform ${expanded ? "rotate-180" : ""}`} /></span> : <span title={stockText}>{stockText}</span>}
             </span>
             <span className="inline-flex shrink-0 items-center gap-0.5 font-semibold text-accent">{isVariantGroup ? "Choose" : inCartQty > 0 ? "Add more" : "Add"}<Plus size={11} /></span>
           </div></>}

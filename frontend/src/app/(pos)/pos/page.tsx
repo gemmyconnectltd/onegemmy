@@ -14,6 +14,12 @@ import { SaleInsurance } from "@/components/pos/SaleInsurance";
 import { useInsuranceOn } from "@/lib/insurance";
 import { PaymentPanel, type Checkout } from "@/components/pos/PaymentPanel";
 import { useCustomerCards, useInsurancePreview } from "@/lib/api/insurance";
+import { cardForSale, type InsuranceChoice } from "@/lib/pos/insuranceCard";
+import { heldKey, readHeld, writeHeld } from "@/lib/pos/heldSales";
+import { draftKey, readDraft, writeDraft, type SaleDraft } from "@/lib/pos/saleDraft";
+import { batchesForCart } from "@/lib/pos/cartBatches";
+import { useTillLots } from "@/lib/api/lots";
+import { useBatchExpiryOn } from "@/lib/batches";
 import { ConfirmSaleDialog } from "@/components/pos/ConfirmSaleDialog";
 import { ProductCard } from "@/components/pos/ProductCard";
 import { Receipt } from "@/components/pos/Receipt";
@@ -168,9 +174,10 @@ export default function POSPage() {
   const [cart, setCart] = useState<CartItem[]>([]);
   const [customerName, setCustomerName] = useState("");
   const [customerId, setCustomerId] = useState<string | null>(null);
-  // The insurance card this sale uses. None unless the cashier chooses one: the customer then pays 100%.
+  // The insurance card this sale uses: what the cashier chose, else the customer's own card when they have exactly one that can be used.
   const insuranceOn = useInsuranceOn();
-  const [insuranceCardId, setInsuranceCardId] = useState<string | null>(null);
+  const batchExpiryOn = useBatchExpiryOn();
+  const [insuranceChoice, setInsuranceChoice] = useState<InsuranceChoice>(undefined);
   // Retail or wholesale: one catalogue and one stock, two price lists. The server checks the customer and minimums again.
   const wholesaleOn = useWholesaleEnabled();  // Pesaa switches wholesale on per business; off = retail only
   const [channel, setChannel] = useState<"retail" | "wholesale">("retail");
@@ -182,6 +189,7 @@ export default function POSPage() {
     presetCustomer.current = null;
     setCustomerId(match.id);
     setCustomerName(match.name);
+    setInsuranceChoice(undefined);
   }, [customers]);
   const [saleAt, setSaleAt] = useState<string | null>(null);
   const [backdateReason, setBackdateReason] = useState("");
@@ -192,7 +200,16 @@ export default function POSPage() {
   const [bumpId, setBumpId] = useState<string | null>(null);
 
   // ── held / session ───────────────────────────────────────────────────────
-  const [heldOrders, setHeldOrders] = useState<HeldOrder[]>([]);
+  // Held sales are kept in this browser, apart for each person and branch.
+  const heldStore = heldKey(user?.tenantId, user?.id, activeBranchId);
+  const [held, setHeld] = useState<{ store: string | null; orders: HeldOrder[] }>({ store: null, orders: [] });
+  if (held.store !== heldStore) setHeld({ store: heldStore, orders: readHeld(heldStore) ?? [] });
+  const heldOrders = held.orders;
+  const changeHeld = (change: (orders: HeldOrder[]) => HeldOrder[]) => {
+    const orders = change(readHeld(heldStore) ?? heldOrders);
+    writeHeld(heldStore, orders);
+    setHeld({ store: heldStore, orders });
+  };
   const [showHeld, setShowHeld] = useState(false);
   const [todayCount, setTodayCount] = useState(0);
   const [todayRevenue, setTodayRevenue] = useState(0);
@@ -582,11 +599,12 @@ export default function POSPage() {
   const [deposit, setDeposit] = useState("");
   const hasReturnable = cart.some((i) => i.product_id && returnableIds.has(i.product_id));
   const clearCart = () => {
+    checkoutReference.current = "";  // the next sale is another sale, also after one that could not be confirmed
     setCart([]);
     setEmpties(""); setDeposit("");
     setCouponCode(""); setManualValue(""); setDiscountReason(""); setApprovalId(undefined);
     setCustomerId(null);
-    setInsuranceCardId(null);
+    setInsuranceChoice(undefined);
     setSaleAt(null);
     setBackdateReason("");
     setSalespersonId("");
@@ -698,8 +716,10 @@ export default function POSPage() {
   const total = livePricing ? Number(livePricing.total) : vatLines ? Number(vatLines.gross) : gross;
 
   // ── insurance: the insurer's part is claimed from it later; the customer pays the rest now ─────────────
+  const customerCards = useCustomerCards(customerId, insuranceOn);
+  const cardsLoading = insuranceOn && !!customerId && insuranceChoice === undefined && customerCards.isLoading;
+  const insuranceCardId = insuranceOn && customerId ? cardForSale(insuranceChoice, customerCards.data) : null;
   const withCard = insuranceOn && !!insuranceCardId && !!customerId && cart.length > 0;
-  const insurerName = useCustomerCards(customerId, insuranceOn).data?.find((c) => c.id === insuranceCardId)?.provider_name ?? "Insurer";
   const insurancePreview = useInsurancePreview(withCard ? {
     card_id: insuranceCardId, customer_id: customerId, ...(saleAt ? { sold_at: fromBusinessInput(saleAt) } : {}),
     items: cart.map((i, index) => ({ product_id: i.product_id ?? null, variant_id: i.variant_id ?? null, product_name: i.name,
@@ -708,19 +728,20 @@ export default function POSPage() {
   const insurance = withCard && !insurancePreview.isFetching && !insurancePreview.isError ? insurancePreview.data : undefined;
   const insurerPays = insurance ? Number(insurance.insurer_amount) : 0;
   const customerTotal = Math.round((total - insurerPays) * 100) / 100;
-  const insuranceBlocked = withCard && !insurance;
-  const insuranceReason = !insuranceBlocked ? null : insurancePreview.isError ? "The insurer's share could not be calculated. Try again, or choose No insurance." : "Calculating the insurer's share…";
-  const chooseCard = (id: string | null) => { setInsuranceCardId(id); setCashGiven(""); setSaleError(null); };
+  const insuranceBlocked = cardsLoading || (withCard && !insurance);
+  const insuranceReason = !insuranceBlocked ? null : cardsLoading ? "Checking the customer's insurance…" : insurancePreview.isError ? "The insurer's share could not be calculated. Try again, or choose No insurance." : "Calculating the insurer's share…";
+  const chooseCard = (id: string | null) => { setInsuranceChoice(id); setCashGiven(""); setSaleError(null); };
   const chooseCustomer = (id: string, name: string) => {
-    if ((id || null) !== customerId && insuranceCardId) chooseCard(null);  // a card belongs to one customer
+    // A card belongs to one customer: start from the new customer's own, and take the cash again as their part may differ.
+    if ((id || null) !== customerId) { setInsuranceChoice(undefined); if (insuranceOn) { setCashGiven(""); setSaleError(null); } }
     setCustomerId(id || null); setCustomerName(name);
   };
 
   // ── hold / resume ────────────────────────────────────────────────────────
   const holdSale = () => {
     if (saleInFlight.current || cart.length === 0 || posPartsOff.has("pos.hold")) return;  // F8 too
-    setHeldOrders((prev) => [
-      { id: `H-${Date.now()}`, label: customerName.trim() || `Held at ${timeLabel()}`, time: timeLabel(), channel, cart, customerName, customerId, insuranceCardId, notes, payment, cashGiven, dueDate, discountContext: { couponCode, manualValue, manualKind, discountReason, approvalId } },
+    changeHeld((prev) => [
+      { id: `H-${Date.now()}`, label: customerName.trim() || `Held at ${timeLabel()}`, time: timeLabel(), heldAt: Date.now(), channel, cart, customerName, customerId, insuranceCardId: insuranceChoice, notes, payment, cashGiven, dueDate, discountContext: { couponCode, manualValue, manualKind, discountReason, approvalId } },
       ...prev,
     ]);
     clearCart();
@@ -751,8 +772,8 @@ export default function POSPage() {
 
   const resumeHeld = (id: string) => {
     if (saleInFlight.current) return;
-    const held = heldOrders.find((h) => h.id === id);
-    if (!held) return;
+    const held = (readHeld(heldStore) ?? heldOrders).find((h) => h.id === id);
+    if (!held) { changeHeld((prev) => prev); return; }  // already resumed in another tab
     setCart(held.cart);
     setCouponCode(held.discountContext?.couponCode ?? "");
     setManualValue(held.discountContext?.manualValue ?? "");
@@ -760,18 +781,18 @@ export default function POSPage() {
     setDiscountReason(held.discountContext?.discountReason ?? "");
     setApprovalId(held.discountContext?.approvalId);
     setCustomerId(held.customerId ?? null);
-    setInsuranceCardId(held.insuranceCardId ?? null);
+    setInsuranceChoice(held.insuranceCardId);
     setChannel(held.channel === "wholesale" && wholesaleOn ? "wholesale" : "retail");
     setPayment(held.payment ?? "cash");
     setCashGiven(held.cashGiven ?? "");
     setDueDate(held.dueDate ?? "");
     setCustomerName(held.customerName);
     setNotes(held.notes);
-    setHeldOrders((prev) => prev.filter((h) => h.id !== id));
+    changeHeld((prev) => prev.filter((h) => h.id !== id));
     setShowHeld(false);
   };
 
-  const deleteHeld = (id: string) => !saleInFlight.current && setHeldOrders((prev) => prev.filter((h) => h.id !== id));
+  const deleteHeld = (id: string) => !saleInFlight.current && changeHeld((prev) => prev.filter((h) => h.id !== id));
 
   // ── complete sale ────────────────────────────────────────────────────────
   // Simple full payments are charged straight away. Anything with a split, a debt or a past date is reviewed first.
@@ -804,6 +825,7 @@ export default function POSPage() {
       if (insuranceBlocked) throw new Error("Please wait while the insurer's share is calculated.");
       if (discountSettings.data?.enabled && confirmedPricing.current !== livePricing?.pricing_hash) throw new Error("The price has changed. Check the new total and complete the sale again.");
       if (!checkoutReference.current) checkoutReference.current = crypto.randomUUID();
+      saveDraft();  // with its reference, before it is sent
       const created = await createOrder.mutateAsync({
         status: "Completed",
         pricing_channel: "pos",
@@ -894,6 +916,29 @@ export default function POSPage() {
     setPayment("cash");
   };
 
+  // ── the sale in progress survives a refresh ──────────────────────────────
+  const draftStore = draftKey(user?.tenantId, user?.id);
+  const [draft, setDraft] = useState<{ store: string | null; found: SaleDraft | null }>({ store: null, found: null });
+  if (draft.store !== draftStore) {  // once, when the person is known; later the sale on screen is the one that counts
+    const d = readDraft(draftStore, activeBranchId);
+    setDraft({ store: draftStore, found: d });
+    if (d) {
+      const rules = d.discountContext;
+      setCart(d.cart); setChannel(d.channel ?? "retail"); setCustomerId(d.customerId ?? null); setCustomerName(d.customerName); setInsuranceChoice(d.insuranceCardId);
+      setNotes(d.notes); setPayment(d.payment ?? "cash"); setDueDate(d.dueDate ?? ""); setSaleAt(d.saleAt); setBackdateReason(d.backdateReason); setSalespersonId(d.salespersonId);
+      setEmpties(d.empties); setDeposit(d.deposit);
+      setCouponCode(rules?.couponCode ?? ""); setManualValue(rules?.manualValue ?? ""); setManualKind(rules?.manualKind ?? "percent");
+      setDiscountReason(rules?.discountReason ?? ""); setApprovalId(rules?.approvalId);
+    }
+  }
+  useEffect(() => { if (draft.found) checkoutReference.current = draft.found.reference; }, [draft.found]);
+  const saveDraft = () => writeDraft(draftStore, { savedAt: Date.now(), branchId: activeBranchId, cart, channel, customerId, customerName, insuranceCardId: insuranceChoice, notes, payment, dueDate,
+    saleAt, backdateReason, salespersonId, empties, deposit, reference: checkoutReference.current, discountContext: { couponCode, manualValue, manualKind, discountReason, approvalId } } satisfies SaleDraft);
+  useEffect(() => {
+    if (draftStore && draft.store === draftStore) saveDraft();
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- whenever something of the sale changes
+  }, [draftStore, draft.store, activeBranchId, cart, channel, customerId, customerName, insuranceChoice, notes, payment, dueDate, saleAt, backdateReason, salespersonId, empties, deposit, couponCode, manualValue, manualKind, discountReason, approvalId]);
+
   useEffect(() => { holdRef.current = holdSale; });  // F8 always holds the sale as it is now
   // Retail / Wholesale lives in the top bar; in Wholesale the cart keeps a tinted line saying so, so the mode is never missed.
   const channelSwitch = !wholesaleOn ? null : (
@@ -947,6 +992,9 @@ export default function POSPage() {
           className="h-8 w-24 rounded-md border border-border bg-card px-2 text-sm text-foreground" aria-label="Container deposit taken" /></label>
     </div>
   );
+  // Pharmacies: the batch to take from the shelf for each line.
+  const tillLots = useTillLots(cart.flatMap((i) => i.product_id ?? []), batchExpiryOn).data;
+  const cartBatches = batchExpiryOn && tillLots ? batchesForCart(cart, tillLots) : undefined;
   const cartPanel = (
             <div className="flex h-full min-h-0 flex-col">{channelBar}{containerBar}<div className="min-h-0 flex-1">
             <CartPanel
@@ -969,7 +1017,7 @@ export default function POSPage() {
               currencySymbol={currencySymbol}
               fmt={fmt}
               onCustomerChange={chooseCustomer} onInsuranceCard={chooseCard} saleTotal={total}
-              insurance={insurance ? { name: insurerName, lines: insurance.lines } : undefined}
+              batches={cartBatches}
               saleAt={saleAt}
               onSaleAtChange={setSaleAt}
               team={canPickSeller ? team.data ?? [] : []}
@@ -999,7 +1047,7 @@ export default function POSPage() {
                 onRemoveManual={() => { setManualValue(""); setCart(items => items.map(item => ({ ...item, discount: 0 }))); setApprovalId(undefined); setCashGiven(""); }}
                 money={amount => `${currencySymbol} ${fmt(amount)}`} approvalId={approvalId} onApprovalId={setApprovalId} requesting={requestDiscountApproval.isPending}
                 onRequestApproval={() => requestDiscountApproval.mutate({ ...pricingInput, reason: discountReason }, { onSuccess: result => setSaleError(`Approval requested. When the manager approves it, enter this approval code: ${result.data.id}`), onError: error => setSaleError(error.message) })} />}
-              {insuranceOn && <SaleInsurance key={customerId ?? "walk-in"} customerId={customerId} customerName={customerName} value={insuranceCardId} onChange={chooseCard} preview={insurance}
+              {insuranceOn && <SaleInsurance key={customerId ?? "walk-in"} customerId={customerId} customerName={customerName} value={insuranceCardId} undecided={insuranceChoice === undefined} onChange={chooseCard} preview={insurance}
                 checking={insurancePreview.isFetching} error={insurancePreview.isError ? insurancePreview.error : undefined} onRetry={() => void insurancePreview.refetch()} onNeedCustomer={() => document.getElementById("pos-customer")?.click()} disabled={saving} />}
               <PaymentPanel
                 payment={payment}
@@ -1155,7 +1203,7 @@ export default function POSPage() {
 
           {/* Search */}
           <div className="px-4 pt-2 flex-shrink-0">
-            <div className="flex items-center gap-2 bg-card border border-border rounded-xl px-3 py-2.5 focus-within:border-accent transition-colors">
+            <div className="flex items-center gap-2 bg-card border border-border rounded-xl px-3 py-2.5 focus-within:border-accent focus-within:ring-1 focus-within:ring-accent transition-colors">
               <Search size={14} className="text-muted flex-shrink-0" />
               <input
                 aria-label="Search products by name, SKU or barcode"
@@ -1164,7 +1212,7 @@ export default function POSPage() {
                 onChange={(e) => { setSearch(e.target.value); setCatalogPage(1); }}
                 onKeyDown={handleSearchKeyDown}
                 placeholder="Search products or scan a barcode"
-                className="min-w-0 flex-1 text-[13px] outline-none bg-transparent text-foreground placeholder:text-muted"
+                className="min-w-0 flex-1 text-[13px] outline-none! bg-transparent text-foreground placeholder:text-muted"
               />
               <kbd className="hidden shrink-0 rounded border border-border px-1.5 font-mono text-[10px] text-muted xl:inline">F2</kbd>
               {search && (
@@ -1176,7 +1224,7 @@ export default function POSPage() {
           </div>
 
           {/* Category tabs */}
-          <div className="flex gap-1.5 overflow-x-auto px-4 pt-2 flex-shrink-0">
+          <div onWheel={(e) => { if (!e.deltaX) e.currentTarget.scrollLeft += e.deltaY; }} className="no-scrollbar flex gap-1.5 overflow-x-auto px-4 pt-2 flex-shrink-0">
             {(showRefillTab ? [categories[0], REFILL_TAB, ...categories.slice(1)] : categories).map((c) => (
               <button
                 key={c}

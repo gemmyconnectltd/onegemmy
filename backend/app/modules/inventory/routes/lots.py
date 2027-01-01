@@ -1,6 +1,6 @@
 """Batch management and Expiry management (pharmacies only): the batches in stock, quarantine and disposal."""
 import uuid
-from typing import Literal
+from typing import Annotated, Literal
 from urllib.parse import quote
 
 from fastapi import APIRouter, Query, Response
@@ -47,6 +47,13 @@ async def expiry_report(db: DbSession, user: CurrentUser, active_branch: ActiveB
     from app.modules.inventory.service.expiry_report import build
     filename, content = await build(db, user, branch_id or active_branch, window)
     return Response(content=content, media_type="application/pdf", headers={"Content-Disposition": f"attachment; filename*=UTF-8''{quote(filename)}"})
+
+
+@router.get("/inventory/lots/till")
+async def till_lots(db: DbSession, user: CurrentUser, active_branch: ActiveBranchId, product_id: Annotated[list[uuid.UUID], Query(max_length=100)]):
+    """Which batch to take from the shelf for the medicines in the cart."""
+    from app.modules.inventory.service import lots
+    return success_response(data=await lots.for_till(db, user, product_id, active_branch), message="Batches retrieved")
 
 
 @router.get("/inventory/lots/product/{product_id}")

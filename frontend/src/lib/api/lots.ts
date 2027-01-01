@@ -37,6 +37,8 @@ export interface ProductLots {
     /** The last purchase price against the purchase before it. */
     price_change: { percent: number; since: string } | null };
 }
+/** A batch the till may sell, in the order a sale takes them. */
+export interface TillLot { product_id: string; variant_id: string | null; batch_number: string; expiry_date: string | null; days_left: number | null; remaining: number }
 export interface LotFilters { search?: string; product_id?: string; supplier_id?: string; window?: LotWindow; status?: LotStatus; sort?: "expiry" | "received" }
 
 const post = (id: string, action: string, body: object) => request<SingleResponse<LotDetail>>(`${BASE}/${enc(id)}/${action}`, { method: "POST", body: JSON.stringify(body) }).then((r) => r.data);
@@ -46,6 +48,7 @@ export const lotsApi = {
   summary: () => request<SingleResponse<LotSummary>>(`${BASE}/summary`),
   suppliers: () => request<SingleResponse<{ id: string; name: string }[]>>(`${BASE}/suppliers`),
   product: (id: string) => request<SingleResponse<ProductLots>>(`${BASE}/product/${enc(id)}`),
+  till: (ids: string[]) => request<SingleResponse<TillLot[]>>(`${BASE}/till?${ids.map((id) => `product_id=${enc(id)}`).join("&")}`),
   get: (id: string) => request<SingleResponse<LotDetail>>(`${BASE}/${enc(id)}`),
   report: (window: LotWindow) => downloadFile(`${BASE}/expiry-report${qs({ window })}`, "expiry-report.pdf"),
   quarantine: (id: string, body: { reason: HoldReason; quantity: string | null; note: string | null }) => post(id, "quarantine", body),
@@ -63,3 +66,8 @@ export const useLotSummary = (enabled = true) => useQuery({ queryKey: [...KEY, "
 export const useLotSuppliers = () => useQuery({ queryKey: [...KEY, "suppliers"], queryFn: () => lotsApi.suppliers().then((r) => r.data) });
 export const useProductLots = (id: string, enabled = true) => useQuery({ queryKey: [...KEY, "product", id], queryFn: () => lotsApi.product(id).then((r) => r.data), enabled });
 export const useLot = (id: string | null) => useQuery({ queryKey: [...KEY, "one", id], queryFn: () => lotsApi.get(id!).then((r) => r.data), enabled: !!id });
+/** The batches of the medicines in the cart. Never an earlier sale's figures for long: read again each time the cart's products change. */
+export const useTillLots = (productIds: string[], enabled: boolean) => {
+  const ids = [...new Set(productIds)].sort().slice(0, 100);
+  return useQuery({ queryKey: [...KEY, "till", ids], queryFn: () => lotsApi.till(ids).then((r) => r.data), enabled: enabled && ids.length > 0, staleTime: 0, gcTime: 0, placeholderData: keepPreviousData });
+};

@@ -104,10 +104,12 @@ export type HeldOrder = {
   id: string;
   label: string;
   time: string;
+  /** When it was held (ms): it is kept for a day. */
+  heldAt: number;
   cart: CartItem[];
   customerName: string;
   customerId?: string | null;
-  /** The insurance card chosen for the sale. */
+  /** What the cashier chose: a card, null for "No insurance"; left out when they chose nothing. */
   insuranceCardId?: string | null;
   payment?: PaymentMethod;
   cashGiven?: string;

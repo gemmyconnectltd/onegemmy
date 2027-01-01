@@ -25,6 +25,7 @@ import {
 } from "lucide-react";
 import { useCustomers, useOrders, useCreateCustomer, useUpdateCustomer, useDeleteCustomer, useBulkCreateCustomers, useSetCustomerStatus } from "@/lib/api/hooks";
 import type { ApiCustomer, ApiOrder, CustomerStatusFilter } from "@/lib/api/sales";
+import { EditCustomerPage } from "@/components/insurance/EditCustomerPage";
 import { NewCustomerPage } from "@/components/insurance/NewCustomerPage";
 import { CustomerInsurancePanel } from "@/components/insurance/CustomerInsurance";
 import { useInsuranceOn } from "@/lib/insurance";
@@ -608,12 +609,15 @@ export default function CustomersPage() {
         )}
       </Drawer>
 
-      {/* Add: a full page with the insurance card where the business works with insurers, else the short form below */}
+      {/* Add and edit: a full page with the insurance card where the business works with insurers, else the short form below */}
       {showAdd && insuranceOn && <NewCustomerPage customers={customers} onClose={closeDrawer} onPicked={() => { setError(null); closeDrawer(); }}
         office={{ types: TYPE_OPTS.filter((t) => wholesaleOn || t !== "wholesale"), creditCurrency: hasPermission("credit:approve") ? currency : undefined, onOpenExisting: (c) => { closeDrawer(); setViewing(c); } }} />}
 
+      {editing && insuranceOn && <EditCustomerPage key={editing.id} customer={editing} onClose={closeDrawer} onSaved={() => { setError(null); closeDrawer(); }}
+        office={{ types: TYPE_OPTS.filter((t) => wholesaleOn || t !== "wholesale"), creditCurrency: hasPermission("credit:approve") ? currency : undefined }} />}
+
       {/* Add / Edit Drawer */}
-      <Drawer open={(showAdd && !insuranceOn) || !!editing} onClose={closeDrawer} side="center"
+      <Drawer open={(showAdd || !!editing) && !insuranceOn} onClose={closeDrawer} side="center"
         title={editing ? "Edit Customer" : "New Customer"}
         description={editing ? editing.name : "Add a customer to track their orders and spending"}
         size="document">
@@ -644,7 +648,6 @@ export default function CustomersPage() {
             <Field label="TIN" required name="tin" hint="Tax identification number, for individuals and businesses."><Input value={form.tin} maxLength={50} inputMode="numeric" onChange={(e) => setForm({ ...form, tin: e.target.value })} placeholder="e.g. 100200300" /></Field>
             {hasPermission("credit:approve") && <MoneyField id="credit_daily_limit" label="Daily credit limit" aria-label="Customer daily credit limit" currency={currency} value={form.credit_daily_limit} onChange={(value) => setForm((f) => ({ ...f, credit_daily_limit: value }))} hint="Empty uses the business default. Zero requires approval for any credit." />}
           </FormSection>
-          {insuranceOn && editing && <p className="text-xs text-muted">Insurance cards are managed in the customer&apos;s details, under Insurance.</p>}
           </FieldErrors>
           <FormActions sticky onCancel={closeDrawer} busy={saving} disabled={!form.name.trim()} submitLabel={editing ? "Save Changes" : "Add Customer"} />
         </form>
